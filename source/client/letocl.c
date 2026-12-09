@@ -1519,11 +1519,16 @@ static long leto_Recv( LETOCONNECTION * pConnection )
  * EXCEPTION for zipped traffic, here to do it 'old style' using receive buffer */
 
 /* this are 4! variants in one: LZ4 or ZLib compression (hb_znet) --- with and without MSG_MORE flag */
+#define LETO_ONESEND_MAX 2048
 static long leto_Send( LETOCONNECTION * pConnection, const char * szData, unsigned long ulLen )
 {
    HB_ULONG ulSent;
    long     lTmp;
    int      iFlags, iErr = 0;
+#ifdef MSG_MORE
+   char     szFrame[ LETO_MSGSIZE_LEN + LETO_ONESEND_MAX ];
+   HB_ULONG ulFrameHeader = 0;
+#endif
 #ifndef USE_LZ4
    long     lLast = 1;
    int      iTimeOut = pConnection->iTimeOut;
@@ -1563,28 +1568,39 @@ static long leto_Send( LETOCONNECTION * pConnection, const char * szData, unsign
    if( ! fUseLZ4Buffer )
    #endif
    {
-      char szMsgSize[ LETO_MSGSIZE_LEN ];
-
-      ulSent = 0;
-      HB_PUT_LE_UINT32( szMsgSize, ulLen );
-      do
+      if( ulLen <= LETO_ONESEND_MAX )
       {
-         lTmp = send( pConnection->hSocket, szMsgSize + ulSent, LETO_MSGSIZE_LEN - ulSent, iFlags | MSG_MORE );
-         if( lTmp > 0 )
-            ulSent += lTmp;
-         else
-         {
-            iErr = LETO_SOCK_GETERROR();
-            if( LETO_SOCK_IS_EINTR( iErr ) )
-            {
-               iErr = 0;
-               continue;
-            }
-            else if( iErr )
-               return 0;
-         }
+         HB_PUT_LE_UINT32( szFrame, ulLen );
+         memcpy( szFrame + LETO_MSGSIZE_LEN, szData, ulLen );
+         szData = szFrame;
+         ulFrameHeader = LETO_MSGSIZE_LEN;
+         ulLen += ulFrameHeader;
       }
-      while( ulSent < LETO_MSGSIZE_LEN );
+      else
+      {
+         char szMsgSize[ LETO_MSGSIZE_LEN ];
+
+         ulSent = 0;
+         HB_PUT_LE_UINT32( szMsgSize, ulLen );
+         do
+         {
+            lTmp = send( pConnection->hSocket, szMsgSize + ulSent, LETO_MSGSIZE_LEN - ulSent, iFlags | MSG_MORE );
+            if( lTmp > 0 )
+               ulSent += lTmp;
+            else
+            {
+               iErr = LETO_SOCK_GETERROR();
+               if( LETO_SOCK_IS_EINTR( iErr ) )
+               {
+                  iErr = 0;
+                  continue;
+               }
+               else if( iErr )
+                  return 0;
+            }
+         }
+         while( ulSent < LETO_MSGSIZE_LEN );
+      }
    }
 
 #else  /* _!_ MSG_MORE */
@@ -1632,6 +1648,10 @@ static long leto_Send( LETOCONNECTION * pConnection, const char * szData, unsign
       /* ToDo -- add a timer here for the former iTimeCount and break after that */
       if( lTmp > 0 )
          ulSent += lTmp;
+#ifdef MSG_MORE
+      else if( lTmp == 0 && ulFrameHeader )
+         break;
+#endif
       else
       {
 #ifndef USE_LZ4
@@ -1683,7 +1703,10 @@ static long leto_Send( LETOCONNECTION * pConnection, const char * szData, unsign
 #endif
       ulSent = 0;
    }
-
+#ifdef MSG_MORE
+   else
+      ulSent -= ulFrameHeader;
+#endif
    return ( long ) ulSent;
 }
 

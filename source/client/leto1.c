@@ -6810,11 +6810,11 @@ HB_FUNC( LETO_DBEVAL )
    HB_TRACE( HB_TR_DEBUG, ( "LETO_DBEVAL(%s, %s, %s, %ld, %ld, %d, %d, %d)",  szBlk, szFor, szWhile,
                             lNext, lRecNo, fRest ? 1 : 0, ( int ) fResultAsArr, ( int ) fNeedLock ) );
 
-   if( ! HB_IS_BLOCK( pBlock ) )
+   if( pBlock && ! HB_IS_BLOCK( pBlock ) )
       pBlock = NULL;
-   if( ! HB_IS_BLOCK( pFor ) )
+   if( pFor && ! HB_IS_BLOCK( pFor ) )
       pFor = NULL;
-   if( ! HB_IS_BLOCK( pWhile ) )
+   if( pWhile && ! HB_IS_BLOCK( pWhile ) )
       pWhile = NULL;
    if( szBlk && ! *szBlk )
       szBlk = NULL;
