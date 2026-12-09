@@ -4010,6 +4010,12 @@ static HB_ERRCODE letoOrderListFocus( LETOAREAP pArea, LPDBORDERINFO pOrderInfo 
 
    HB_TRACE( HB_TR_DEBUG, ( "letoOrderListFocus(%p, %p)", pArea, pOrderInfo ) );
 
+      if( ! pTable )
+      {
+            pOrderInfo->itmResult = hb_itemPutC( pOrderInfo->itmResult, "" );
+            return HB_FAILURE;
+      }
+
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
 
@@ -7980,7 +7986,10 @@ static PHB_ITEM leto_FieldBlockVerify( JOINAREASTRU pMArea, JOINAREASTRU pSArea,
             sXArea.pArea = NULL;
 
             if( hb_rddIterateWorkAreas( leto_FindField, ( void * ) &sXArea ) != HB_SUCCESS )
+            {
                uiTstField = hb_rddFieldIndex( ( AREAP ) sXArea.pArea, szField );
+            }
+
             hb_itemRelease( pConnection->whoCares );
          }
          else if( ! leto_stricmp( szAlias, pSArea.szAlias ) )
@@ -10283,27 +10292,42 @@ HB_FUNC( LETO_RECONNECT )
       /* prepare a marker for WAs' used by active connection */
       hb_rddIterateWorkAreas( leto_PreReopen, ( void * ) pConnection );
 
-      if( pConnection->hSocket != HB_NO_SOCKET )  /* active socket */
       {
-         double dIdle = HB_ISNUM( 7 ) ? hb_parnd( 7 ) : 0.0;
+            double dIdle = 0.0;
 
-         if( ! leto_stricmp( pConnection->pAddr, szAddr ) && ! HB_ISNUM( 7 ) )
+            if( pConnection->hSocket != HB_NO_SOCKET )
+            {
+                  dIdle = HB_ISNUM( 7 ) ? hb_parnd( 7 ) : 0.0;
+
+                  if( ! leto_stricmp( pConnection->pAddr, szAddr ) &&
+                        ! HB_ISNUM( 7 ) )
             dIdle = HB_MAX( 1, dIdle );
-         if( pConnection->fMustResync || pConnection->iError )  /* extra delay */
+
+                  if( pConnection->fMustResync || pConnection->iError )
             hb_idleSleep( HB_MIN( 1.0, dIdle * 2 ) );
-         LetoConnectionClose( pConnection );  /* only socket shutdown, free pConnection resources */
+            }
+
+            /* Release all previous connection resources */
+            LetoConnectionClose( pConnection );
+
          if( dIdle > 0 )
             hb_idleSleep( dIdle );
       }
       LetoConnectionOpen( pConnection, szAddr, iPort, szUser, szPass, iTimeOut, fZombieCheck );
 
-      if( pConnection->iConnectRes )  /* error, no new connection -- restore free-ed address */
+      if( pConnection->iConnectRes )
       {
-         if( ! pConnection->pAddr )
-            pConnection->pAddr = ( char * ) hb_xgrab( strlen( szAddr ) + 1 );
-         else
-            pConnection->pAddr = ( char * ) hb_xrealloc( pConnection->pAddr, strlen( szAddr ) + 1 );
+            /* Release resources from the failed connection attempt */
+            LetoConnectionClose( pConnection );
+
+            /* Preserve connection information for subsequent retries */
+            pConnection->pAddr =
+            ( char * ) hb_xgrab( strlen( szAddr ) + 1 );
+
          strcpy( pConnection->pAddr, szAddr );
+
+            pConnection->iPort = iPort;
+            pConnection->fMustResync = HB_TRUE;
       }
       else
       {
@@ -10365,6 +10389,7 @@ HB_FUNC( LETO_RECONNECT )
             pConnection->iConnectRes = LETO_ERR_RESTORE;
 
          hb_itemRelease( pConnection->whoCares );
+         pConnection->whoCares = NULL;
       }
    }
 

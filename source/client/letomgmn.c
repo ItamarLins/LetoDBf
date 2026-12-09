@@ -1065,6 +1065,15 @@ HB_FUNC( LETO_DISCONNECT )
       hb_retl( HB_FALSE );
 }
 
+HB_FUNC( LETO_NEEDRESYNC )
+{
+      LETOCONNECTION * pConnection = letoGetCurrConn();
+
+      hb_retl( ! pConnection ||
+      pConnection->hSocket == HB_NO_SOCKET ||
+      pConnection->fMustResync );
+}
+
 HB_FUNC( LETO_SETPATH )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();

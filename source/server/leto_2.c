@@ -608,7 +608,6 @@ void leto_SendAnswer2( PUSERSTRU pUStru, const char * szData, HB_ULONG ulLen, HB
 {
    HB_SOCKET      hSocket = HB_NO_SOCKET;
    HB_BOOL        bDelayedError = HB_FALSE;
-
    if( pUStru->hSocketErr != HB_NO_SOCKET )
    {
       if( bAllFine )
@@ -1204,7 +1203,9 @@ static HB_THREAD_STARTFUNC( thread3 )
    HB_FHANDLE *    hThreadPipe = ( HB_FHANDLE * ) Cargo;
    HB_ULONG        ulRecvLen;
    char            pBuffer[ 100 ];
-   HB_USHORT       ui, uiCount, uiChanged, uiReadSocks;
+      HB_USHORT       ui, uiCount, uiReadSocks, uiPoll;
+      HB_USHORT       pPollIndex[ USMAX_AT_ONCE ];
+      HB_UINT         pPollSocket[ USMAX_AT_ONCE ];
    int             iChange;
    HB_BOOL         fEndOfGame = HB_FALSE;
    const HB_USHORT uiMax = leto_MaxUsers();
@@ -1229,10 +1230,6 @@ static HB_THREAD_STARTFUNC( thread3 )
       leto_writelog( NULL, -1, "DEBUG thread3() with pipe handle: %d started .. ",
                      ( int ) hThreadPipe[ 0 ] );
 
-   HB_GC_LOCKX();
-   s_paSocks[ 0 ] = ( int ) hThreadPipe[ 0 ];
-   s_iSocksMax = 1;
-   HB_GC_UNLOCKX();
 
    while( ! fEndOfGame && ! leto_ExitGlobal( HB_FALSE ) )
    {
@@ -1243,6 +1240,8 @@ static HB_THREAD_STARTFUNC( thread3 )
 
 #if defined( HB_OS_WIN )
       uiCount = 1;
+                  pPollIndex[ 0 ] = 0;
+                  pPollSocket[ 0 ] = s_paSocks[ 0 ];
       ui = 1;
 #else
       uiCount = 0;
@@ -1253,6 +1252,8 @@ static HB_THREAD_STARTFUNC( thread3 )
       {
          if( s_paSocks[ ui ] )
          {
+                              pPollIndex[ uiCount ] = ui;
+                              pPollSocket[ uiCount ] = s_paSocks[ ui ];
 #if 1 && defined( HB_HAS_POLL )
             pPoll[ uiCount ].fd = s_paSocks[ ui ];
             pPoll[ uiCount ].events = POLLIN | POLLRDNORM;
@@ -1269,7 +1270,7 @@ static HB_THREAD_STARTFUNC( thread3 )
 
 #if 1 && defined( HB_HAS_POLL )
       iChange = poll( pPoll, uiCount, uiCount == 1 ? -1 : 3000 );
-      if( iChange <= 0 )
+                  if( iChange < 0 )
       {
          if( LETO_SOCK_IS_EINTR( LETO_SOCK_GETERROR() ) )
             continue;
@@ -1321,65 +1322,48 @@ static HB_THREAD_STARTFUNC( thread3 )
 
       if( iChange < 0 )
          break;
-      else if( iChange == 0 )
+
+                  uiReadSocks = 0;
+                  HB_GC_LOCKX();
+                  /* Process only descriptors included in the wait snapshot. */
+                  for( uiPoll = 0; uiPoll < uiCount; uiPoll++ )
       {
-         /* remove not got active */
-         for( ui = 1; ui < uiMax; ui++ )
+                        HB_BOOL fReady, fDiscard;
+                        ui = pPollIndex[ uiPoll ];
+                        if( s_paSocks[ ui ] != pPollSocket[ uiPoll ] )
+                              continue;
+                        #if 1 && defined( HB_HAS_POLL )
+                        fDiscard = ( pPoll[ uiPoll ].revents & ( POLLERR | POLLHUP | POLLNVAL ) ) != 0;
+                        fReady = ( pPoll[ uiPoll ].revents & ( POLLIN | POLLRDNORM ) ) != 0;
+                        #elif defined( HB_OS_WIN )
+                        fDiscard = HB_FALSE;
+                        fReady = ui ? FD_ISSET( s_paSocks[ ui ], &readfds ) != 0 : iPipeIn > 0;
+                        #else
+                        fDiscard = HB_FALSE;
+                        fReady = FD_ISSET( s_paSocks[ ui ], &readfds ) != 0;
+                        #endif
+                        if( ui == 0 )
          {
-            if( s_paSocks[ ui ] )
+                              if( fDiscard )
+                                    fEndOfGame = HB_TRUE;
+                              else if( iChange > 0 && fReady )
             {
-               if( iDebugMode() > 10 )
-                  leto_writelog( NULL, -1, "DEBUG thread3() client not prompted for second socket %u", s_paSocks[ ui ] );
-               s_paSocks[ ui ] = 0;
+                                    char c[ 1 ];
+                                    if( hb_fsPipeRead( hThreadPipe[ 0 ], c, 1, 0 ) == 1 && c[ 0 ] == '@' )
+                                          fEndOfGame = HB_TRUE;
             }
          }
-         continue;
+                        else if( iChange == 0 || fDiscard || fEndOfGame )
+                        {
+                              hb_socketClose( ( HB_SOCKET ) s_paSocks[ ui ] );
+                              s_paSocks[ ui ] = 0;
+                              s_iSocksMax--;
       }
-
-#if 1 && defined( HB_HAS_POLL )
-      uiCount = 0;
-#endif
-      uiChanged = 0;
-      uiReadSocks = 0;
-      HB_GC_LOCKX();
-      for( ui = 0; ui < uiMax; ui++ )
-      {
-         if( s_paSocks[ ui ] )
-         {
-#if 1 && defined( HB_HAS_POLL )
-            if( ! ( pPoll[ uiCount ].revents & ( POLLERR | POLLHUP | POLLNVAL ) ) &&
-                ( pPoll[ uiCount++ ].revents & ( POLLIN | POLLRDNORM ) ) )
-#elif defined( HB_OS_WIN )
-            if( ui ? FD_ISSET( s_paSocks[ ui ], &readfds ) : iPipeIn )
-#else
-            if( FD_ISSET( s_paSocks[ ui ], &readfds ) )
-#endif
-            {
-               if( ui == 0 )  /* the pipe for wake up this thread */
-               {
-                  char c[ 1 ];
-
-                  hb_fsPipeRead( hThreadPipe[ 0 ], &c, 1, 0 );
-#if defined( HB_OS_WIN )
-                  iPipeIn = 0;
-#endif
-                  if( c[ 0 ] == '@' )
-                  {
-                     fEndOfGame = HB_TRUE;
-                     break;
-                  }
-                  if( ++uiChanged >= iChange )
-                     break;
-               }
-               else  /* socket copy, as we handle them outside the mutex */
+                        else if( fReady )
                {
                   pReadSocks[ uiReadSocks++ ] = ( HB_SOCKET ) s_paSocks[ ui ];
                   s_paSocks[ ui ] = 0;
                   s_iSocksMax--;
-                  if( ++uiChanged >= iChange )
-                     break;
-               }
-            }
          }
       }
       HB_GC_UNLOCKX();
@@ -1472,19 +1456,15 @@ static HB_THREAD_STARTFUNC( thread3 )
       }
    }
 
-   if( hThreadPipe[ 0 ] != FS_ERROR )
-   {
-      hb_fsClose( hThreadPipe[ 0 ] );
-      hThreadPipe[ 0 ] = FS_ERROR;
-   }
-   if( hThreadPipe[ 1 ] != FS_ERROR )
-   {
-      hb_fsClose( hThreadPipe[ 1 ] );
-      hThreadPipe[ 1 ] = FS_ERROR;
-   }
-
+            HB_GC_LOCKX();
+            for( ui = 1; ui < uiMax; ui++ )
+                  if( s_paSocks[ ui ] )
+                        hb_socketClose( ( HB_SOCKET ) s_paSocks[ ui ] );
    hb_xfree( s_paSocks );
    s_paSocks = NULL;
+      s_iSocksMax = 0;
+      /* The main thread owns the pipe handles and closes them at shutdown. */
+      HB_GC_UNLOCKX();
    hb_xfree( pReadSocks );
    if( iDebugMode() > 0 )
       leto_writelog( NULL, 0, "DEBUG thread3() ending .." );
@@ -2013,7 +1993,7 @@ HB_FUNC( LETO_SERVER )
          hb_socketSetKeepAlive( hSocketMain, HB_TRUE );
          hb_socketSetNoDelay( hSocketMain, HB_TRUE );
          if( hb_socketBind( hSocketMain, pSockAddr, uiLen ) != 0 ||
-            hb_socketListen( hSocketMain, 10 ) != 0 )
+                        hb_socketListen( hSocketMain, 256 ) != 0 )
          {
             leto_writelog( NULL, -1, "ERROR hb_socketBind() port %d used -- often a short temporary problem", iServerPort );
             hb_socketClose( hSocketMain );
@@ -2038,7 +2018,7 @@ HB_FUNC( LETO_SERVER )
             hb_socketSetKeepAlive( hSocketMain, HB_TRUE );
             hb_socketSetNoDelay( hSocketMain, HB_TRUE );
             if( hb_socketBind( hSocketErr, pSockAddr, uiLen ) != 0 ||
-               hb_socketListen( hSocketErr, 10 ) != 0 )
+                              hb_socketListen( hSocketErr, 256 ) != 0 )
             {
                bFail = HB_TRUE;
             }
@@ -2091,12 +2071,20 @@ HB_FUNC( LETO_SERVER )
    /* the second socket advisor thread3 */
    if( hb_fsPipeCreate( hThreadPipe ) )
    {
+            s_paSocks = ( HB_UINT * ) hb_xgrabz( sizeof( HB_UINT ) * leto_MaxUsers() );
+            s_paSocks[ 0 ] = ( HB_UINT ) hThreadPipe[ 0 ];
+            s_iSocksMax = 1;
       th_h = hb_threadCreate( &th_id, thread3, ( void * ) &hThreadPipe );
       if( th_h )
+                  hb_threadDetach( th_h );
+            else
       {
-         /* thread3() will hb_xfree() this, here grabbed to ensure it's ready */
-         s_paSocks = ( unsigned int * ) hb_xgrabz( sizeof( unsigned int ) * leto_MaxUsers() );
-         hb_threadDetach( th_h );
+                  hb_xfree( s_paSocks );
+                  s_paSocks = NULL;
+                  s_iSocksMax = 0;
+                  hb_fsClose( hThreadPipe[ 0 ] );
+                  hb_fsClose( hThreadPipe[ 1 ] );
+                  hThreadPipe[ 0 ] = hThreadPipe[ 1 ] = FS_ERROR;
       }
    }
 
@@ -2201,19 +2189,24 @@ HB_FUNC( LETO_SERVER )
       }
       else if( iChange > 0 )
       {
-         if( pPoll[ 0 ].revents & ( POLLIN | POLLRDNORM ) )
+                  if( hSocketErr != HB_NO_SOCKET &&
+                        ( pPoll[ 1 ].revents & ( POLLIN | POLLRDNORM ) ) )
          {
             if( iDebugMode() > 21 )
-               leto_writelog( NULL, 0, "DEBUG Server saw activity at 1. socket ..." );
+                              leto_writelog( NULL, 0,
+                                             "DEBUG Server saw activity at 2. socket ..." );
+
+                              incoming = hb_socketAccept( hSocketErr, &pSockAddr, &uiLen, 3000 );
+                        bSocketErr = HB_TRUE;
+                  }
+                  else if( pPoll[ 0 ].revents & ( POLLIN | POLLRDNORM ) )
+                  {
+                        if( iDebugMode() > 21 )
+                              leto_writelog( NULL, 0,
+                                             "DEBUG Server saw activity at 1. socket ..." );
+
             incoming = hb_socketAccept( hSocketMain, &pSockAddr, &uiLen, 3000 );
             bSocketErr = HB_FALSE;
-         }
-         else if( hSocketErr != HB_NO_SOCKET && pPoll[ 1 ].revents & ( POLLIN | POLLRDNORM ) )
-         {
-            if( iDebugMode() > 21 )
-               leto_writelog( NULL, 0, "DEBUG Server saw activity at 2. socket ..." );
-            incoming = hb_socketAccept( hSocketErr, &pSockAddr, &uiLen, 3000 );
-            bSocketErr = HB_TRUE;
          }
       }
 #else
@@ -2232,19 +2225,24 @@ HB_FUNC( LETO_SERVER )
       hb_vmLock();
       if( iChange > 0 )
       {
-         if( FD_ISSET( hSocketMain, &readfds ) )
+                  if( hSocketErr != HB_NO_SOCKET &&
+                        FD_ISSET( hSocketErr, &readfds ) )
          {
             if( iDebugMode() > 21 )
-               leto_writelog( NULL, 0, "DEBUG Server saw activity at 1. socket ..." );
+                              leto_writelog( NULL, 0,
+                                             "DEBUG Server saw activity at 2. socket ..." );
+
+                              bSocketErr = HB_TRUE;
+                        incoming = hb_socketAccept( hSocketErr, &pSockAddr, &uiLen, 3000 );
+                  }
+                  else if( FD_ISSET( hSocketMain, &readfds ) )
+                  {
+                        if( iDebugMode() > 21 )
+                              leto_writelog( NULL, 0,
+                                             "DEBUG Server saw activity at 1. socket ..." );
+
             bSocketErr = HB_FALSE;
             incoming = hb_socketAccept( hSocketMain, &pSockAddr, &uiLen, 3000 );
-         }
-         else if( hSocketErr != HB_NO_SOCKET && FD_ISSET( hSocketErr, &readfds )  )
-         {
-            if( iDebugMode() > 21 )
-               leto_writelog( NULL, 0, "DEBUG Server saw activity at 2. socket ..." );
-            bSocketErr = HB_TRUE;
-            incoming = hb_socketAccept( hSocketErr, &pSockAddr, &uiLen, 3000 );
          }
       }
       else if( iChange == 0 )
@@ -2358,23 +2356,20 @@ HB_FUNC( LETO_SERVER )
             const char cToPipe[ 1 ] = { '!' };
             HB_USHORT  ui;
 
-            if( hThreadPipe[ 1 ] == FS_ERROR )  /* thread3 have quit ? */
-               continue;
-
             HB_GC_LOCKX();
-            for( ui = 0; ui < uiMax; ui++ )
+                        for( ui = 1; s_paSocks && hThreadPipe[ 1 ] != FS_ERROR && ui < uiMax; ui++ )
             {
                if( ! s_paSocks[ ui ] )
                {
-                  s_paSocks[ ui ] = ( int ) incoming;
+                                    s_paSocks[ ui ] = ( HB_UINT ) incoming;
                   s_iSocksMax++;
+                                    hb_fsPipeWrite( hThreadPipe[ 1 ], cToPipe, 1, 0 );
                   break;
                }
             }
+                        if( ! s_paSocks || hThreadPipe[ 1 ] == FS_ERROR || ui == uiMax )
+                              hb_socketClose( incoming );
             HB_GC_UNLOCKX();
-
-            /* wake the sleeping thread3 */
-            hb_fsPipeWrite( hThreadPipe[ 1 ], cToPipe, 1, 0 );
             continue;
          }
 
@@ -2406,9 +2401,9 @@ HB_FUNC( LETO_SERVER )
          break;
       }
 
-      /* server is now so fast, we have to wait for shutdown command from local adress */
+            /* Reduce local connection delay during concurrent connection bursts */
       if( bExtraWait )
-         hb_idleSleep( 0.25 );
+                  hb_idleSleep( 0.001 );
    }
 
    if( szAddr )

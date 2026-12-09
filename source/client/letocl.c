@@ -47,6 +47,8 @@
  *
  */
 
+#include <stdio.h>
+#include <stdlib.h>
 #include "rddleto.h"
 
 #if defined( HB_OS_UNIX )
@@ -953,33 +955,44 @@ static HB_SOCKET leto_ipConnect( const char * szHost, int iPort, int iTimeOut, L
 
    pszIpAddres = hb_socketResolveAddr( szHost, HB_SOCKET_AF_INET );
    if( pszIpAddres == NULL )
+      {
+            if( pConnection )
+                  pConnection->iErrorCode = hb_socketGetError();
+
       return HB_NO_SOCKET;
+      }
 
    sd = hb_socketOpen( HB_SOCKET_PF_INET, HB_SOCKET_PT_STREAM, 0 );
+
    if( sd != HB_NO_SOCKET )
    {
       HB_BOOL  fOk = HB_FALSE;
-      void *   pSockAddr;
-      unsigned uiLen;
+            void *   pSockAddr = NULL;
+            unsigned uiLen = 0;
 
       if( hb_socketInetAddr( &pSockAddr, &uiLen, pszIpAddres, iPort ) )
       {
-         int iSize;
+                  int iSize = 0;
 
          hb_socketSetKeepAlive( sd, HB_TRUE );
-         /* set 64KB send and receive buffer */
+
+                  /* Set 64KB send and receive buffers */
          hb_socketGetSndBufSize( sd, &iSize );
          if( iSize < 0xFFFF )
             hb_socketSetSndBufSize( sd, 0xFFFF );
+
+                  iSize = 0;
          hb_socketGetRcvBufSize( sd, &iSize );
          if( iSize < 0xFFFF )
-            hb_socketSetSndBufSize( sd, 0xFFFF );
+                        hb_socketSetRcvBufSize( sd, 0xFFFF );
 
          if( hb_socketConnect( sd, pSockAddr, uiLen, iTimeOut ) == 0 )
          {
             fOk = HB_TRUE;
             hb_socketSetNoDelay( sd, HB_TRUE );
-            if( pConnection && ! pConnection->pAddrDNS && strcmp( pszIpAddres, szHost ) )
+
+                        if( pConnection && ! pConnection->pAddrDNS &&
+                              strcmp( pszIpAddres, szHost ) )
                pConnection->pAddrDNS = leto_strdup( szHost );
          }
       }
@@ -987,7 +1000,7 @@ static HB_SOCKET leto_ipConnect( const char * szHost, int iPort, int iTimeOut, L
       if( ! fOk )
       {
          iErrorCode = hb_socketGetError();
-         hb_socketShutdown( sd, HB_SOCKET_SHUT_RDWR  );
+                  hb_socketShutdown( sd, HB_SOCKET_SHUT_RDWR );
          hb_socketClose( sd );
          sd = HB_NO_SOCKET;
       }
@@ -998,8 +1011,8 @@ static HB_SOCKET leto_ipConnect( const char * szHost, int iPort, int iTimeOut, L
    else
       iErrorCode = hb_socketGetError();
 
-   if( pszIpAddres )
       hb_xfree( pszIpAddres );
+
    if( pConnection )
       pConnection->iErrorCode = iErrorCode;
 
@@ -1715,6 +1728,15 @@ long leto_DataSendRecv( LETOCONNECTION * pConnection, const char * szData, unsig
 {
    long lRecv;
 
+      /* Do not send requests through an invalid connection */
+      if( pConnection->hSocket == HB_NO_SOCKET ||
+            pConnection->fMustResync )
+      {
+            pConnection->fMustResync = HB_TRUE;
+            pConnection->iError = 1000;
+            return 0;
+      }
+
    if( ! ulLen )
       ulLen = strlen( szData );
 
@@ -1769,6 +1791,15 @@ long leto_DataSendRecv( LETOCONNECTION * pConnection, const char * szData, unsig
 unsigned long leto_SendRecv2( LETOCONNECTION * pConnection, const char * szData, unsigned long ulLen, int iErr )
 {
    unsigned long ulRet;
+
+      /* Do not send requests through an invalid connection */
+      if( pConnection->hSocket == HB_NO_SOCKET ||
+            pConnection->fMustResync )
+      {
+            pConnection->fMustResync = HB_TRUE;
+            pConnection->iError = 1000;
+            return 0;
+      }
 
    if( ! ulLen )
       ulLen = strlen( szData );
@@ -3151,19 +3182,30 @@ static const char * leto_ReadMemoInfo( LETOTABLE * pTable, const char * ptr )
 
 #ifndef LETO_NO_THREAD
 
+typedef struct
+{
+      HB_SOCKET     hSocket;
+      HB_FHANDLE    hPipe;
+      unsigned int  uiConnection;
+} LETOELCHDATA;
+
 static HB_THREAD_STARTFUNC( leto_elch )
 {
-   LETOCONNECTION * pConnection = ( LETOCONNECTION * ) Cargo;
-   HB_SOCKET        hSocket = pConnection->hSocketErr;
-   HB_BOOL          fPipeControl = pConnection->hSockPipe[ 0 ] != FS_ERROR;
-   HB_FHANDLE       hPipe = pConnection->hSockPipe[ 0 ];
+      LETOELCHDATA *   pData = ( LETOELCHDATA * ) Cargo;
+      HB_SOCKET        hSocket = pData->hSocket;
+      HB_FHANDLE       hPipe = pData->hPipe;
+      HB_BOOL          fPipeControl = hPipe != FS_ERROR;
    int              iChange;
    char             szBuffer[ 256 ];
    fd_set           readfds;
    int              nfds = ( int ) hSocket;
 #ifdef LETO_CLIENTLOG
-   unsigned int     uiConnection = pConnection->iConnection;
+      unsigned int     uiConnection = pData->uiConnection;
+   #endif
 
+      hb_xfree( pData );
+
+   #ifdef LETO_CLIENTLOG
    leto_clientlog( NULL, 0, "DEBUG thread leto_elch( %u ) started", uiConnection );
 #endif
 
@@ -3179,7 +3221,7 @@ static HB_THREAD_STARTFUNC( leto_elch )
       {
          if( ( int ) hPipe > ( int ) hSocket )
             nfds = ( int ) hPipe;
-         FD_SET( ( unsigned int ) pConnection->hSockPipe[ 0 ], &readfds );
+                  FD_SET( ( unsigned int ) hPipe, &readfds );
       }
 
       iChange = select( nfds + 1, &readfds, NULL, NULL, NULL );
@@ -3216,6 +3258,8 @@ static HB_THREAD_STARTFUNC( leto_elch )
 
             if( lRet > 0 )
                ulRead += lRet;
+                        else if( lRet == 0 )
+                              break;
 #ifndef __SOCKET_EAGAIN__
             else if( ! LETO_SOCK_IS_EINTR( LETO_SOCK_GETERROR() ) )
                break;
@@ -3227,42 +3271,47 @@ static HB_THREAD_STARTFUNC( leto_elch )
          }
          while( ulRead < LETO_MSGSIZE_LEN );
 
-         if( ulRead == 0 )
+                  if( ulRead != LETO_MSGSIZE_LEN )
             break;
-         else if( ulRead != LETO_MSGSIZE_LEN )
-            continue;  // ToDo = also break ?
 
          ulMsgLen = HB_GET_LE_UINT32( ptr );
+
          if( ! ulMsgLen )
             continue;
+
+                  /* Reserve one byte for the terminating null character. */
+                  if( ulMsgLen >= sizeof( szBuffer ) )
+                        break;
 
          ulRead = 0;
          do
          {
             lRet = hb_socketRecv( hSocket, ptr + ulRead, ulMsgLen - ulRead, 0, -1 );
+
             if( lRet > 0 )
                ulRead += lRet;
+                        else if( lRet == 0 )
+                              break;
 #ifndef __SOCKET_EAGAIN__
-            else if( lRet < 0 && ! LETO_SOCK_IS_EINTR( LETO_SOCK_GETERROR() ) )
+                        else if( ! LETO_SOCK_IS_EINTR( LETO_SOCK_GETERROR() ) )
                break;
 #else
             else if( ! LETO_SOCK_IS_EINTR( LETO_SOCK_GETERROR() ) &&
                      ! LETO_SOCK_IS_EAGAIN( LETO_SOCK_GETERROR() ) )
                break;
 #endif
-            else if( lRet == 0 )
-            {
-               iChange = leto_socketSelectRead( hSocket, 1000 ); // come on !, one ! tiny pause ...
-               if( iChange <= 0 )
-                  break;
-            }
          }
          while( ulRead < ulMsgLen );
 
+                  if( ulRead != ulMsgLen )
+                        break;
+
          *( ptr + ulRead ) = '\0';
-         if( ulRead != ulMsgLen || ulRead < 2 )
+
+                  if( ulRead < 2 )
             continue;
-         else if( *ptr == '+' && *( ptr + 1 ) == LETOCMD_ping )
+
+                  if( *ptr == '+' && *( ptr + 1 ) == LETOCMD_ping )
          {
             szBuffer[ 4 ] = '+';
             szBuffer[ 5 ] = '@';
@@ -3290,7 +3339,7 @@ static HB_THREAD_STARTFUNC( leto_elch )
                pp[ i ] = NULL;
             pTmp = strchr( ptr, ';' );
 
-            while( pTmp )
+                        while( pTmp && iCount < 9 )
             {
                pTmp++;
                if( *pTmp != ';' && *pTmp != '\0' )
@@ -3311,12 +3360,13 @@ static HB_THREAD_STARTFUNC( leto_elch )
                   iCount++;
             }
 
+                        /* Validate the message before acquiring the error lock. */
+                        if( iCount < 4 )
+                              continue;
+
             HB_GC_LOCKE();
 
-            if( iCount >= 4 )
                s_pError = hb_errNew();
-            else
-               continue;
 
             for( i = 0; i <= 8; ++i )
             {
@@ -3409,6 +3459,12 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
    HB_SOCKET        hSocket;
    char             szData[ 300 ];
    HB_ULONG         ulLen;
+
+      /* Initialize descriptors before attempting to connect */
+      pConnection->hSocket = HB_NO_SOCKET;
+      pConnection->hSocketErr = HB_NO_SOCKET;
+      pConnection->hSockPipe[ 0 ] = FS_ERROR;
+      pConnection->hSockPipe[ 1 ] = FS_ERROR;
 
    hSocket = leto_ipConnect( szAddr, iPort, iTimeOut, pConnection );
 
@@ -3606,69 +3662,110 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
 #ifndef LETO_NO_THREAD
    #ifndef __XHARBOUR__
       #ifdef LETO_CLIENTLOG
-                     leto_clientlog( NULL, 0, "DEBUG: multithread want %d can %d", ( int ) fZombieCheck, ( int ) hb_vmIsMt() );
+                     leto_clientlog( NULL, 0,
+                                     "DEBUG: multithread want %d can %d",
+                                     ( int ) fZombieCheck,
+                                     ( int ) hb_vmIsMt() );
       #endif
                      fZombieCheck = ( fZombieCheck && hb_vmIsMt() );
    #endif
-#else
-                     fZombieCheck = HB_FALSE;
-#endif
+
                      if( fZombieCheck )
                      {
-                        pConnection->hSocketErr = leto_ipConnect( szAddr, iPort + 1, 2000, NULL );
+                           pConnection->hSocketErr =
+                           leto_ipConnect( szAddr, iPort + 1, 2000, NULL );
+
+                           if( pConnection->hSocketErr == HB_NO_SOCKET )
+                           {
+                                 pConnection->iConnectRes = LETO_ERR_SOCKET;
+
 #ifdef LETO_CLIENTLOG
-                        if( pConnection->hSocketErr == HB_NO_SOCKET )
-                           leto_clientlog( NULL, 0, "%s", "ERROR: creating second socket failed" );
+                                 leto_clientlog( NULL, 0, "%s",
+                                                 "ERROR: creating second socket failed" );
 #endif
                      }
-
-                     if( pConnection->hSocketErr != HB_NO_SOCKET )
+                           else
                      {
                         /* intro for error socket is different */
-                        ulLen = eprintf( szData + LETO_MSGSIZE_LEN, "%c;%d;%s:%d",
+                                 ulLen = eprintf( szData + LETO_MSGSIZE_LEN,
+                                                  "%c;%d;%s:%d",
                                          LETOCMD_intro,
                                          pConnection->iServerPort,
                                          pConnection->pAddr,
                                          pConnection->iPort );
+
                         HB_PUT_LE_UINT32( szData, ulLen );
-                        if( hb_socketSend( pConnection->hSocketErr, szData, ulLen + LETO_MSGSIZE_LEN, 0, -1 ) > 0 )
+
+                                 if( hb_socketSend( pConnection->hSocketErr,
+                                       szData,
+                                       ulLen + LETO_MSGSIZE_LEN,
+                                       0, -1 ) !=
+                                       ( long ) ( ulLen + LETO_MSGSIZE_LEN ) )
                         {
-                           if( ! leto_RecvSecond( pConnection ) )
-                           {
-                              hb_socketShutdown( pConnection->hSocketErr, HB_SOCKET_SHUT_RDWR  );
-                              hb_socketClose( pConnection->hSocketErr );
-                              pConnection->hSocketErr = HB_NO_SOCKET;
+                                       pConnection->iConnectRes = LETO_ERR_SOCKET;
+
 #ifdef LETO_CLIENTLOG
-                              leto_clientlog( NULL, 0, "%s", "leto_elch() error after errsock intro send" );
+                                       leto_clientlog( NULL, 0, "%s",
+                                                       "ERROR with send to error-socket" );
 #endif
                            }
-#ifndef LETO_NO_THREAD
+                                 else if( ! leto_RecvSecond( pConnection ) )
+                                 {
+                                       pConnection->iConnectRes = LETO_ERR_SOCKET;
+
+                                       #ifdef LETO_CLIENTLOG
+                                       leto_clientlog( NULL, 0, "%s",
+                                                       "leto_elch() error after errsock intro send" );
+                                       #endif
+                                 }
    #if ! defined( HB_OS_WIN )
-                           else if( hb_fsPipeCreate( pConnection->hSockPipe ) )
-   #else
-                           else
+                                 else if( ! hb_fsPipeCreate( pConnection->hSockPipe ) )
+                                 {
+                                       pConnection->iConnectRes = LETO_ERR_SOCKET;
+
+                                       #ifdef LETO_CLIENTLOG
+                                       leto_clientlog( NULL, 0, "%s",
+                                                       "ERROR: creating auxiliary pipe failed" );
    #endif
-                           {
-   #ifndef __XHARBOUR__
-                              pConnection->hThread = hb_threadCreate( &pConnection->hThreadID, leto_elch, ( void * ) pConnection );
-   #else
-                              pConnection->hThread = ( HANDLE ) _beginthreadex( NULL, 0, &leto_elch, pConnection, 0, &pConnection->hThreadID );
-   #endif
-                              if( pConnection->hThread )
-                                 hb_threadDetach( pConnection->hThread );
                            }
 #endif
-                        }
                         else
                         {
-                           hb_socketShutdown( pConnection->hSocketErr, HB_SOCKET_SHUT_RDWR  );
-                           hb_socketClose( pConnection->hSocketErr );
-                           pConnection->hSocketErr = HB_NO_SOCKET;
+                                       LETOELCHDATA * pData =
+                                       ( LETOELCHDATA * )
+                                       hb_xgrab( sizeof( LETOELCHDATA ) );
+
+                                       pData->hSocket = pConnection->hSocketErr;
+                                       pData->hPipe = pConnection->hSockPipe[ 0 ];
+                                       pData->uiConnection = pConnection->iConnection;
+
+                                       #ifndef __XHARBOUR__
+                                       pConnection->hThread = hb_threadCreate(
+                                             &pConnection->hThreadID,
+                                             leto_elch,
+                                             ( void * ) pData );
+                                       #else
+                                       pConnection->hThread = ( HANDLE ) _beginthreadex(
+                                             NULL, 0, &leto_elch,
+                                             pData, 0, &pConnection->hThreadID );
+                                       #endif
+
+                                       if( ! pConnection->hThread )
+                                       {
+                                             hb_xfree( pData );
+                                             pConnection->iConnectRes = LETO_ERR_SOCKET;
+
 #ifdef LETO_CLIENTLOG
-                           leto_clientlog( NULL, 0, "%s", "ERROR with send to error-socket" );
+                                             leto_clientlog( NULL, 0, "%s",
+                                                             "ERROR: creating auxiliary thread failed" );
 #endif
                         }
                      }
+                           }
+                     }
+                     #else
+                     fZombieCheck = HB_FALSE;
+                     #endif
                   }
                   else
                      pConnection->iConnectRes = LETO_ERR_PROTO;
@@ -3735,9 +3832,16 @@ LETOCONNECTION * LetoConnectionNew( const char * szAddr, int iPort, const char *
 
 #endif
 
-   if( iTimeOut == 0 )
-      iTimeOut = LETO_DEFAULT_TIMEOUT;  /* two minutes */
+   /* Initialize descriptors before attempting to connect */
+   pConnection->hSocket = HB_NO_SOCKET;
+   pConnection->hSocketErr = HB_NO_SOCKET;
+   pConnection->hSockPipe[ 0 ] = FS_ERROR;
+   pConnection->hSockPipe[ 1 ] = FS_ERROR;
 
+   if( iTimeOut == 0 )
+   {
+      iTimeOut = LETO_DEFAULT_TIMEOUT;  /* two minutes */
+   }
    pConnection->iConnection = ui;
    LetoConnectionOpen( pConnection, szAddr, iPort, szUser, szPass, iTimeOut, fZombieCheck );
 
@@ -3767,38 +3871,100 @@ HB_ERRCODE LetoDbCloseAll( LETOCONNECTION * pConnection )
 /* called from both version with 'LETO_NO_MT' and without MT */
 void LetoConnectionClose( LETOCONNECTION * pConnection )
 {
+      #ifndef LETO_NO_THREAD
+
+      /* Wake up and terminate the auxiliary thread before releasing resources */
+      if( pConnection->hThread )
+      {
+            HB_BOOL fJoined;
+
+            #if ! defined( __XHARBOUR__ )
+            if( pConnection->hSockPipe[ 1 ] != FS_ERROR )
+            {
+                  const char cToPipe[ 1 ] = { ' ' };
+
+                  hb_fsPipeWrite( pConnection->hSockPipe[ 1 ],
+                                  cToPipe, 1, 0 );
+            }
+            #endif
+
+            /* Interrupt a pending socket receive or send */
+            if( pConnection->hSocketErr != HB_NO_SOCKET )
+            {
+                  hb_socketShutdown( pConnection->hSocketErr,
+                                     HB_SOCKET_SHUT_RDWR );
+            }
+                  #ifndef __XHARBOUR__
+                  hb_vmUnlock();
+            fJoined = hb_threadJoin( pConnection->hThread );
+            hb_vmLock();
+            #else
+            fJoined = WaitForSingleObject( pConnection->hThread,
+                                           INFINITE ) == WAIT_OBJECT_0;
+
+                                           if( fJoined )
+                                                 CloseHandle( pConnection->hThread );
+            #endif
+
+            if( ! fJoined )
+            {
+                  /* Do not release resources still possibly used by the thread */
+                  fprintf( stderr, "LETO: auxiliary thread join failed\n" );
+                  fflush( stderr );
+                  abort();
+            }
+
+            pConnection->hThread = 0;
+            pConnection->hThreadID = 0;
+      }
+
+      /* The auxiliary thread is no longer using these descriptors */
+      if( pConnection->hSocketErr != HB_NO_SOCKET )
+      {
+            hb_socketShutdown( pConnection->hSocketErr,
+                               HB_SOCKET_SHUT_RDWR );
+            hb_socketClose( pConnection->hSocketErr );
+            pConnection->hSocketErr = HB_NO_SOCKET;
+      }
+
+      if( pConnection->hSockPipe[ 1 ] != FS_ERROR )
+      {
+            hb_fsClose( pConnection->hSockPipe[ 1 ] );
+            pConnection->hSockPipe[ 1 ] = FS_ERROR;
+      }
+
+      if( pConnection->hSockPipe[ 0 ] != FS_ERROR )
+      {
+            hb_fsClose( pConnection->hSockPipe[ 0 ] );
+            pConnection->hSockPipe[ 0 ] = FS_ERROR;
+      }
+
+      #endif  /* LETO_NO_THREAD */
+
    if( pConnection->pAddr )
    {
       hb_xfree( pConnection->pAddr );
       pConnection->pAddr = NULL;
    }
+
    if( pConnection->pAddrDNS )
    {
       hb_xfree( pConnection->pAddrDNS );
       pConnection->pAddrDNS = NULL;
    }
+
    if( pConnection->szVerHarbour )
    {
       hb_xfree( pConnection->szVerHarbour );
       pConnection->szVerHarbour = NULL;
-   }
-   if( pConnection->hSocketErr != HB_NO_SOCKET )
-   {
-#if ! defined( __XHARBOUR__ ) && ! defined( LETO_NO_THREAD )
-      if( pConnection->hSockPipe[ 1 ] != FS_ERROR )  /* wake up leto_elch() */
-      {
-         const char cToPipe[ 1 ] = { ' ' };
-
-         hb_fsPipeWrite( pConnection->hSockPipe[ 1 ], cToPipe, 1, 0 );
-      }
-#endif
    }
 
    leto_cryptReset( HB_FALSE );
 
    if( pConnection->hSocket != HB_NO_SOCKET )
    {
-      hb_socketShutdown( pConnection->hSocket, HB_SOCKET_SHUT_RDWR );
+            hb_socketShutdown( pConnection->hSocket,
+                               HB_SOCKET_SHUT_RDWR );
       hb_socketClose( pConnection->hSocket );
       pConnection->hSocket = HB_NO_SOCKET;
    }
@@ -3831,6 +3997,7 @@ void LetoConnectionClose( LETOCONNECTION * pConnection )
          pNext = pCdps->pNext;
          hb_xfree( pCdps );
       }
+
       pConnection->pCdpTable = NULL;
    }
 
@@ -3839,39 +4006,24 @@ void LetoConnectionClose( LETOCONNECTION * pConnection )
       hb_xfree( pConnection->szTransBuffer );
       pConnection->szTransBuffer = NULL;
    }
+
    if( pConnection->pTransList )
    {
       hb_xfree( pConnection->pTransList );
       pConnection->pTransList = NULL;
    }
+
    if( pConnection->pTransAppend )
    {
       hb_xfree( pConnection->pTransAppend );
       pConnection->pTransAppend = NULL;
    }
+
    if( pConnection->pBufCrypt )
    {
       hb_xfree( pConnection->pBufCrypt );
       pConnection->pBufCrypt = NULL;
    }
-
-#ifndef LETO_NO_THREAD
-   if( pConnection->hSocketErr )
-   {
-      hb_socketShutdown( pConnection->hSocketErr, HB_SOCKET_SHUT_RDWR  );
-      hb_socketClose( pConnection->hSocketErr );
-   }
-   if( pConnection->hSockPipe[ 1 ] != FS_ERROR )
-   {
-      hb_fsClose( pConnection->hSockPipe[ 1 ] );
-      pConnection->hSockPipe[ 1 ] = FS_ERROR;
-   }
-   if( pConnection->hSockPipe[ 0 ] != FS_ERROR )
-   {
-      hb_fsClose( pConnection->hSockPipe[ 0 ] );
-      pConnection->hSockPipe[ 0 ] = FS_ERROR;
-   }
-#endif
 }
 
 /* unused */
