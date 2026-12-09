@@ -1992,12 +1992,19 @@ HB_FUNC( LETO_SERVER )
       {
          hb_socketSetKeepAlive( hSocketMain, HB_TRUE );
          hb_socketSetNoDelay( hSocketMain, HB_TRUE );
+#ifdef HB_OS_UNIX
+         /* Allow a restart while accepted connections are in TIME_WAIT. */
+         hb_socketSetReuseAddr( hSocketMain, HB_TRUE );
+#endif
          if( hb_socketBind( hSocketMain, pSockAddr, uiLen ) != 0 ||
                         hb_socketListen( hSocketMain, 256 ) != 0 )
          {
-            leto_writelog( NULL, -1, "ERROR hb_socketBind() port %d used -- often a short temporary problem", iServerPort );
+            int iError = hb_socketGetError();
+
             hb_socketClose( hSocketMain );
             hSocketMain = HB_NO_SOCKET;
+            leto_writelog( NULL, -1, "ERROR to establish main socket port %d: %s",
+                           iServerPort, hb_socketErrorStr( iError ) );
          }
       }
 
@@ -2017,6 +2024,9 @@ HB_FUNC( LETO_SERVER )
          {
             hb_socketSetKeepAlive( hSocketMain, HB_TRUE );
             hb_socketSetNoDelay( hSocketMain, HB_TRUE );
+#ifdef HB_OS_UNIX
+            hb_socketSetReuseAddr( hSocketErr, HB_TRUE );
+#endif
             if( hb_socketBind( hSocketErr, pSockAddr, uiLen ) != 0 ||
                               hb_socketListen( hSocketErr, 256 ) != 0 )
             {
@@ -2027,12 +2037,14 @@ HB_FUNC( LETO_SERVER )
             bFail = HB_TRUE;
          if( bFail )
          {
+            int iError = hb_socketGetError();
+
             hb_socketClose( hSocketMain );
             hb_socketClose( hSocketErr );
             hSocketMain = HB_NO_SOCKET;
             hSocketErr = HB_NO_SOCKET;
             leto_writelog( NULL, -1, "ERROR to establish second socket port %d: %s",
-                           iServerPort + 1, hb_socketErrorStr( hb_socketGetError() ) );
+                           iServerPort + 1, hb_socketErrorStr( iError ) );
          }
          else if( iDebugMode() > 0 )
             leto_writelog( NULL, -1, "DEBUG second socket: %d for errors established", hSocketErr );

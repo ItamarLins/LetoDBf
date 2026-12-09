@@ -2,6 +2,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-09 03:47 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/server/leto_2.c
+    ! Enable address reuse on the main and auxiliary listening sockets on Unix
+      so accepted connections in TIME_WAIT do not block a server restart.
+    ! Preserve and log the original socket error when either listener fails.
+    ; On Linux, the server restarted on the first attempt after SIGKILL,
+      and SCIWeb served 48 successful requests without restarting the API.
+
 2026-12-09 03:05 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
   * source/client/letocl.c
