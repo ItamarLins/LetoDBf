@@ -2,6 +2,31 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-09 Itamar Lins
+  * source/client/leto1.c
+  * source/client/letocl.c
+  * source/client/letomgmn.c
+  * source/server/leto_2.c
+    ! Improve client connection cleanup, auxiliary socket handling and
+      reconnect retry handling in multithreaded applications (43d1e45).
+
+  * source/client/leto1.c
+  * source/client/letocl.c
+    ! Check DBEVAL arguments for NULL before testing for code blocks.
+      This fixes client crashes with omitted arguments or string expressions,
+      including DELETE ALL and RECALL ALL from leto_std.ch.
+    % Send the length header and payload together for uncompressed,
+      unencrypted messages up to 2048 bytes on platforms with MSG_MORE.
+    ; Both changes were contributed by Pritpal Bedi (fa0f21c).
+
+  ; Tested both patches together with Harbour 3.2.1dev on Linux.
+    SCIWeb login and /api/leto/status passed with isolated test data.
+    The Harbour cdxcl53 suite completed all 665 checks through the SCIWeb
+    connection, with 647 matching native DBFCDX. The 18 differences cover the
+    driver name (1), scope/order info (8), ORDDESCEND (1), ORDSKIPUNIQUE (6,
+    including two 1021 data type errors) and the BOF flag after FLOCK (2).
+    A separate concurrent test completed 40 connections across eight threads.
+
 2023-05-23 06:00 UTC+0100 Rolf 'elch' Beckmann (elchs @ iesy.net)
   * ChangeLog.txt
 
