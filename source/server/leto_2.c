@@ -2201,21 +2201,19 @@ HB_FUNC( LETO_SERVER )
       }
       else if( iChange > 0 )
       {
-                  if( hSocketErr != HB_NO_SOCKET &&
-                        ( pPoll[ 1 ].revents & ( POLLIN | POLLRDNORM ) ) )
+         if( hSocketErr != HB_NO_SOCKET &&
+             ( pPoll[ 1 ].revents & ( POLLIN | POLLRDNORM ) ) )
          {
             if( iDebugMode() > 21 )
-                              leto_writelog( NULL, 0,
-                                             "DEBUG Server saw activity at 2. socket ..." );
+               leto_writelog( NULL, 0, "DEBUG Server saw activity at 2. socket ..." );
 
-                              incoming = hb_socketAccept( hSocketErr, &pSockAddr, &uiLen, 3000 );
-                        bSocketErr = HB_TRUE;
-                  }
-                  else if( pPoll[ 0 ].revents & ( POLLIN | POLLRDNORM ) )
-                  {
-                        if( iDebugMode() > 21 )
-                              leto_writelog( NULL, 0,
-                                             "DEBUG Server saw activity at 1. socket ..." );
+            incoming = hb_socketAccept( hSocketErr, &pSockAddr, &uiLen, 3000 );
+            bSocketErr = HB_TRUE;
+         }
+         else if( pPoll[ 0 ].revents & ( POLLIN | POLLRDNORM ) )
+         {
+            if( iDebugMode() > 21 )
+               leto_writelog( NULL, 0, "DEBUG Server saw activity at 1. socket ..." );
 
             incoming = hb_socketAccept( hSocketMain, &pSockAddr, &uiLen, 3000 );
             bSocketErr = HB_FALSE;
@@ -2237,21 +2235,19 @@ HB_FUNC( LETO_SERVER )
       hb_vmLock();
       if( iChange > 0 )
       {
-                  if( hSocketErr != HB_NO_SOCKET &&
-                        FD_ISSET( hSocketErr, &readfds ) )
+         if( hSocketErr != HB_NO_SOCKET &&
+             FD_ISSET( hSocketErr, &readfds ) )
          {
             if( iDebugMode() > 21 )
-                              leto_writelog( NULL, 0,
-                                             "DEBUG Server saw activity at 2. socket ..." );
+               leto_writelog( NULL, 0, "DEBUG Server saw activity at 2. socket ..." );
 
-                              bSocketErr = HB_TRUE;
-                        incoming = hb_socketAccept( hSocketErr, &pSockAddr, &uiLen, 3000 );
-                  }
-                  else if( FD_ISSET( hSocketMain, &readfds ) )
-                  {
-                        if( iDebugMode() > 21 )
-                              leto_writelog( NULL, 0,
-                                             "DEBUG Server saw activity at 1. socket ..." );
+            bSocketErr = HB_TRUE;
+            incoming = hb_socketAccept( hSocketErr, &pSockAddr, &uiLen, 3000 );
+         }
+         else if( FD_ISSET( hSocketMain, &readfds ) )
+         {
+            if( iDebugMode() > 21 )
+               leto_writelog( NULL, 0, "DEBUG Server saw activity at 1. socket ..." );
 
             bSocketErr = HB_FALSE;
             incoming = hb_socketAccept( hSocketMain, &pSockAddr, &uiLen, 3000 );
