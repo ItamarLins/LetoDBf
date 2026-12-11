@@ -59,6 +59,13 @@ function letoRead( $conn ) {
 function letoDataSend( $conn, $data, $datalen ) {
   if( $GLOBALS['leto_debug1'] )
     echo "Send to server: ".$data."<br />";
+  /* Another area on this connection may refer to the same DBF. */
+  if( isset( $conn["dbf"] ) && $datalen > 1 &&
+      ( strpos( "autxTUlk", $data[0] ) !== false || substr( $data, 0, 5 ) === "F;13;" ||
+        preg_match( '/^m;[0-9]+;[pa];/', $data ) ) )
+    foreach( $conn["dbf"]->areas as $table )
+      $table->skipBuffer = null;
+
   $data = substr( $data, 0, $datalen );
   if( $conn["proto"] != 1 )
     $data = pack( "V", $datalen ).$data;
@@ -492,7 +499,14 @@ function letoDbfReadField( $record, $field ) {
 }
 
 function letoDbfReadRecord( $reader, $table ) {
-  $record = new LetoDbfReply( $reader->take( $reader->unsigned( 3 ) ) );
+  $data = $reader->take( $reader->unsigned( 3 ) );
+  if( !$reader->done() )
+    throw new UnexpectedValueException( "Trailing DBF record data" );
+  letoDbfApplyRecord( $data, $table );
+}
+
+function letoDbfApplyRecord( $data, $table ) {
+  $record = new LetoDbfReply( $data );
   $flags = $record->unsigned( 1 );
   $recno = $record->unsigned( 4 );
   if( $record->take( 1 ) !== ";" )
@@ -508,7 +522,7 @@ function letoDbfReadRecord( $reader, $table ) {
   if( $record->take( 1 ) !== ";" )
     throw new UnexpectedValueException( "Invalid DBF record trailer" );
   $count = $record->unsigned( 4 );
-  if( $record->take( 1 ) !== "#" || !$record->done() || !$reader->done() )
+  if( $record->take( 1 ) !== "#" || !$record->done() )
     throw new UnexpectedValueException( "Invalid DBF record end" );
 
   $table->record = $values;
@@ -549,7 +563,8 @@ function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOn
 
   $table = (object) ["conn" => $conn, "handle" => 0, "area" => $area, "fields" => [],
                      "shared" => (bool) $shared, "readOnly" => (bool) $readOnly, "pending" => [],
-                     "locks" => [], "fileLocked" => false, "beforeAppend" => null];
+                     "locks" => [], "fileLocked" => false, "beforeAppend" => null,
+                     "skipSize" => 1, "skipMaxAge" => 1000, "skipBuffer" => null, "skipServerAhead" => false];
   try {
     $reader = new LetoDbfReply( substr( $reply, 1 ) );
     $table->handle = $reader->number( 0xffffffff );
@@ -596,6 +611,7 @@ function letoDbCloseTable( $table ) {
   $areas->nextArea = min( $areas->nextArea, $table->area );
   $table->handle = 0;
   $table->record = [];
+  $table->skipBuffer = null;
   return true;
 }
 
@@ -624,6 +640,9 @@ function letoDbOrderListAdd( $table, $filename ) {
       strpos( $filename, ";" ) !== false || strpos( $filename, "\0" ) !== false )
     return false;
 
+  if( $table->skipServerAhead && !letoDbGoTo( $table, $table->recno ) )
+    return false;
+  $table->skipBuffer = null;
   $reply = letoDbfCommand( $table, "I", $filename.";" );
   if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
     return false;
@@ -740,11 +759,13 @@ function letoDbFound( $table ) { return $table && $table->handle && (bool) ( $ta
 function letoDbfMove( $table, $command, $params ) {
   if( !$table || $table->pending || $table->beforeAppend !== null )
     return false;
+  $table->skipBuffer = null;
   $reply = letoDbfCommand( $table, $command, $params );
   if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
     return false;
   try {
     letoDbfReadRecord( new LetoDbfReply( substr( $reply, 1 ) ), $table );
+    $table->skipServerAhead = false;
     return true;
   } catch( UnexpectedValueException $error ) {
     return false;
@@ -764,9 +785,87 @@ function letoDbGoBottom( $table, $hideDeleted = false ) {
   return letoDbfMove( $table, "g", "-2;".( $hideDeleted ? "A" : "@" ).";" );
 }
 
+/* A size of zero or one disables read-ahead on this work area. */
+function letoSetSkipBuffer( $table, $records, $maxAgeMs = 1000 ) {
+  if( !$table || !$table->handle || !is_int( $records ) || $records < 0 || $records > 65535 ||
+      !is_int( $maxAgeMs ) || $maxAgeMs < 1 )
+    return false;
+
+  $records = max( 1, $records );
+  if( $records > 1 || $table->skipSize > 1 ) {
+    /* Match the server's worst-case allocation for a single compact record. */
+    $recordBytes = 26;
+    foreach( $table->fields as $field )
+      $recordBytes += $field["size"] + 3;
+    if( $records > intdiv( 0x7ffffffe, $recordBytes ) )
+      return false;
+
+    $request = "W;02;".$table->handle.";".$records.";";
+    if( letoDataSend( $table->conn, $request, strlen( $request ) ) !== "++++" )
+      return false;
+  }
+
+  $table->skipSize = $records;
+  $table->skipMaxAge = $maxAgeMs;
+  $table->skipBuffer = null;
+  return true;
+}
+
 function letoDbSkip( $table, $offset = 1, $hideDeleted = false ) {
-  return $table && is_int( $offset ) && $offset >= -2147483648 && $offset <= 2147483647 &&
-         letoDbfMove( $table, "s", $offset.";".$table->recno.";".( $hideDeleted ? "A" : "@" ).";F;" );
+  if( !$table || !$table->handle || $table->pending || $table->beforeAppend !== null ||
+      !is_int( $offset ) || $offset < -2147483648 || $offset > 2147483647 )
+    return false;
+
+  $hideDeleted = (bool) $hideDeleted;
+  $params = $offset.";".$table->recno.";".( $hideDeleted ? "A" : "@" ).";";
+  $prefetch = $table->skipSize > 1 && ( $offset === 1 || $offset === -1 ) &&
+              !letoInTransaction( $table->conn );
+  if( !$prefetch )
+    return letoDbfMove( $table, "s", $params."F;" );
+
+  $buffer = $table->skipBuffer;
+  $now = hrtime( true ) / 1000000;
+  if( $buffer !== null && $buffer->hideDeleted === $hideDeleted &&
+      $now - $buffer->created < $table->skipMaxAge &&
+      !letoDbBof( $table ) && !letoDbEof( $table ) ) {
+    $next = $buffer->position + $offset * $buffer->direction;
+    if( isset( $buffer->records[$next] ) ) {
+      try {
+        letoDbfApplyRecord( $buffer->records[$next], $table );
+        $buffer->position = $next;
+        return true;
+      } catch( UnexpectedValueException $error ) {
+        /* Retry from the current record, which the failed decode did not change. */
+      }
+    }
+  }
+
+  $table->skipBuffer = null;
+  $reply = letoDbfCommand( $table, "s", $params."T;" );
+  if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
+    return false;
+
+  $table->skipServerAhead = true; /* A failed decode may still have moved the server. */
+  $reader = new LetoDbfReply( substr( $reply, 1 ) );
+  $records = [];
+  try {
+    while( !$reader->done() ) {
+      $length = $reader->unsigned( 3 );
+      if( $length < 12 || count( $records ) >= $table->skipSize )
+        return false;
+      $records[] = $reader->take( $length );
+    }
+    if( !$records )
+      return false;
+    letoDbfApplyRecord( $records[0], $table );
+  } catch( UnexpectedValueException $error ) {
+    return false;
+  }
+
+  $table->skipServerAhead = count( $records ) > 1;
+  $table->skipBuffer = (object) ["records" => $records, "position" => 0,
+      "direction" => $offset, "hideDeleted" => $hideDeleted, "created" => $now];
+  return true;
 }
 
 function letoDbBof( $table ) { return (bool) ($table->flags & 1); }
@@ -778,7 +877,10 @@ function letoDbRecCount( $table ) {
   $reply = letoDbfCommand( $table, "y" );
   if( $reply === false || !preg_match( '/^\+([0-9]+);?$/D', $reply, $matches ) )
     return false;
-  return $table->count = (int) $matches[1];
+  $count = (int) $matches[1];
+  if( $table->count !== $count )
+    $table->skipBuffer = null;
+  return $table->count = $count;
 }
 
 function letoDbFieldCount( $table ) { return count( $table->fields ); }
@@ -951,6 +1053,9 @@ function letoDbRecUnlock( $table ) {
     return false;
   if( !$table->shared || $table->fileLocked || !( $table->flags & 4 ) )
     return true;
+  if( $table->skipServerAhead && !letoDbGoTo( $table, $table->recno ) )
+    return false;
+  $table->skipBuffer = null;
   if( !letoDbfWriteReply( $table, letoDbfCommand( $table, "k", "r;".$table->recno.";" ) ) )
     return false;
   unset( $table->locks[$table->recno] );
@@ -1084,6 +1189,8 @@ function letoBeginTransaction( $conn ) {
   foreach( $conn["dbf"]->areas as $table )
     if( $table->pending )
       return false;
+  foreach( $conn["dbf"]->areas as $table )
+    $table->skipBuffer = null;
   $conn["dbf"]->transaction = (object) ["packets" => [], "size" => 7, "tables" => [], "appends" => []];
   return true;
 }
@@ -1112,6 +1219,7 @@ function letoDbFileLock( $table ) {
   /* Lock the file without passing a record number or moving the cursor. */
   if( letoDbfCommand( $table, "l", "f;0;0;" ) !== "++++" )
     return false;
+  $table->skipBuffer = null;
   $table->fileLocked = true;
   return true;
 }
@@ -1121,6 +1229,7 @@ function letoDbfUnlockTable( $table ) {
     return true;
   if( !letoDbfWriteReply( clone $table, letoDbfCommand( $table, "k", "f;" ) ) )
     return false;
+  $table->skipBuffer = null;
   $table->fileLocked = false;
   $table->locks = [];
   $table->flags &= ~4;

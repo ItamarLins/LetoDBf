@@ -51,4 +51,17 @@ PROCEDURE Main( cDirectory )
    dbCreate( cDirectory + "/writewide.dbf", aWide, "DBFCDX" )
    dbCreate( cDirectory + "/transa.dbf", aFields, "DBFCDX" )
    dbCreate( cDirectory + "/transb.dbf", aFields, "DBFCDX" )
+   dbCreate( cDirectory + "/skiptest.dbf", ;
+             { { "LABEL", "C", 10, 0 }, { "ID", "N", 6, 0 }, { "NOTES", "M", 10, 0 } }, "DBFCDX" )
+   USE ( cDirectory + "/skiptest.dbf" ) EXCLUSIVE VIA "DBFCDX"
+   FOR i := 1 TO 80
+      APPEND BLANK
+      REPLACE LABEL WITH StrZero( 81 - i, 3 ), ID WITH i, NOTES WITH "Memo " + hb_ntos( i )
+      IF i % 7 == 0
+         DELETE
+      ENDIF
+   NEXT
+   INDEX ON LABEL TAG BYLABEL
+   INDEX ON ID TAG BYID TO ( cDirectory + "/skip-extra.cdx" )
+   USE
    RETURN

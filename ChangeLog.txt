@@ -2,6 +2,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 15:53 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/phpclient/letocl.php
+    + Adapt the optional PHP skip buffer to the 3.00 SET and SKIP
+      commands, with batch expiry and cursor-aware invalidation.
+  * tests/php/makedbf.prg
+  + tests/php/testskip.php
+    ; Verified on Linux with PHP 8.5, LZ4 and zlib and both work-area
+      modes. The 80-row scan used 8 SKIP requests with batches of 10.
+  * Readme.txt
+    + Document the PHP skip buffer and its freshness behavior.
+
 2026-12-11 15:48 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/phpclient/letocl.php
     + Adapt PHP DBF transactions to the 3.00 batch command. Queue

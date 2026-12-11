@@ -1345,6 +1345,26 @@ A. Internals
  Run php tests/php/testtransaction.php with the server port and freshly
  created disposable fixtures to exercise the commit and rollback paths.
 
+ For sequential PHP navigation, opt in to the 3.00 skip buffer:
+
+   letoSetSkipBuffer($table, 10, 1000);
+
+ This requests up to 10 records per batch and keeps a batch for up to
+ 1,000 milliseconds. The age defaults to 1,000 milliseconds. Use 0 or 1
+ as the record count to disable read-ahead, which is the default.
+ letoDbSkip() reuses the batch for unit steps in either direction while
+ the target remains inside it. Skip zero requests a fresh current record.
+ Larger steps and navigation inside a transaction go to the server.
+
+ Repositioning, changing orders or deleted-row visibility, and writes
+ through the same connection invalidate the buffered rows. Updates from
+ other connections can remain unseen until the batch expires. Disable
+ read-ahead when each step must fetch the latest server state.
+
+ Run php tests/php/testskip.php with the test server port and disposable
+ fixtures. In the included 80-row scan, a batch size of 10 reduced SKIP
+ requests from 80 to 8.
+
 
       6. Variables management
 
