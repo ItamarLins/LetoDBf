@@ -2,6 +2,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 15:43 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/phpclient/letocl.php
+    + Adapt DBF append, staged field updates, memo writes, record locks
+      and commit to protocol 3.00. Flush separately so commit preserves
+      the record lock and receives one reply per request.
+  * tests/php/makedbf.prg
+  + tests/php/testwrite.php
+    ; Verified with two PHP 8.5 clients on Linux, LZ4 and zlib, and both
+      work-area modes. Covered lock contention, CDX updates, memo
+      writes, read-only opens, and two-byte field positions.
+  * Readme.txt
+    + Document the PHP append and update workflows.
+
 2026-12-11 15:38 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/phpclient/letocl.php
     + Adapt PHP index opening, tag selection, and typed key seeks to

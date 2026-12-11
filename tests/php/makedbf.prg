@@ -6,6 +6,8 @@ PROCEDURE Main( cDirectory )
                       { "ACTIVE", "L", 1, 0 }, { "NOTES", "M", 10, 0 }, ;
                       { "SIGNED", "I", 4, 0 } }
 
+   LOCAL i, aWide := {}
+
    dbCreate( cDirectory + "/empty.dbf", aFields, "DBFCDX" )
    dbCreate( cDirectory + "/readtest.dbf", aFields, "DBFCDX" )
    USE ( cDirectory + "/readtest.dbf" ) EXCLUSIVE VIA "DBFCDX"
@@ -39,4 +41,12 @@ PROCEDURE Main( cDirectory )
    INDEX ON ACTIVE TAG BYACTIVE TO ( cDirectory + "/seek-extra.cdx" )
    INDEX ON STAMP TAG BYSTAMP TO ( cDirectory + "/seek-extra.cdx" )
    USE
+   dbCreate( cDirectory + "/writetest.dbf", aFields, "DBFCDX" )
+   USE ( cDirectory + "/writetest.dbf" ) EXCLUSIVE VIA "DBFCDX"
+   INDEX ON NAME TAG BYNAME
+   USE
+   FOR i := 1 TO 256
+      AAdd( aWide, { "F" + hb_ntos( i ), "C", 1, 0 } )
+   NEXT
+   dbCreate( cDirectory + "/writewide.dbf", aWide, "DBFCDX" )
    RETURN

@@ -110,6 +110,7 @@ function letoConnect( $addr, $port, $user, $passwd ) {
   /* LETOCMD_intro */
   $awr = letoDataSend( $conn, $msg, strlen($msg) );
   if( substr( $awr, 0, 1 ) == "+" ) {
+    $conn["dbfWritable"] = $conn["proto"] === 3 && substr( $awr, 3, 2 ) === "Y;";
     return $conn;
   }
   else {
@@ -546,7 +547,8 @@ function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOn
   if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
     return null;
 
-  $table = (object) ["conn" => $conn, "handle" => 0, "area" => $area, "fields" => []];
+  $table = (object) ["conn" => $conn, "handle" => 0, "area" => $area, "fields" => [],
+                     "shared" => (bool) $shared, "readOnly" => (bool) $readOnly, "pending" => []];
   try {
     $reader = new LetoDbfReply( substr( $reply, 1 ) );
     $table->handle = $reader->number( 0xffffffff );
@@ -559,12 +561,14 @@ function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOn
     $count = $reader->number( 65535 );
     for( $i = 0; $i < $count; ++$i ) {
       $name = $reader->token();
-      $type = substr( $reader->token(), 0, 1 );
+      $descriptor = $reader->token();
+      $type = substr( $descriptor, 0, 1 );
       $size = $reader->number( 65535 );
       $decimals = $reader->number( 255 );
       if( $name === "" || $type === "" || strpos( "CNFDLMWPGI24+^Y8BZT@=", $type ) === false )
         throw new UnexpectedValueException( "Unsupported DBF field definition" );
-      $table->fields[] = ["name" => $name, "type" => $type, "size" => $size, "decimals" => $decimals];
+      $table->fields[] = ["name" => $name, "type" => $type, "size" => $size, "decimals" => $decimals,
+                         "generated" => strpos( substr( $descriptor, 1 ), "+" ) !== false];
     }
 
     [$table->orders, $table->order] = letoDbfReadOrders( $reader );
@@ -581,6 +585,8 @@ function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOn
 }
 
 function letoDbCloseTable( $table ) {
+  if( $table && $table->pending )
+    return false;
   $reply = letoDbfCommand( $table, "C" );
   if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
     return false;
@@ -613,7 +619,7 @@ function letoDbfReadOrders( $reader ) {
 }
 
 function letoDbOrderListAdd( $table, $filename ) {
-  if( !is_string( $filename ) || $filename === "" || strlen( $filename ) > 255 ||
+  if( !$table || $table->pending || !is_string( $filename ) || $filename === "" || strlen( $filename ) > 255 ||
       strpos( $filename, ";" ) !== false || strpos( $filename, "\0" ) !== false )
     return false;
 
@@ -731,6 +737,8 @@ function letoDbSeek( $table, $key, $keyLength = 0, $softSeek = false, $findLast 
 function letoDbFound( $table ) { return $table && $table->handle && (bool) ( $table->flags & 0x10 ); }
 
 function letoDbfMove( $table, $command, $params ) {
+  if( !$table || $table->pending )
+    return false;
   $reply = letoDbfCommand( $table, $command, $params );
   if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
     return false;
@@ -797,6 +805,240 @@ function letoDbGetField( $table, $index ) {
     return $reply === false ? null : letoDecodeMemo( $reply );
   }
   return $table->record[$index - 1];
+}
+
+/* Length-prefixed integer used inside 3.00 field and memo writes. */
+function letoDbfPackedLength( $length ) {
+  $bytes = rtrim( pack( "V", $length ), "\0" );
+  if( $bytes === "" )
+    $bytes = "\0";
+  return chr( strlen( $bytes ) ).$bytes;
+}
+
+function letoDbfWritable( $table ) {
+  return $table && $table->handle && !$table->readOnly && $table->conn["dbfWritable"];
+}
+
+function letoDbfFieldIndex( $table, $index ) {
+  if( is_string( $index ) )
+    $index = letoDbFieldPos( $table, $index );
+  return is_int( $index ) && $index > 0 && isset( $table->fields[$index - 1] ) ? $index : 0;
+}
+
+/* Normalize decimal text and rule out width/scale overflow before sending. */
+function letoDbfWriteDecimal( $value, $scale ) {
+  $text = letoDbfNumericKey( $value );
+  if( $text === null ||
+      !preg_match( '/^([+-]?)([0-9]*)(?:\.([0-9]*))?$/D', $text, $parts ) )
+    return null;
+
+  $whole = ltrim( $parts[2], "0" );
+  $fraction = rtrim( $parts[3] ?? "", "0" );
+  if( strlen( $fraction ) > $scale )
+    return null;
+
+  $negative = $parts[1] === "-" && ( $whole !== "" || $fraction !== "" );
+  return ( $negative ? "-" : "" ).( $whole === "" ? "0" : $whole ).
+         ( $fraction === "" ? "" : ".".$fraction );
+}
+
+function letoDbfEncodeField( $field, $value, $length = null ) {
+  $size = $field["size"];
+  if( $field["generated"] ||
+      ( $length !== null && ( $field["type"] !== "C" || !is_int( $length ) ||
+                             $length < 0 || $length > $size ) ) )
+    return null;
+
+  switch( $field["type"] ) {
+    case "C":
+      if( !is_string( $value ) || ( $length !== null && $length > strlen( $value ) ) )
+        return null;
+      if( $length !== null )
+        $value = substr( $value, 0, $length );
+      $length = strlen( $value );
+      if( $length > $size )
+        return null;
+      return ( $size > 255 ? letoDbfPackedLength( $length ) : chr( $length ) ).$value;
+
+    case "N":
+    case "F":
+      $value = letoDbfWriteDecimal( $value, $field["decimals"] );
+      if( $value === null )
+        return null;
+      $dot = strpos( $value, "." );
+      $integerWidth = $dot === false ? strlen( $value ) : $dot;
+      $decimals = $field["decimals"];
+      if( strlen( $value ) > 255 || $integerWidth + ( $decimals ? $decimals + 1 : 0 ) > $size )
+        return null;
+      return chr( strlen( $value ) ).$value;
+
+    case "L":
+      return is_bool( $value ) ? ( $value ? "T" : "F" ) : null;
+
+    case "D":
+      if( $size !== 8 )
+        return null;
+      if( $value === null )
+        return "        ";
+      if( $value instanceof DateTimeInterface )
+        $value = $value->format( "Ymd" );
+      return is_string( $value ) && letoDbfDate( $value ) !== null ? $value : null;
+
+    case "I":
+    case "2":
+    case "4":
+    case "Y":
+      if( !in_array( $size, [1, 2, 3, 4, 8], true ) )
+        return null;
+      $scale = $field["decimals"];
+      $text = letoDbfWriteDecimal( $value, $scale );
+      if( $text === null )
+        return null;
+      $parts = explode( ".", $text, 2 );
+      $digits = ltrim( ltrim( $parts[0], "-" ).str_pad( $parts[1] ?? "", $scale, "0" ), "0" );
+      $text = $digits === "" ? "0" : ( $text[0] === "-" ? "-" : "" ).$digits;
+      $integer = (int) $text;
+      if( (string) $integer !== $text )
+        return null;
+      if( $size < 8 ) {
+        $limit = 1 << ( $size * 8 - 1 );
+        if( $integer < -$limit || $integer >= $limit )
+          return null;
+      }
+      return substr( pack( "P", $integer ), 0, $size );
+
+    case "8":
+    case "B":
+    case "Z":
+      return $size === 8 && is_numeric( $value ) && is_finite( (float) $value ) ?
+             pack( "e", (float) $value ) : null;
+  }
+  return null;
+}
+
+function letoDbfCanUpdate( $table ) {
+  return letoDbfWritable( $table ) && !letoDbEof( $table ) &&
+         ( !$table->shared || ( $table->flags & 4 ) );
+}
+
+function letoDbRecLock( $table ) {
+  if( !letoDbfWritable( $table ) || letoDbEof( $table ) )
+    return false;
+  if( letoDbfCanUpdate( $table ) )
+    return true;
+  return letoDbfMove( $table, "l", "r;".$table->recno.";0;" ) && letoDbfCanUpdate( $table );
+}
+
+function letoDbfWriteReply( $table, $reply ) {
+  if( $reply === "++++" )
+    return true;
+  if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
+    return false;
+  try {
+    letoDbfReadRecord( new LetoDbfReply( substr( $reply, 1 ) ), $table );
+    return true;
+  } catch( UnexpectedValueException $error ) {
+    return false;
+  }
+}
+
+function letoDbRecUnlock( $table ) {
+  if( !letoDbfWritable( $table ) || $table->pending || !$table->recno )
+    return false;
+  if( !$table->shared || !( $table->flags & 4 ) )
+    return true;
+  if( !letoDbfWriteReply( $table, letoDbfCommand( $table, "k", "r;".$table->recno.";" ) ) )
+    return false;
+  $table->flags &= ~4;
+  return true;
+}
+
+function letoDbPutField( $table, $index, $value, $length = null ) {
+  if( !letoDbfCanUpdate( $table ) || !( $index = letoDbfFieldIndex( $table, $index ) ) )
+    return false;
+  $data = letoDbfEncodeField( $table->fields[$index - 1], $value, $length );
+  if( $data === null )
+    return false;
+  $table->pending[$index] = $data;
+  return true;
+}
+
+function letoDbDiscardChanges( $table ) {
+  if( !$table || !$table->handle )
+    return false;
+  $table->pending = [];
+  return true;
+}
+
+function letoDbfFieldUpdates( $table, $fields ) {
+  $data = count( $fields ).";0;";
+  $wide = count( $table->fields ) > 255;
+  foreach( $fields as $index => $value )
+    $data .= ( $wide ? pack( "v", $index ) : chr( $index ) ).$value;
+  return $data;
+}
+
+function letoDbPutRecord( $table, $commit = false ) {
+  if( !letoDbfCanUpdate( $table ) )
+    return false;
+  if( !$table->pending )
+    return !$commit || letoDbCommit( $table );
+
+  $reply = letoDbfCommand( $table, "u",
+                          " ".$table->recno.";".letoDbfFieldUpdates( $table, $table->pending ) );
+  if( $reply !== "++++" )
+    return false;
+
+  $table->pending = [];
+  /* Use a separate flush: the combined command also unlocks the row and
+     can send a second acknowledgement to a single-socket client. */
+  $flushed = !$commit || letoDbCommit( $table );
+  /* A confirmed write must not be repeated if the read-back fails. */
+  if( !letoDbGoTo( $table, $table->recno ) ) {
+    $table->record = [];
+    $table->flags |= 2;
+  }
+  return $flushed;
+}
+
+function letoDbAppend( $table, $unlockAll = true, $fields = [] ) {
+  if( !letoDbfWritable( $table ) || $table->pending || !is_array( $fields ) )
+    return false;
+
+  $updates = [];
+  foreach( $fields as $index => $value ) {
+    if( !( $index = letoDbfFieldIndex( $table, $index ) ) )
+      return false;
+    $data = letoDbfEncodeField( $table->fields[$index - 1], $value );
+    if( $data === null )
+      return false;
+    $updates[$index] = $data;
+  }
+
+  /* A leading zero requests the complete appended record, including generated fields. */
+  return letoDbfMove( $table, "a", "0".( $unlockAll ? "1" : "0" ).";".
+                     letoDbfFieldUpdates( $table, $updates ) );
+}
+
+function letoDbPutMemo( $table, $index, $value, $length = null ) {
+  if( !letoDbfCanUpdate( $table ) || $table->pending || !is_string( $value ) ||
+      !( $index = letoDbfFieldIndex( $table, $index ) ) ||
+      strpos( "MWPG", $table->fields[$index - 1]["type"] ) === false )
+    return false;
+
+  $size = strlen( $value );
+  if( $size > 0x7fffffff - 64 || ( $length !== null && $length !== $size ) )
+    return false;
+  return letoDbfCommand( $table, "m", "p;".$table->recno.";".$index.";".
+                        letoDbfPackedLength( $size ).$value ) === "++++";
+}
+
+function letoDbCommit( $table ) {
+  if( !letoDbfWritable( $table ) )
+    return false;
+  if( $table->pending )
+    return letoDbPutRecord( $table, true );
+  return letoDbfWriteReply( $table, letoDbfCommand( $table, "f", $table->recno.";" ) );
 }
 
 ?>

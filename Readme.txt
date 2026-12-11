@@ -1272,6 +1272,43 @@ A. Internals
  accept YYYYMMDD strings. Run php tests/php/testseek.php with the test
  server port to check the included index and seek examples.
 
+ To append or update DBF records, open the table for writing. For a shared
+ table, letoDbAppend() acquires the new record lock. For an existing
+ record, position the cursor and call letoDbRecLock() before editing.
+
+   $table = letoDbOpenTable($conn, 'clientes.dbf', '', true, false);
+   if ($table !== null) {
+       if (letoDbAppend($table, true, ['NOME' => 'Maria'])) {
+           if (letoDbPutField($table, 'NOME', 'Maria Silva') &&
+               letoDbPutRecord($table, true)) {
+               letoDbRecUnlock($table);
+           } else {
+               letoDbDiscardChanges($table);
+               letoDbRecUnlock($table);
+           }
+       }
+       letoDbCloseTable($table);
+   }
+
+ The optional third argument of letoDbAppend() supplies initial values
+ by field name or 1-based field number. Omit it for a blank record.
+ Its second argument defaults to true and releases previous record locks
+ when appending. letoDbPutField() stages ordinary field changes locally.
+ letoDbPutRecord() sends those changes. Pass true to request a server
+ flush as well, or call letoDbCommit() separately. Commit keeps the
+ record lock until letoDbRecUnlock(). Save or discard staged changes
+ before navigating, unlocking, appending again or closing the table.
+
+ Field writes support character, numeric, logical, standard date, binary
+ integer, currency and double fields. The server maintains generated
+ fields. Write DBF memo fields separately with letoDbPutMemo(), then call
+ letoDbCommit() if a flush is required. Use an empty string to clear a
+ memo. Flush scalar edits before writing a memo on the same record.
+ These operations are independent writes. If a server or network error
+ interrupts the sequence, check the stored record before retrying.
+ Run php tests/php/testwrite.php with the server port and freshly created
+ disposable fixtures. The test appends and changes rows.
+
 
       6. Variables management
 
