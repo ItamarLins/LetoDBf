@@ -2,6 +2,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 15:38 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/phpclient/letocl.php
+    + Adapt PHP index opening, tag selection, and typed key seeks to
+      protocol 3.00. Expose the server's FOUND flag for exact and soft seeks.
+  * tests/php/makedbf.prg
+  + tests/php/testseek.php
+    ; Tested production and external CDX indexes, duplicate and deleted
+      keys, prefix and soft seeks, and typed keys on Linux with PHP 8.5.
+  * Readme.txt
+    + Document index opening, active tags, and seek results in PHP.
+
 2026-12-11 15:34 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/phpclient/letocl.php
     + Adapt SourceForge's PHP table and field reading API to protocol

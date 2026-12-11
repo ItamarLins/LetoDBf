@@ -567,12 +567,7 @@ function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOn
       $table->fields[] = ["name" => $name, "type" => $type, "size" => $size, "decimals" => $decimals];
     }
 
-    $orders = $reader->number( 65535 );
-    if( $orders ) {
-      $reader->number( $orders );  /* Active order. */
-      for( $i = 0; $i < $orders * 9; ++$i )
-        $reader->token();
-    }
+    [$table->orders, $table->order] = letoDbfReadOrders( $reader );
     letoDbfReadRecord( $reader, $table );
     $areas->areas[$area] = true;
     if( $areas->nextArea === $area )
@@ -596,6 +591,144 @@ function letoDbCloseTable( $table ) {
   $table->record = [];
   return true;
 }
+
+/* Shared by the DBF open and index open replies. */
+function letoDbfReadOrders( $reader ) {
+  $count = $reader->number( 65535 );
+  $active = $count ? $reader->number( $count ) : 0;
+  $orders = [];
+  for( $index = 1; $index <= $count; ++$index ) {
+    $reader->token();  /* Bag path and production marker. */
+    $name = $reader->token();
+    $reader->token();  /* Key expression. */
+    $reader->token();  /* FOR expression. */
+    $type = $reader->token();
+    $size = $reader->number( 65535 );
+    $reader->token();  /* Descending. */
+    $reader->token();  /* Unique. */
+    $reader->token();  /* Custom. */
+    $orders[$index] = ["name" => $name, "type" => $type, "size" => $size];
+  }
+  return [$orders, $active];
+}
+
+function letoDbOrderListAdd( $table, $filename ) {
+  if( !is_string( $filename ) || $filename === "" || strlen( $filename ) > 255 ||
+      strpos( $filename, ";" ) !== false || strpos( $filename, "\0" ) !== false )
+    return false;
+
+  $reply = letoDbfCommand( $table, "I", $filename.";" );
+  if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
+    return false;
+
+  try {
+    $reader = new LetoDbfReply( substr( $reply, 1 ) );
+    [$orders, $active] = letoDbfReadOrders( $reader );
+    letoDbfReadRecord( $reader, $table );
+    $table->orders = $orders;
+    $table->order = $active;
+    return true;
+  } catch( UnexpectedValueException $error ) {
+    return false;
+  }
+}
+
+function letoDbOrderFocus( $table, $tag = "" ) {
+  if( !$table || !$table->handle || !is_string( $tag ) )
+    return false;
+
+  $selected = 0;
+  if( $tag !== "" ) {
+    foreach( $table->orders as $index => $order ) {
+      if( strcasecmp( $tag, $order["name"] ) === 0 ) {
+        $selected = $index;
+        break;
+      }
+    }
+    if( !$selected )
+      return false;
+    $tag = $table->orders[$selected]["name"];
+  }
+
+  if( !letoDbfMove( $table, "o", "11;".$tag.";".$table->recno.";" ) )
+    return false;
+  $table->order = $selected;
+  return true;
+}
+
+function letoDbfNumericKey( $key ) {
+  if( is_int( $key ) )
+    return (string) $key;
+  if( is_float( $key ) && is_finite( $key ) )
+    $key = json_encode( $key );
+  if( !is_string( $key ) || strlen( $key ) > 255 || !is_numeric( $key ) )
+    return null;
+
+  $key = trim( $key );
+  if( stripos( $key, "e" ) === false )
+    return $key;
+  /* Harbour's numeric key reader expects decimal text. */
+  if( !preg_match( '/^([+-]?)([0-9]*)(?:\.([0-9]*))?[eE]([+-]?[0-9]+)$/D', $key, $parts ) )
+    return null;
+  $digits = $parts[2].$parts[3];
+  $point = strlen( $parts[2] ) + (int) $parts[4];
+  if( $point < -253 || $point > 255 )
+    return null;
+  if( $point <= 0 )
+    return $parts[1]."0.".str_repeat( "0", -$point ).$digits;
+  if( $point >= strlen( $digits ) )
+    return $parts[1].str_pad( $digits, $point, "0" );
+  return $parts[1].substr( $digits, 0, $point ).".".substr( $digits, $point );
+}
+
+function letoDbSeek( $table, $key, $keyLength = 0, $softSeek = false, $findLast = false,
+                     $hideDeleted = false ) {
+  if( !$table || !$table->handle || !$table->order || !is_int( $keyLength ) || $keyLength < 0 )
+    return false;
+
+  $order = $table->orders[$table->order];
+  switch( $order["type"] ) {
+    case "C":
+      if( !is_string( $key ) )
+        return false;
+      $max = min( $order["size"], 255 );
+      $key = substr( $key, 0, $keyLength ?: $max );
+      if( strlen( $key ) > $max )
+        return false;
+      break;
+    case "N":
+      $key = letoDbfNumericKey( $key );
+      break;
+    case "D":
+      if( $key instanceof DateTimeInterface )
+        $key = $key->format( "Ymd" );
+      if( !is_string( $key ) || letoDbfDate( $key ) === null )
+        return false;
+      break;
+    case "L":
+      if( is_bool( $key ) )
+        $key = $key ? "T" : "F";
+      if( $key !== "T" && $key !== "F" )
+        return false;
+      break;
+    case "T":
+      if( !( $key instanceof DateTimeInterface ) )
+        return false;
+      $key = $key->format( "YmdHisv" );
+      break;
+    default:
+      return false;
+  }
+
+  if( $key === null || strlen( $key ) > 255 ||
+      ( $order["type"] !== "C" && $keyLength && $keyLength !== strlen( $key ) ) )
+    return false;
+
+  $flags = 0x40 | ( $hideDeleted ? 1 : 0 ) | ( $softSeek ? 0x10 : 0 ) | ( $findLast ? 0x20 : 0 );
+  return letoDbfMove( $table, "e", chr( $flags ).";".chr( strlen( $key ) ).$key );
+}
+
+function letoDbFound( $table ) { return $table && $table->handle && (bool) ( $table->flags & 0x10 ); }
 
 function letoDbfMove( $table, $command, $params ) {
   $reply = letoDbfCommand( $table, $command, $params );

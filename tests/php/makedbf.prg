@@ -21,4 +21,22 @@ PROCEDURE Main( cDirectory )
    REPLACE NAME WITH "Third"
    INDEX ON NAME TAG BYNAME
    USE
+   dbCreate( cDirectory + "/seektest.dbf", ;
+             { { "LABEL", "C", 24, 0 }, { "PRICE", "N", 10, 2 }, ;
+               { "DAY", "D", 8, 0 }, { "ACTIVE", "L", 1, 0 }, { "STAMP", "@", 8, 0 } }, "DBFCDX" )
+   USE ( cDirectory + "/seektest.dbf" ) EXCLUSIVE VIA "DBFCDX"
+   APPEND BLANK
+   REPLACE LABEL WITH "Alpha", PRICE WITH 10.50, DAY WITH hb_SToD( "20240229" ), ;
+           ACTIVE WITH .T., STAMP WITH hb_SToT( "20240229123456123" )
+   APPEND BLANK
+   REPLACE LABEL WITH "Alpha", PRICE WITH 11.25
+   DELETE
+   APPEND BLANK
+   REPLACE LABEL WITH "Beta;key", PRICE WITH -5.75
+   INDEX ON LABEL TAG BYLABEL
+   INDEX ON PRICE TAG BYPRICE TO ( cDirectory + "/seek-extra.cdx" )
+   INDEX ON DAY TAG BYDAY TO ( cDirectory + "/seek-extra.cdx" )
+   INDEX ON ACTIVE TAG BYACTIVE TO ( cDirectory + "/seek-extra.cdx" )
+   INDEX ON STAMP TAG BYSTAMP TO ( cDirectory + "/seek-extra.cdx" )
+   USE
    RETURN

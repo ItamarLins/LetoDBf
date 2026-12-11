@@ -1252,6 +1252,26 @@ A. Internals
  server's DataPath to that directory, and run php tests/php/testdbf.php
  with the server port.
 
+ Production indexes are available after opening the DBF. To open an
+ additional index file, select one of its tags and seek a key:
+
+   if (letoDbOrderListAdd($table, 'clientes-extra.cdx') &&
+       letoDbOrderFocus($table, 'PORCODIGO') &&
+       letoDbSeek($table, 'A123') && letoDbFound($table)) {
+       echo letoDbGetField($table, 'NOME'), PHP_EOL;
+   }
+
+ Pass an empty tag to letoDbOrderFocus() to return to natural order.
+ letoDbSeek($table, $key, $keyLength = 0, $softSeek = false,
+            $findLast = false, $hideDeleted = false) returns true when
+ the server completes the seek. Use letoDbFound() to check for a match.
+ A soft seek can position on the next key even when no match was found.
+ A shorter character key can match a prefix. Use strings for character
+ keys, numbers or numeric strings for numeric keys, booleans for logical
+ keys, and PHP DateTime objects for dates and timestamps. Date keys also
+ accept YYYYMMDD strings. Run php tests/php/testseek.php with the test
+ server port to check the included index and seek examples.
+
 
       6. Variables management
 
