@@ -2,6 +2,27 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 12:31 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  + include/letosqlt.h
+  + source/client/letosqlt.c
+  + source/server/leto_sqlite.c
+  * include/srvleto.h
+  * source/server/letofunc.c
+  * source/server/server.prg
+  * letodb.hbp
+  * letodbaddon.hbp
+  * letodbsvc.hbp
+  * rddleto.hbp
+  * rddletoaddon.hbp
+  * README.md
+    + Port the SourceForge leto_sqlt_* Harbour API to an optional 3.00
+      protocol extension. Require server-configured SQLite aliases and
+      release SQLite statements and handles when a session disconnects.
+  + tests/test_sqlite.prg
+    ; Verified SQLite operations and access restrictions on Linux with
+      AddressSanitizer. The existing 3.00 client passed all six DBEval
+      scenarios with SQLite enabled, disabled, and without aliases.
+
 2026-12-11 12:16 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/server/leto_2.c
     ! Adapt the SourceForge pre-intro receive limit (cdf0579) to use

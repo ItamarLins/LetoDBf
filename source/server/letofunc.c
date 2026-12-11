@@ -47,6 +47,12 @@
  */
 
 #include "srvleto.h"
+#if defined( LETO_SQLITE )
+#include "letosqlt.h"
+extern HB_BOOL leto_SqltEnabled( PUSERSTRU user );
+extern void leto_SqltDisconnect( PUSERSTRU user );
+extern void leto_SqltCommand( PUSERSTRU user, const char * data, HB_BOOL canWrite );
+#endif
 
 #define PARSE_MAXDEEP            5   /* used in leto_ParseFilter() */
 #define SHIFT_FOR_LEN            3
@@ -3918,6 +3924,9 @@ static void leto_ServerUnlock( PUSERSTRU pUStru, int iMilliSecs )
 void leto_CloseUS( PUSERSTRU pUStru )
 {
    hb_threadEnterCriticalSection( &pUStru->pMutex );
+#if defined( LETO_SQLITE )
+   leto_SqltDisconnect( pUStru );
+#endif
    if( pUStru->szHbError )
    {
       hb_xfree( pUStru->szHbError );
@@ -18949,6 +18958,26 @@ void leto_CommandSetInit( void )
 HB_BOOL leto_ParseCommand( PUSERSTRU pUStru )
 {
    const unsigned int iCmd = *pUStru->pBuffer - LETOCMD_OFFSET;
+#if defined( LETO_SQLITE )
+   if( iCmd == LETOCMD_rddinfo - LETOCMD_OFFSET &&
+       pUStru->ulDataLen == sizeof( LETO_SQLT_PROBE ) - 1 &&
+       ! memcmp( pUStru->pBuffer, LETO_SQLT_PROBE, sizeof( LETO_SQLT_PROBE ) - 1 ) &&
+       letoGetUStru() == pUStru && leto_SqltEnabled( pUStru ) )
+   {
+      leto_SendAnswer( pUStru, LETO_SQLT_REPLY, sizeof( LETO_SQLT_REPLY ) - 1 );
+      return HB_TRUE;
+   }
+   if( iCmd == LETOCMD_sql - LETOCMD_OFFSET && pUStru->ulDataLen >= 2 &&
+       pUStru->pBuffer[ 1 ] == ';' )
+   {
+      if( letoGetUStru() == pUStru )
+         leto_SqltCommand( pUStru, ( const char * ) pUStru->pBuffer + 2,
+                           ! s_bPass4D || ( pUStru->szAccess[ 0 ] & 4 ) );
+      else
+         leto_SendAnswer( pUStru, szErr2, 4 );
+      return HB_TRUE;
+   }
+#endif
 
    if( iCmd < LETOCMD_SETLEN && s_cmdSet[ iCmd ] )
    {

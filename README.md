@@ -52,3 +52,35 @@
 
  Check Readme.txt for detailed help. Wish much fun.
  elch
+
+### Optional SQLite support
+
+Build the server with `hbmk2 letodb.hbp -env:LETO_SQLITE=yes` and SQLite 3.31
+or later (headers and linker library). Rebuild the client with
+`hbmk2 rddleto.hbp` to get the Harbour `leto_sqlt_*` API. Existing 3.00
+clients can continue to use DBF tables.
+
+SQLite is disabled in the default server build. Even in a SQLite-enabled
+build, access requires at least one database alias in the server's
+`letodb.ini`. Use a server-controlled absolute filename for each alias.
+
+```ini
+[SQLITE]
+inventory = /srv/leto/sqlite/inventory.sqlite
+```
+
+Restart the server after changing the aliases. The names passed to
+`leto_sqlt_create()` or `leto_sqlt_open()` are aliases, matched without
+regard to case. `leto_sqlt_open()` accepts the default mode (0), read-only
+(1), read/write (2), or read/write with creation (6). Creation requires
+an existing parent directory and permission to write. When the server
+requires data access rights, clients without write permission can only
+open databases read-only. All authorized clients share the configured
+alias list.
+
+Check availability with `leto_sqlt_supported()` after connecting.
+`leto_sqlt_select()` loads the first row and `leto_sqlt_nextrow()`
+advances one row. Column indexes are 1-based. Close handles with
+`leto_sqlt_close()`. The server also closes them at disconnect.
+SQL cannot attach databases, use PRAGMA statements, access virtual tables,
+or load extensions.

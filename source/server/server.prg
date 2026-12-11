@@ -327,6 +327,10 @@ PROCEDURE StartServer()
          oApp:lUDFEnabled, oApp:nMemoBlkSize, oApp:lLower, oApp:cTrigger, oApp:lHardCommit,;
          oApp:lSMBServer, oApp:cSMBPath, oApp:lBackupInfo, oApp:cDataLogFile )
 
+#ifdef LETO_SQLITE
+   leto_Sqlt_Config( oApp:aSqlite )
+#endif
+
    IF oApp:nDebugMode > 1
       WrLog( "LetoDBf Server at port " + ALLTRIM( STR( oApp:nPort ) ) + " try to start ..." )
    ENDIF
@@ -422,6 +426,9 @@ EXIT PROCEDURE EXITP
    RETURN
 
 CLASS HApp
+#ifdef LETO_SQLITE
+   DATA aSqlite INIT {}
+#endif
 
    DATA cServer       INIT NIL
    DATA cAddr         INIT NIL
@@ -716,6 +723,10 @@ METHOD New() CLASS HApp
                ENDSWITCH
 
             NEXT
+#ifdef LETO_SQLITE
+         ELSEIF aIni[ i, 1 ] == "SQLITE"
+            ::aSqlite := aIni[ i, 2 ]
+#endif
          ELSEIF aIni[ i, 1 ] == "DATABASE"
             cPath := nDriver := Nil
             FOR j := 1 TO Len( aIni[ i, 2 ] )

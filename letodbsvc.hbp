@@ -69,6 +69,11 @@ source/server/errint.c
 source/server/letoacc.c
 source/server/letovars.c
 source/server/letofunc.c
+# Enable with -env:LETO_SQLITE=yes (SQLite 3.31 or newer).
+{LETO_SQLITE}-cflag=-DLETO_SQLITE
+{LETO_SQLITE}-prgflag=-DLETO_SQLITE
+{LETO_SQLITE}-lsqlite3
+{LETO_SQLITE}source/server/leto_sqlite.c
 source/server/letolist.c
 source/server/leto_2.c
 {__BM}source/server/letobm.prg

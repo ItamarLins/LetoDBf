@@ -263,6 +263,9 @@ typedef struct
    int               iHbError;                /* result of hb_errGetOsCode( pError ) or '1' in case of VM error */
    char *            szHbError;               /* ":genCode-subCode-osCode-flags['\t'filename]" */
    HB_BYTE *         pBufCrypt;
+#if defined( LETO_SQLITE )
+   void *            pSqlite;                /* optional per-session SQLite handles */
+#endif
    int               iZipRecord;              /* zlib compress level default -1 = off, 0 - 9 */
    HB_ULONG          ulBufCryptLen;
    HB_BOOL           bZipCrypt;               /* encryption ON for LZ4 network traffic */
