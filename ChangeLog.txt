@@ -2,6 +2,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 12:37 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * Readme.txt
+    + Document the optional SQLite build, configured database aliases,
+      and a Harbour leto_sqlt_* example.
+    + Document PHP 8 socket support, fragmented frame reads, and variable
+      length encoding in protocol 3.00, with a PHP connection example.
+
 2026-12-11 12:31 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   + include/letosqlt.h
   + source/client/letosqlt.c

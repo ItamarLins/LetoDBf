@@ -35,6 +35,8 @@ Contents
    5.2 Filters and Relations
    5.3 Database driver
    5.4 Special Data Files in RAM
+   5.5 Optional SQLite support
+   5.6 PHP client
 6. Variables management
 7. Functions list
    7.1 Connection management functions
@@ -1096,6 +1098,103 @@ A. Internals
  !! Don't forget to drop/ delete no more used hbMemIO files, else the server may quickly run out
  of available RAM. !!
 
+
+
+      5.5 Optional SQLite support
+
+ SQLite is disabled by default. Install the SQLite 3.31 or later headers
+ and linker library, then build from the LetoDBf directory:
+
+   hbmk2 letodb.hbp -env:LETO_SQLITE=yes
+   hbmk2 rddleto.hbp
+
+ The server accepts only SQLite aliases configured in its letodb.ini.
+ Create a directory writable by the server account and add a section like:
+
+   [SQLITE]
+   teste = /srv/leto/sqlite/teste.sqlite
+
+ Use an absolute path on the server and restart it with the new executable.
+ The client passes the alias "teste". leto_sqlt_create() creates the file
+ if it is missing and the client has write permission. To open an existing
+ database read-only, use leto_sqlt_open( "teste", 1 ). When data access
+ rights are enabled, clients without write permission can only open
+ databases read-only. Existing 3.00 clients can continue to work with DBFs.
+
+ The following Harbour example opens the configured test database and
+ prints 42. Adjust the port to match letodb.ini.
+
+   REQUEST LETO
+
+   PROCEDURE Main()
+      LOCAL pDb
+
+      IF leto_Connect( "//127.0.0.1:2812/" ) < 0
+         ? "Connection failed:", leto_Connect_Err()
+         RETURN
+      ENDIF
+
+      IF leto_sqlt_supported()
+         pDb := leto_sqlt_create( "teste" )
+         IF Empty( pDb )
+            ? "Unable to open or create the configured database."
+         ELSE
+            IF leto_sqlt_select( pDb, "SELECT 42 AS answer" ) == 1
+               ? leto_sqlt_column_int( pDb, 1 )
+            ELSE
+               ? "SELECT failed."
+            ENDIF
+            leto_sqlt_close( pDb )
+         ENDIF
+      ELSE
+         ? "SQLite is unavailable on this server."
+      ENDIF
+
+      leto_Disconnect()
+      RETURN
+
+ On Linux, save the example as teste_sqlite.prg and build it with:
+
+   hbmk2 teste_sqlite.prg lib/librddleto.a -mt -gtstd
+   ./teste_sqlite
+
+ leto_sqlt_select() loads the first row. Use leto_sqlt_nextrow() to advance,
+ leto_sqlt_eof() to check for the end of the result, and leto_sqlt_exec()
+ for statements such as INSERT and UPDATE. Column indexes start at 1.
+ SQLite connections cannot attach other databases, use PRAGMA statements,
+ access virtual tables, or load extensions.
+
+
+      5.6 PHP client
+
+ The PHP client is in source/phpclient/letocl.php and requires the PHP
+ sockets extension. The public API and the 3.00 login protocol are
+ unchanged. The client supports PHP 8 Socket objects and reads complete
+ message headers and payloads even when TCP delivers them in fragments.
+ Variable writes use the existing little-endian length encoding with as
+ many bytes as the value requires, subject to the server's Max_Var_Size.
+ Variable round trips up to 80,000 bytes were verified on Linux.
+
+ Example from the repository root, using the server's configured port.
+ Supply the user and password if login authentication is enabled.
+
+   <?php
+   require __DIR__ . '/source/phpclient/letocl.php';
+
+   $conn = letoConnect('127.0.0.1', 2812, '', '');
+   if (!$conn) {
+       fwrite(STDERR, "Could not connect to LetoDBf.\n");
+       exit(1);
+   }
+
+   echo $conn['ver'], PHP_EOL;
+   print_r(letoMgInfo($conn));
+   ?>
+
+ Save as php-info.php and run with php php-info.php. Management
+ information requires management access if enforced by the server.
+ See tests/php/testleto1.php for the server variable and UDF examples.
+ The leto_sqlt_* functions in section 5.5 are part of the Harbour client.
 
 
       6. Variables management
