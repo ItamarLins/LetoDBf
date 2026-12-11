@@ -2,6 +2,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 15:48 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/phpclient/letocl.php
+    + Adapt PHP DBF transactions to the 3.00 batch command. Queue
+      appends, field updates and memo writes, and discard unsent
+      operations on rollback. Manage record and shared append locks.
+  * tests/php/makedbf.prg
+  + tests/php/testtransaction.php
+    ; Verified on Linux with PHP 8.5, LZ4 and zlib and both work-area
+      modes. Covered two connections, multiple tables, contention,
+      commit, rollback and lock retention.
+  * Readme.txt
+    + Document PHP transaction use, locks and failure semantics.
+
 2026-12-11 15:43 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/phpclient/letocl.php
     + Adapt DBF append, staged field updates, memo writes, record locks

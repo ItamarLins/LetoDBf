@@ -49,4 +49,6 @@ PROCEDURE Main( cDirectory )
       AAdd( aWide, { "F" + hb_ntos( i ), "C", 1, 0 } )
    NEXT
    dbCreate( cDirectory + "/writewide.dbf", aWide, "DBFCDX" )
+   dbCreate( cDirectory + "/transa.dbf", aFields, "DBFCDX" )
+   dbCreate( cDirectory + "/transb.dbf", aFields, "DBFCDX" )
    RETURN

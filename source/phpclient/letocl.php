@@ -89,7 +89,7 @@ function letoConnect( $addr, $port, $user, $passwd ) {
 
   if( $GLOBALS['leto_debug1'] )
     echo "OK: ";
-  $conn = array( 'sock' => $socket, 'proto' => 1, 'ver' => '', 'dbf' => (object) ['nextArea' => 1, 'areas' => []] );
+  $conn = array( 'sock' => $socket, 'proto' => 1, 'ver' => '', 'dbf' => (object) ['nextArea' => 1, 'areas' => [], 'transaction' => null] );
   $awr = letoReadExactly( $socket, 4 );
   if( strcmp( $awr, "Leto" ) == 0 )
     $awr = $awr.socket_read( $socket, 1024 );
@@ -548,7 +548,8 @@ function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOn
     return null;
 
   $table = (object) ["conn" => $conn, "handle" => 0, "area" => $area, "fields" => [],
-                     "shared" => (bool) $shared, "readOnly" => (bool) $readOnly, "pending" => []];
+                     "shared" => (bool) $shared, "readOnly" => (bool) $readOnly, "pending" => [],
+                     "locks" => [], "fileLocked" => false, "beforeAppend" => null];
   try {
     $reader = new LetoDbfReply( substr( $reply, 1 ) );
     $table->handle = $reader->number( 0xffffffff );
@@ -573,7 +574,7 @@ function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOn
 
     [$table->orders, $table->order] = letoDbfReadOrders( $reader );
     letoDbfReadRecord( $reader, $table );
-    $areas->areas[$area] = true;
+    $areas->areas[$area] = $table;
     if( $areas->nextArea === $area )
       ++$areas->nextArea;
     return $table;
@@ -585,7 +586,7 @@ function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOn
 }
 
 function letoDbCloseTable( $table ) {
-  if( $table && $table->pending )
+  if( $table && ( $table->pending || letoInTransaction( $table->conn ) ) )
     return false;
   $reply = letoDbfCommand( $table, "C" );
   if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
@@ -619,7 +620,7 @@ function letoDbfReadOrders( $reader ) {
 }
 
 function letoDbOrderListAdd( $table, $filename ) {
-  if( !$table || $table->pending || !is_string( $filename ) || $filename === "" || strlen( $filename ) > 255 ||
+  if( !$table || $table->pending || $table->beforeAppend !== null || !is_string( $filename ) || $filename === "" || strlen( $filename ) > 255 ||
       strpos( $filename, ";" ) !== false || strpos( $filename, "\0" ) !== false )
     return false;
 
@@ -737,7 +738,7 @@ function letoDbSeek( $table, $key, $keyLength = 0, $softSeek = false, $findLast 
 function letoDbFound( $table ) { return $table && $table->handle && (bool) ( $table->flags & 0x10 ); }
 
 function letoDbfMove( $table, $command, $params ) {
-  if( !$table || $table->pending )
+  if( !$table || $table->pending || $table->beforeAppend !== null )
     return false;
   $reply = letoDbfCommand( $table, $command, $params );
   if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
@@ -917,8 +918,8 @@ function letoDbfEncodeField( $field, $value, $length = null ) {
 }
 
 function letoDbfCanUpdate( $table ) {
-  return letoDbfWritable( $table ) && !letoDbEof( $table ) &&
-         ( !$table->shared || ( $table->flags & 4 ) );
+  return letoDbfWritable( $table ) && ( $table->beforeAppend !== null ||
+         ( !letoDbEof( $table ) && ( !$table->shared || $table->fileLocked || ( $table->flags & 4 ) ) ) );
 }
 
 function letoDbRecLock( $table ) {
@@ -926,7 +927,10 @@ function letoDbRecLock( $table ) {
     return false;
   if( letoDbfCanUpdate( $table ) )
     return true;
-  return letoDbfMove( $table, "l", "r;".$table->recno.";0;" ) && letoDbfCanUpdate( $table );
+  if( !letoDbfMove( $table, "l", "r;".$table->recno.";0;" ) || !letoDbfCanUpdate( $table ) )
+    return false;
+  $table->locks[$table->recno] = true;
+  return true;
 }
 
 function letoDbfWriteReply( $table, $reply ) {
@@ -943,12 +947,13 @@ function letoDbfWriteReply( $table, $reply ) {
 }
 
 function letoDbRecUnlock( $table ) {
-  if( !letoDbfWritable( $table ) || $table->pending || !$table->recno )
+  if( !letoDbfWritable( $table ) || $table->pending || !$table->recno || letoInTransaction( $table->conn ) )
     return false;
-  if( !$table->shared || !( $table->flags & 4 ) )
+  if( !$table->shared || $table->fileLocked || !( $table->flags & 4 ) )
     return true;
   if( !letoDbfWriteReply( $table, letoDbfCommand( $table, "k", "r;".$table->recno.";" ) ) )
     return false;
+  unset( $table->locks[$table->recno] );
   $table->flags &= ~4;
   return true;
 }
@@ -981,11 +986,19 @@ function letoDbfFieldUpdates( $table, $fields ) {
 function letoDbPutRecord( $table, $commit = false ) {
   if( !letoDbfCanUpdate( $table ) )
     return false;
+  $transaction = letoInTransaction( $table->conn );
   if( !$table->pending )
-    return !$commit || letoDbCommit( $table );
+    return $transaction || !$commit || letoDbCommit( $table );
 
-  $reply = letoDbfCommand( $table, "u",
-                          " ".$table->recno.";".letoDbfFieldUpdates( $table, $table->pending ) );
+  $params = " ".$table->recno.";".letoDbfFieldUpdates( $table, $table->pending );
+  if( $transaction ) {
+    if( !letoDbfQueueWrite( $table, "u", $params ) )
+      return false;
+    $table->pending = [];
+    return true;
+  }
+
+  $reply = letoDbfCommand( $table, "u", $params );
   if( $reply !== "++++" )
     return false;
 
@@ -1015,9 +1028,26 @@ function letoDbAppend( $table, $unlockAll = true, $fields = [] ) {
     $updates[$index] = $data;
   }
 
+  if( letoInTransaction( $table->conn ) ) {
+    if( !letoDbfQueueWrite( $table, "a", "0;".letoDbfFieldUpdates( $table, $updates ) ) )
+      return false;
+    if( $table->beforeAppend === null )
+      $table->beforeAppend = [$table->record, $table->flags, $table->recno, $table->count];
+    $table->record = [];
+    $table->flags = 2;
+    $table->recno = 0;
+    return true;
+  }
+
   /* A leading zero requests the complete appended record, including generated fields. */
-  return letoDbfMove( $table, "a", "0".( $unlockAll ? "1" : "0" ).";".
-                     letoDbfFieldUpdates( $table, $updates ) );
+  if( !letoDbfMove( $table, "a", "0".( $unlockAll ? "1" : "0" ).";".
+                   letoDbfFieldUpdates( $table, $updates ) ) )
+    return false;
+  if( $unlockAll )
+    $table->locks = [];
+  if( $table->shared && !$table->fileLocked && ( $table->flags & 4 ) )
+    $table->locks[$table->recno] = true;
+  return true;
 }
 
 function letoDbPutMemo( $table, $index, $value, $length = null ) {
@@ -1029,16 +1059,184 @@ function letoDbPutMemo( $table, $index, $value, $length = null ) {
   $size = strlen( $value );
   if( $size > 0x7fffffff - 64 || ( $length !== null && $length !== $size ) )
     return false;
-  return letoDbfCommand( $table, "m", "p;".$table->recno.";".$index.";".
-                        letoDbfPackedLength( $size ).$value ) === "++++";
+  $params = "p;".$table->recno.";".$index.";".
+            letoDbfPackedLength( $size ).$value;
+  if( letoInTransaction( $table->conn ) )
+    return letoDbfQueueWrite( $table, "m", $params );
+  return letoDbfCommand( $table, "m", $params ) === "++++";
 }
 
 function letoDbCommit( $table ) {
-  if( !letoDbfWritable( $table ) )
+  if( !letoDbfWritable( $table ) || letoInTransaction( $table->conn ) )
     return false;
   if( $table->pending )
     return letoDbPutRecord( $table, true );
   return letoDbfWriteReply( $table, letoDbfCommand( $table, "f", $table->recno.";" ) );
+}
+
+function letoInTransaction( $conn ) {
+  return isset( $conn["dbf"] ) && $conn["dbf"]->transaction !== null;
+}
+
+function letoBeginTransaction( $conn ) {
+  if( !( $conn["dbfWritable"] ?? false ) || letoInTransaction( $conn ) )
+    return false;
+  foreach( $conn["dbf"]->areas as $table )
+    if( $table->pending )
+      return false;
+  $conn["dbf"]->transaction = (object) ["packets" => [], "size" => 7, "tables" => [], "appends" => []];
+  return true;
+}
+
+function letoDbfQueueWrite( $table, $command, $params ) {
+  $transaction = $table->conn["dbf"]->transaction;
+  $request = $command.";".$table->handle.";".$params;
+  $packet = letoDbfPackedLength( strlen( $request ) ).$request;
+  if( strlen( $packet ) > 0x7fffffff - $transaction->size )
+    return false;
+
+  $transaction->packets[] = $packet;
+  $transaction->size += strlen( $packet );
+  $transaction->tables[$table->handle] = $table;
+  if( $command === "a" )
+    $transaction->appends[$table->handle] = $table;
+  return true;
+}
+
+function letoDbFileLock( $table ) {
+  if( !letoDbfWritable( $table ) || $table->pending )
+    return false;
+  if( !$table->shared || $table->fileLocked )
+    return true;
+
+  /* Lock the file without passing a record number or moving the cursor. */
+  if( letoDbfCommand( $table, "l", "f;0;0;" ) !== "++++" )
+    return false;
+  $table->fileLocked = true;
+  return true;
+}
+
+function letoDbfUnlockTable( $table ) {
+  if( !$table->shared || ( !$table->fileLocked && !$table->locks ) )
+    return true;
+  if( !letoDbfWriteReply( clone $table, letoDbfCommand( $table, "k", "f;" ) ) )
+    return false;
+  $table->fileLocked = false;
+  $table->locks = [];
+  $table->flags &= ~4;
+  return true;
+}
+
+function letoDbFileUnlock( $table ) {
+  return letoDbfWritable( $table ) && !$table->pending && !letoInTransaction( $table->conn ) &&
+         letoDbfUnlockTable( $table );
+}
+
+function letoDbfRestoreAppend( $table ) {
+  if( $table->beforeAppend !== null ) {
+    [$table->record, $table->flags, $table->recno, $table->count] = $table->beforeAppend;
+    $table->beforeAppend = null;
+  }
+}
+
+function letoCommitTransaction( $conn, $unlockAll = true ) {
+  if( !letoInTransaction( $conn ) )
+    return false;
+
+  $state = $conn["dbf"];
+  $transaction = $state->transaction;
+  foreach( $state->areas as $table )
+    if( $table->pending && !letoDbPutRecord( $table ) )
+      return false;
+
+  /* The 3.00 server relies on the client to lock shared append targets. */
+  $acquired = [];
+  foreach( $transaction->appends as $handle => $table ) {
+    if( $table->shared && !$table->fileLocked ) {
+      if( !letoDbFileLock( $table ) ) {
+        foreach( $acquired as $lockedTable )
+          letoDbfUnlockTable( $lockedTable );
+        return false;  /* Nothing sent. The batch can be retried or discarded. */
+      }
+      $acquired[$handle] = $table;
+    }
+  }
+
+  $reply = "++++";
+  if( $transaction->packets ) {
+    $request = "T;".pack( "V", count( $transaction->packets ) ).
+               ( $unlockAll ? "A" : "@" ).implode( "", $transaction->packets );
+    $reply = letoDataSend( $conn, $request, strlen( $request ) );
+  }
+  /* Never keep a sent batch available for replay, even if its reply was lost. */
+  $state->transaction = null;
+
+  $success = $reply !== false && substr( $reply, 0, 4 ) === "++++";
+  $appended = [];
+  if( $success && $transaction->appends ) {
+    try {
+      $reader = new LetoDbfReply( substr( $reply, 4 ) );
+      if( $reader->token() !== "" ||
+          $reader->number( count( $transaction->appends ) ) !== count( $transaction->appends ) )
+        throw new UnexpectedValueException( "Invalid transaction append count" );
+      foreach( $transaction->appends as $table ) {
+        if( !preg_match( '/^([1-9][0-9]{0,9}),([1-9][0-9]{0,9})$/D', $reader->token(), $parts ) ||
+            !isset( $transaction->appends[(int) $parts[1]] ) ||
+            isset( $appended[(int) $parts[1]] ) || (float) $parts[2] > 0xffffffff )
+          throw new UnexpectedValueException( "Invalid transaction append position" );
+        $appended[(int) $parts[1]] = (int) $parts[2];
+      }
+      $success = $reader->done();
+    } catch( UnexpectedValueException $error ) {
+      $success = false;
+    }
+  } elseif( $success ) {
+    $success = $reply === "++++";
+  }
+
+  if( $success && $unlockAll )
+    foreach( $transaction->tables as $table ) {
+      $table->locks = [];  /* The server releases record locks in affected areas. */
+      $table->flags &= ~4;
+    }
+
+  $unlocked = true;
+  if( $reply !== false && ( $unlockAll || !$success ) )
+    foreach( $unlockAll ? $state->areas : $acquired as $table )
+      if( !letoDbfUnlockTable( $table ) )
+        $unlocked = false;
+
+  foreach( $transaction->tables as $handle => $table ) {
+    letoDbfRestoreAppend( $table );
+    if( $success && isset( $appended[$handle] ) ) {
+      $table->recno = $appended[$handle];
+      $table->count = max( $table->count, $table->recno );
+    }
+    if( $success && $table->recno &&
+        ( isset( $appended[$handle] ) || !letoDbEof( $table ) ) &&
+        letoDbGoTo( $table, $table->recno ) )
+      continue;
+    /* The batch result is independent of the subsequent cursor refresh. */
+    $table->record = [];
+    $table->flags |= 2;
+  }
+  return $success && $unlocked;
+}
+
+function letoRollback( $conn, $unlockAll = true ) {
+  if( !letoInTransaction( $conn ) )
+    return false;
+
+  /* Before commit, no write command has been sent to the server. */
+  $conn["dbf"]->transaction = null;
+  $unlocked = true;
+  foreach( $conn["dbf"]->areas as $table ) {
+    $table->pending = [];
+    letoDbfRestoreAppend( $table );
+    if( $unlockAll && !letoDbfUnlockTable( $table ) )
+      $unlocked = false;
+  }
+  return $unlocked;
 }
 
 ?>

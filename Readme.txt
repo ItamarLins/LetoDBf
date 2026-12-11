@@ -1309,6 +1309,42 @@ A. Internals
  Run php tests/php/testwrite.php with the server port and freshly created
  disposable fixtures. The test appends and changes rows.
 
+ Transactions use the 3.00 transaction command on one PHP connection.
+ Start with letoBeginTransaction($conn) before editing. PutRecord,
+ Append and PutMemo queue writes locally while the transaction is active.
+ CommitTransaction queues any remaining staged fields and sends one
+ batch to the server. Another connection sees no queued changes before
+ commit. Reads in the transaction still see the server's stored data.
+ An appended row receives its record number at commit. Until then, use
+ PutField or PutMemo to finish that row, or Append to queue another one.
+
+   if (letoBeginTransaction($conn)) {
+       if (!letoDbAppend($table, true, ['NOME' => 'Maria']) ||
+           !letoCommitTransaction($conn)) {
+           if (letoInTransaction($conn))
+               letoRollback($conn);
+       }
+   }
+
+ Lock existing shared records with letoDbRecLock(). Shared appends
+ require a file lock, acquired at commit if needed. For updates and
+ appends on the same shared table, acquire letoDbFileLock() before
+ taking any record locks. A file-lock conflict before sending the batch
+ leaves the transaction active. An application can retry or roll back.
+
+ letoCommitTransaction() and letoRollback() release connection locks by
+ default. Pass false as the second argument to keep them. Use
+ letoDbRecUnlock() for record locks and letoDbFileUnlock() for file locks.
+ Use letoCommitTransaction() to finish a batch. letoDbCommit() is for
+ standalone writes.
+
+ Rollback discards writes queued before commit. After a batch is sent,
+ the transaction ends locally even if the reply is lost. Check server
+ state before retrying. The DBF server does not provide recovery of a
+ partially applied batch after a server or I/O failure.
+ Run php tests/php/testtransaction.php with the server port and freshly
+ created disposable fixtures to exercise the commit and rollback paths.
+
 
       6. Variables management
 
