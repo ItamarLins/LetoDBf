@@ -1216,6 +1216,42 @@ A. Internals
  To run the file and memo tests on a disposable server data directory,
  use php tests/php/testfiles.php 2812 with the configured test port.
 
+ PHP can also open and read DBF tables with the existing 3.00 server
+ commands. After connecting with letoConnect():
+
+   $table = letoDbOpenTable($conn, 'clientes.dbf');
+   if ($table !== null) {
+       if (letoDbGoTop($table, true)) {
+           while (!letoDbEof($table)) {
+               echo letoDbGetField($table, 'NOME'), PHP_EOL;
+               if (!letoDbSkip($table, 1, true))
+                   break;
+           }
+       }
+       letoDbCloseTable($table);
+   }
+
+ letoDbOpenTable() opens shared and read-only by default and returns null
+ on error. letoDbGoTop(), letoDbGoBottom(), letoDbGoTo() and letoDbSkip()
+ return true on success. Pass true to the optional hide-deleted argument
+ of GoTop, GoBottom or Skip to hide deleted rows, as in this example.
+ PHP sessions start with deleted rows visible. Use letoDbDeleted() to
+ check the current row, or letoDbBof(), letoDbEof(), letoDbRecNo() and
+ letoDbRecCount() to inspect position and count.
+
+ letoDbGetField() accepts a 1-based field number or a case-insensitive
+ name. It returns PHP strings, numbers, booleans, DateTime objects for
+ DBF dates, or null for a blank date, invalid field or EOF. DBF memo
+ values are fetched as bytes. Time and timestamp fields are returned
+ as raw DBF bytes. Tables with field types the PHP reader does not
+ support, such as V or Q, are rejected on open. This API supports
+ opening and reading tables, including tables with production indexes.
+
+ To reproduce the DBF checks, compile tests/php/makedbf.prg with hbmk2,
+ run it with an empty test directory as its argument, point a test
+ server's DataPath to that directory, and run php tests/php/testdbf.php
+ with the server port.
+
 
       6. Variables management
 

@@ -2,6 +2,20 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 15:34 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/phpclient/letocl.php
+    + Adapt SourceForge's PHP table and field reading API to protocol
+      3.00. Decode compact records and memo fields, and add navigation,
+      field metadata and record status.
+  + tests/php/makedbf.prg
+  + tests/php/testdbf.php
+    ; Verified with PHP 8.5 on Linux against a 3.00 server with LZ4
+      and zlib, and with saved and unsaved work areas. The PHP file
+      and memo regression tests also passed.
+  * Readme.txt
+    + Document the PHP DBF reader with a navigation example and its
+      supported value formats.
+
 2026-12-11 15:27 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/phpclient/letocl.php
     + Adapt SourceForge's file existence and memo functions (3175ab1)

@@ -89,7 +89,7 @@ function letoConnect( $addr, $port, $user, $passwd ) {
 
   if( $GLOBALS['leto_debug1'] )
     echo "OK: ";
-  $conn = array( 'sock' => $socket, 'proto' => 1, 'ver' => '' );
+  $conn = array( 'sock' => $socket, 'proto' => 1, 'ver' => '', 'dbf' => (object) ['nextArea' => 1, 'areas' => []] );
   $awr = letoReadExactly( $socket, 4 );
   if( strcmp( $awr, "Leto" ) == 0 )
     $awr = $awr.socket_read( $socket, 1024 );
@@ -106,7 +106,7 @@ function letoConnect( $addr, $port, $user, $passwd ) {
   if( $GLOBALS['leto_debug1'] )
     echo $awr."<br />";
 
-  $msg = "J;3.00;WWW;PHPClient;".$user.";".$passwd.";".$leto_language.";TTT0;".$leto_dateform.";1900;;";
+  $msg = "J;3.00;WWW;PHPClient;".$user.";".$passwd.";".$leto_language.";TFT0;".$leto_dateform.";1900;;";
   /* LETOCMD_intro */
   $awr = letoDataSend( $conn, $msg, strlen($msg) );
   if( substr( $awr, 0, 1 ) == "+" ) {
@@ -329,22 +329,30 @@ function letoMemoRead( $conn, $filename ) {
   if( $reply === false || strlen( $reply ) < 7 || substr( $reply, 0, 3 ) !== "+T;" )
     return null;
 
-  $encodedLength = unpack( "V", $reply, 3 )[1];
+  return letoDecodeMemo( substr( $reply, 3 ) );
+}
+
+/* DBF memo fields and standalone files share this length-prefixed payload. */
+function letoDecodeMemo( $payload ) {
+  if( strlen( $payload ) < 4 )
+    return null;
+
+  $encodedLength = unpack( "V", $payload )[1];
   $length = $encodedLength & 0x7fffffff;
-  if( $length !== strlen( $reply ) - 7 )
+  if( $length !== strlen( $payload ) - 4 )
     return null;
 
   if( ( $encodedLength & 0x80000000 ) === 0 )
-    return substr( $reply, 7 );
+    return substr( $payload, 4 );
 
   if( $length <= 8 )
     return null;
-  $sizes = unpack( "Vcompressed/Voriginal", $reply, strlen( $reply ) - 8 );
+  $sizes = unpack( "Vcompressed/Voriginal", $payload, strlen( $payload ) - 8 );
   if( $sizes["compressed"] !== $length - 8 || $sizes["original"] <= 0 ||
       $sizes["original"] > 0x7fffffff )
     return null;
 
-  $block = substr( $reply, 7, $sizes["compressed"] );
+  $block = substr( $payload, 4, $sizes["compressed"] );
   /* Servers built without LZ4 use zlib instead. */
   if( strlen( $block ) >= 2 && ( ord( $block[0] ) & 15 ) === 8 &&
       ( ( ord( $block[0] ) << 8 ) + ord( $block[1] ) ) % 31 === 0 &&
@@ -364,6 +372,298 @@ function letoMemoWrite( $conn, $filename, $data, $datalen = null ) {
 
   $reply = letoFileRequest( $conn, "13", $filename, ";0;".pack( "V", $length ).$data );
   return $reply !== false && substr( $reply, 0, 3 ) === "+T;";
+}
+
+/* The PHP client uses compact (unnegotiated) 3.00 record replies. */
+class LetoDbfReply {
+  private $data;
+  private $offset = 0;
+
+  public function __construct( $data ) {
+    $this->data = $data;
+  }
+
+  public function take( $length ) {
+    if( $length < 0 || $length > strlen( $this->data ) - $this->offset )
+      throw new UnexpectedValueException( "Incomplete LetoDBf reply" );
+    $value = substr( $this->data, $this->offset, $length );
+    $this->offset += $length;
+    return $value;
+  }
+
+  public function token() {
+    $end = strpos( $this->data, ";", $this->offset );
+    if( $end === false )
+      throw new UnexpectedValueException( "Missing LetoDBf separator" );
+    $value = $this->take( $end - $this->offset );
+    $this->offset++;
+    return $value;
+  }
+
+  public function number( $max ) {
+    $value = $this->token();
+    if( ( $value === "" || strspn( $value, "0123456789" ) !== strlen( $value ) ) || (float) $value > $max )
+      throw new UnexpectedValueException( "Invalid LetoDBf number" );
+    return (int) $value;
+  }
+
+  public function unsigned( $bytes ) {
+    if( $bytes < 1 || $bytes > 4 )
+      throw new UnexpectedValueException( "Invalid LetoDBf integer length" );
+    return unpack( "V", str_pad( $this->take( $bytes ), 4, "\0" ) )[1];
+  }
+
+  public function done() {
+    return $this->offset === strlen( $this->data );
+  }
+}
+
+function letoDbfDate( $text ) {
+  if( !preg_match( '/^[0-9]{8}$/D', $text ) ||
+      !checkdate( (int) substr( $text, 4, 2 ), (int) substr( $text, 6, 2 ), (int) substr( $text, 0, 4 ) ) )
+    return null;
+  return DateTime::createFromFormat( '!Ymd', $text );
+}
+
+function letoDbfNumeric( $text, $decimal = false ) {
+  $text = trim( $text );
+  if( $text === "" )
+    return $decimal ? 0.0 : 0;
+  if( !is_numeric( $text ) )
+    return null;
+  return $decimal || strpbrk( $text, ".eE" ) !== false ? (float) $text : $text + 0;
+}
+
+function letoDbfBinaryInt( $raw ) {
+  $len = strlen( $raw );
+  if( $len < 1 || $len > 8 )
+    throw new UnexpectedValueException( "Invalid DBF integer length" );
+  $padding = ord( $raw[$len - 1] ) & 128 ? "\xff" : "\0";
+  return unpack( "P", str_pad( $raw, 8, $padding ) )[1];
+}
+
+function letoDbfReadField( $record, $field ) {
+  $type = $field["type"];
+  $size = $field["size"];
+  switch( $type ) {
+    case "C":
+    case "N":
+    case "F":
+      $length = $record->unsigned( 1 );
+      if( $type === "C" && $size > 255 )
+        $length = $record->unsigned( $length );
+      if( $length > $size )
+        throw new UnexpectedValueException( "DBF field exceeds its declared width" );
+      $value = $record->take( $length );
+      return $type === "C" ? $value : letoDbfNumeric( $value, $field["decimals"] > 0 );
+    case "D":
+      $first = $record->take( 1 );
+      return $first === "\0" ? null : letoDbfDate( $first.$record->take( 7 ) );
+    case "L":
+      return strpos( "TtYy", $record->take( 1 ) ) !== false;
+    case "M":
+    case "W":
+    case "P":
+    case "G":
+      $record->take( $size === 4 ? 4 : 1 );
+      return null;
+    case "I":
+    case "2":
+    case "4":
+    case "+":
+    case "^":
+    case "Y":
+      $value = letoDbfBinaryInt( $record->take( $size ) );
+      return $field["decimals"] ? $value / 10 ** $field["decimals"] : $value;
+    case "8":
+    case "B":
+    case "Z":
+      if( $size !== 8 )
+        throw new UnexpectedValueException( "Invalid DBF double length" );
+      return unpack( "e", $record->take( 8 ) )[1];
+    case "T":
+    case "@":
+    case "=":
+      return $record->take( $size );
+    default:
+      throw new UnexpectedValueException( "Unsupported DBF field type" );
+  }
+}
+
+function letoDbfReadRecord( $reader, $table ) {
+  $record = new LetoDbfReply( $reader->take( $reader->unsigned( 3 ) ) );
+  $flags = $record->unsigned( 1 );
+  $recno = $record->unsigned( 4 );
+  if( $record->take( 1 ) !== ";" )
+    throw new UnexpectedValueException( "Invalid DBF record header" );
+
+  $values = [];
+  if( $flags & 2 )
+    $record->take( count( $table->fields ) );
+  else
+    foreach( $table->fields as $field )
+      $values[] = letoDbfReadField( $record, $field );
+
+  if( $record->take( 1 ) !== ";" )
+    throw new UnexpectedValueException( "Invalid DBF record trailer" );
+  $count = $record->unsigned( 4 );
+  if( $record->take( 1 ) !== "#" || !$record->done() || !$reader->done() )
+    throw new UnexpectedValueException( "Invalid DBF record end" );
+
+  $table->record = $values;
+  $table->flags = $flags;
+  $table->recno = $recno;
+  $table->count = $count;
+}
+
+function letoDbfCommand( $table, $command, $params = "" ) {
+  if( !$table || !$table->handle )
+    return false;
+  $request = $command.";".$table->handle.";".$params;
+  return letoDataSend( $table->conn, $request, strlen( $request ) );
+}
+
+function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOnly = true,
+                          $codepage = "", $area = 0 ) {
+  if( $conn["proto"] !== 3 || $filename === "" || strlen( $filename ) > 255 ||
+      strpos( $filename.$alias.$codepage, ";" ) !== false ||
+      strpos( $filename.$alias.$codepage, "\0" ) !== false ||
+      !is_int( $area ) || $area < 0 || $area > 65534 )
+    return null;
+
+  $areas = $conn["dbf"];
+  if( !$area ) {
+    $area = $areas->nextArea;
+    while( isset( $areas->areas[$area] ) )
+      ++$area;
+  }
+  if( $area > 65534 || isset( $areas->areas[$area] ) )
+    return null;
+
+  $flags = ( $shared ? "T" : "F" ).( $readOnly ? "T" : "F" );
+  $request = "O;".$filename.";".$alias.";".$flags.";".$codepage.";;".$area.";yyyy-mm-dd;";
+  $reply = letoDataSend( $conn, $request, strlen( $request ) );
+  if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
+    return null;
+
+  $table = (object) ["conn" => $conn, "handle" => 0, "area" => $area, "fields" => []];
+  try {
+    $reader = new LetoDbfReply( substr( $reply, 1 ) );
+    $table->handle = $reader->number( 0xffffffff );
+    if( !$table->handle )
+      return null;
+    /* Driver, six memo/index settings and last update. */
+    for( $i = 0; $i < 8; ++$i )
+      $reader->token();
+
+    $count = $reader->number( 65535 );
+    for( $i = 0; $i < $count; ++$i ) {
+      $name = $reader->token();
+      $type = substr( $reader->token(), 0, 1 );
+      $size = $reader->number( 65535 );
+      $decimals = $reader->number( 255 );
+      if( $name === "" || $type === "" || strpos( "CNFDLMWPGI24+^Y8BZT@=", $type ) === false )
+        throw new UnexpectedValueException( "Unsupported DBF field definition" );
+      $table->fields[] = ["name" => $name, "type" => $type, "size" => $size, "decimals" => $decimals];
+    }
+
+    $orders = $reader->number( 65535 );
+    if( $orders ) {
+      $reader->number( $orders );  /* Active order. */
+      for( $i = 0; $i < $orders * 9; ++$i )
+        $reader->token();
+    }
+    letoDbfReadRecord( $reader, $table );
+    $areas->areas[$area] = true;
+    if( $areas->nextArea === $area )
+      ++$areas->nextArea;
+    return $table;
+  } catch( UnexpectedValueException $error ) {
+    if( $table->handle )
+      letoDbCloseTable( $table );
+    return null;
+  }
+}
+
+function letoDbCloseTable( $table ) {
+  $reply = letoDbfCommand( $table, "C" );
+  if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
+    return false;
+  $areas = $table->conn["dbf"];
+  unset( $areas->areas[$table->area] );
+  $areas->nextArea = min( $areas->nextArea, $table->area );
+  $table->handle = 0;
+  $table->record = [];
+  return true;
+}
+
+function letoDbfMove( $table, $command, $params ) {
+  $reply = letoDbfCommand( $table, $command, $params );
+  if( $reply === false || substr( $reply, 0, 1 ) !== "+" )
+    return false;
+  try {
+    letoDbfReadRecord( new LetoDbfReply( substr( $reply, 1 ) ), $table );
+    return true;
+  } catch( UnexpectedValueException $error ) {
+    return false;
+  }
+}
+
+function letoDbGoTo( $table, $recno ) {
+  return is_int( $recno ) && $recno >= 0 && $recno <= 0xffffffff &&
+         letoDbfMove( $table, "g", $recno.";@;" );
+}
+
+function letoDbGoTop( $table, $hideDeleted = false ) {
+  return letoDbfMove( $table, "g", "-1;".( $hideDeleted ? "A" : "@" ).";" );
+}
+
+function letoDbGoBottom( $table, $hideDeleted = false ) {
+  return letoDbfMove( $table, "g", "-2;".( $hideDeleted ? "A" : "@" ).";" );
+}
+
+function letoDbSkip( $table, $offset = 1, $hideDeleted = false ) {
+  return $table && is_int( $offset ) && $offset >= -2147483648 && $offset <= 2147483647 &&
+         letoDbfMove( $table, "s", $offset.";".$table->recno.";".( $hideDeleted ? "A" : "@" ).";F;" );
+}
+
+function letoDbBof( $table ) { return (bool) ($table->flags & 1); }
+function letoDbEof( $table ) { return (bool) ($table->flags & 2); }
+function letoDbDeleted( $table ) { return (bool) ($table->flags & 8); }
+function letoDbRecNo( $table ) { return $table->recno; }
+
+function letoDbRecCount( $table ) {
+  $reply = letoDbfCommand( $table, "y" );
+  if( $reply === false || !preg_match( '/^\+([0-9]+);?$/D', $reply, $matches ) )
+    return false;
+  return $table->count = (int) $matches[1];
+}
+
+function letoDbFieldCount( $table ) { return count( $table->fields ); }
+function letoDbFieldName( $table, $index ) { return $table->fields[$index - 1]["name"] ?? null; }
+function letoDbFieldType( $table, $index ) { return $table->fields[$index - 1]["type"] ?? null; }
+function letoDbFieldLen( $table, $index ) { return $table->fields[$index - 1]["size"] ?? null; }
+function letoDbFieldDec( $table, $index ) { return $table->fields[$index - 1]["decimals"] ?? null; }
+
+function letoDbFieldPos( $table, $name ) {
+  foreach( $table->fields as $index => $field )
+    if( strcasecmp( $field["name"], $name ) === 0 )
+      return $index + 1;
+  return 0;
+}
+
+function letoDbGetField( $table, $index ) {
+  if( is_string( $index ) )
+    $index = letoDbFieldPos( $table, $index );
+  if( !$table->handle || letoDbEof( $table ) || !is_int( $index ) ||
+      !isset( $table->fields[$index - 1] ) )
+    return null;
+
+  if( strpos( "MWPG", $table->fields[$index - 1]["type"] ) !== false ) {
+    $reply = letoDbfCommand( $table, "m", "g;".$table->recno.";".$index.";" );
+    return $reply === false ? null : letoDecodeMemo( $reply );
+  }
+  return $table->record[$index - 1];
 }
 
 ?>
