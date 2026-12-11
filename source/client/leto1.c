@@ -2083,8 +2083,8 @@ static HB_ERRCODE letoClose( LETOAREAP pArea )
          commonError( pArea, EG_SYNTAX, pConnection->iError, 0, NULL, 0, NULL );
          return HB_FAILURE;
       }
-      SUPER_CLOSE( ( AREAP ) pArea );
       pArea->pTable = NULL;
+      SUPER_CLOSE( ( AREAP ) pArea );
    }
 
    if( pArea->szDataFileName )
@@ -2374,22 +2374,23 @@ static HB_ERRCODE letoCreate( LETOAREAP pArea, LPDBOPENINFO pCreateInfo )
 
    if( errCode == HB_SUCCESS )
    {
+      char szAlias[ HB_RDD_MAX_ALIAS_LEN + 1 ];
+
       if( pCreateInfo->uiArea == 0 )  /* search for free Area, as info for server */
       {
-         hb_rddSelectWorkAreaNumber( 0 );
-         pCreateInfo->uiArea = ( HB_USHORT ) hb_rddGetCurrentWorkAreaNumber();
+            hb_rddSelectWorkAreaNumber( 0 );
+            pCreateInfo->uiArea = ( HB_USHORT ) hb_rddGetCurrentWorkAreaNumber();
       }
       if( ! pCreateInfo->atomAlias || ! *pCreateInfo->atomAlias )  /* create a missing Alias */
       {
-         char szAlias[ HB_RDD_MAX_ALIAS_LEN + 1 ];
-
-         /* explicitely given blank alias convert to: "TmpWA" + first free WA number */
-         if( pCreateInfo->atomAlias || ! *szFile )
-            letoCreateAliasWA( szAlias );
-         else
-            LetoDbCreateAlias( szFile, szAlias );
-         pCreateInfo->atomAlias = szAlias;
+            /* explicitely given blank alias convert to: "TmpWA" + first free WA number */
+            if( pCreateInfo->atomAlias || ! *szFile )
+                  letoCreateAliasWA( szAlias );
+            else
+                  LetoDbCreateAlias( szFile, szAlias );
+            pCreateInfo->atomAlias = szAlias;
       }
+
 
       if( pCreateInfo->uiArea == ( HB_USHORT ) hb_rddGetCurrentWorkAreaNumber() )
       {

@@ -2,6 +2,18 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 02:36 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/client/leto1.c
+    ! Fixed stack-use-after-scope in letoCreate() when auto-generating a
+      missing workarea alias, preventing pCreateInfo->atomAlias from pointing
+      to an out-of-scope local buffer.
+    ! Fixed heap-use-after-free in letoClose() by setting pArea->pTable to
+      NULL before calling SUPER_CLOSE(), preventing letoClearFilter() from
+      writing to already-freed LETOTABLE memory.
+    ; Verified on Linux under AddressSanitizer with 6 Leto_DBEval() scenarios
+      (codeblocks, FOR/WHILE/NEXT/REST scopes, string expressions, MEMVARs,
+      and 200-iteration stress loop) without memory errors.
+
 2026-12-09 03:47 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/server/leto_2.c
     ! Enable address reuse on the main and auxiliary listening sockets on Unix
