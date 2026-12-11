@@ -2,6 +2,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 10:53 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/client/leto1.c
+    ! Grow the expression buffer before expanding lock or FIELDPUT()
+      references, and preserve the string terminator during replacement.
+  * source/client/letocl.c
+    ! Size the DBEval request from its encoded components and check record
+      and result lengths against the received frame before decoding.
+    ! Pass lengths to decompression and deserialization through HB_SIZE
+      variables instead of casting unsigned long pointers.
+    ; The Linux client passed tests/test_dbeval.prg under AddressSanitizer
+      in all six scenarios, including the 200-iteration loop, with no
+      AddressSanitizer or LeakSanitizer reports.
+
 2026-12-11 02:43 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * tests/test_dbeval.prg
     + Added standalone Leto_DBEval() regression test covering codeblocks,

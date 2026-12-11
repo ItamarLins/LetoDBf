@@ -6660,8 +6660,9 @@ static HB_BOOL leto_IsUDFAllowed( LETOCONNECTION * pConnection, const char * szC
    return fUDFAllowed;
 }
 
-static HB_BOOL leto_LockValidate( LETOAREAP pArea, char * szBlock, HB_SIZE nLen )
+static HB_BOOL leto_LockValidate( LETOAREAP pArea, char ** pszBlock, HB_SIZE * pnBlockSize, HB_SIZE nLen )
 {
+   char * szBlock = *pszBlock;
    HB_SIZE nPos = hb_strAtI( "LOCK(", 5, szBlock, nLen );
    HB_SIZE nSearchLen, nReplLen, nCount = 0;
    HB_BOOL fFileLock = HB_FALSE;
@@ -6741,8 +6742,17 @@ static HB_BOOL leto_LockValidate( LETOAREAP pArea, char * szBlock, HB_SIZE nLen 
 
       if( nPos && nReplLen )
       {
-         memmove( szBlock + nPos + nSearchLen + ( nReplLen - nSearchLen ) - 1, szBlock + nPos + nSearchLen - 1, nLen - ( nPos + nSearchLen ) + 1 );
-         nLen += ( nReplLen - nSearchLen );
+         HB_SIZE nOffset = nPos - 1;
+         HB_SIZE nNewLen = nLen + nReplLen - nSearchLen;
+
+         if( nNewLen >= *pnBlockSize )
+         {
+            *pnBlockSize = nNewLen + HB_PATH_MAX;
+            szBlock = *pszBlock = ( char * ) hb_xrealloc( szBlock, *pnBlockSize );
+         }
+         memmove( szBlock + nOffset + nReplLen, szBlock + nOffset + nSearchLen,
+                  nLen - nOffset - nSearchLen + 1 );
+         nLen = nNewLen;
          if( nReplLen == 12 )
             memcpy( szBlock + nPos - 1, "Leto_RecLock", nReplLen );
          else if( nReplLen == 14 )
@@ -6913,7 +6923,7 @@ HB_FUNC( LETO_DBEVAL )
          szBlock = ( char * ) hb_xgrabz( nBlockSize );
          strcpy( szBlock, szBlk );
          /* translate Harbour lock functions to LetoDBf variant & verify unlock */
-         fValid = leto_LockValidate( pArea, szBlock, strlen( szBlock ) );
+         fValid = leto_LockValidate( pArea, &szBlock, &nBlockSize, strlen( szBlock ) );
 
          if( fValid && fOptimized && fNeedLock )  /* collect ALIAS of WA to refresh */
          {
@@ -7113,13 +7123,25 @@ HB_FUNC( LETO_DBEVAL )
 
                      if( uiField )
                      {
-                        pptr = szBlock + ( ptr - szBlock ) + 9;
                         ulLen = ultostr( uiField, szField );
                         iKeyDiff = iKeyLen + 2 - ( int ) ulLen;
+                        if( iKeyDiff < 0 )
+                        {
+                           HB_SIZE nNeed = strlen( szBlock ) + ( HB_SIZE ) -iKeyDiff + 1;
+                           if( nNeed > nBlockSize )
+                           {
+                              HB_SIZE nOffset = ptr - szBlock;
+                              szBlock = ( char * ) hb_xrealloc( szBlock, nNeed );
+                              nBlockSize = nNeed;
+                              ptr = szBlock + nOffset;
+                           }
+                        }
+                        pptr = szBlock + ( ptr - szBlock ) + 9;
                         if( iKeyDiff != 0 )  /* < 0 --> move right */
                            memmove( pptr + iKeyLen + 2 - iKeyDiff, pptr + iKeyLen + 2, strlen( pptr + iKeyLen + 2 ) + 1 );
                         memcpy( pptr, szField, ulLen );
-                        ptr -= iKeyDiff;
+                        ptr = strstr( pptr + ulLen, szSearch );
+                        continue;
                      }
                   }
                }

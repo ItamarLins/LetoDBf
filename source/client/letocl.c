@@ -2188,6 +2188,7 @@ const char * leto_DecryptText( LETOCONNECTION * pConnection, unsigned long * pul
 
    if( fCompressed )
    {
+      HB_SIZE nDest;
       HB_SIZE nSize = HB_GET_LE_UINT32( ( HB_BYTE * ) ptr + *pulLen - 8 );
 
       *pulLen = HB_GET_LE_UINT32( ( HB_BYTE * ) ptr + *pulLen - 4 );
@@ -2200,11 +2201,13 @@ const char * leto_DecryptText( LETOCONNECTION * pConnection, unsigned long * pul
          pConnection->ulBufCryptLen = ( HB_ULONG ) *pulLen;
       }
 
+      nDest = ( HB_SIZE ) *pulLen;
 #ifdef USE_LZ4
-      leto_lz4Uncompress( pConnection->pBufCrypt, ( HB_SIZE * ) pulLen, ( const char * ) ptr, nSize );
+      leto_lz4Uncompress( pConnection->pBufCrypt, &nDest, ( const char * ) ptr, nSize );
 #else
-      hb_zlibUncompress( pConnection->pBufCrypt, ( HB_SIZE * ) pulLen, ( const char * ) ptr, nSize );
+      hb_zlibUncompress( pConnection->pBufCrypt, &nDest, ( const char * ) ptr, nSize );
 #endif
+      *pulLen = ( unsigned long ) nDest;
       ptr = pConnection->pBufCrypt;
    }
 
@@ -5975,37 +5978,99 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
                        PHB_ITEM * pParams, const char * szJoins )
 {
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
-   HB_SIZE  nLenBlock = szBlock ? strlen( szBlock ) : 0;
-   HB_SIZE  nLenFor = szFor ? strlen( szFor ) : 0;
-   HB_SIZE  nLenWhile = szWhile ? strlen( szWhile ) : 0;
-   HB_SIZE  nLen = nLenBlock + nLenFor + nLenWhile + ( szJoins ? strlen( szJoins ) : 0 )  + 96;
-   char *   szData = ( char * ) hb_xgrab( nLen );
-   HB_ULONG ulLen, ulRecLen, ulRecNo = pTable->ulRecNo;
+   const char * aszExpr[] = { szBlock, szFor, szWhile };
+   HB_SIZE anExprLen[ 3 ];
+   HB_SIZE nLenJoins = szJoins ? strlen( szJoins ) : 0;
+   char szHeader[ 32 ], szOptions[ 96 ];
+   int iHeader = hb_snprintf( szHeader, sizeof( szHeader ), "%c;%lu;", LETOCMD_dbeval, pTable->hTable );
+   int iOptions = hb_snprintf( szOptions, sizeof( szOptions ), "%ld;%ld;%d;%c;%c;%c;%c;%lu;",
+                               lNext, lRecNo, iRest, fResultSet ? 'T' : 'F', fNeedLock ? 'T' : 'F',
+                               fBackward ? 'T' : 'F', fStay ? 'T' : 'F', pTable->ulRecNo );
+   HB_U64 nLen = iHeader + iOptions + 16;  /* expression lengths and separators, plus join separator */
+   char * szData, * ptr;
+   HB_ULONG ulReplyLen, ulRecLen, ulRecNo = pTable->ulRecNo;
+   unsigned int ui;
 
-   ulLen = eprintf( szData, "%c;%lu;", LETOCMD_dbeval, pTable->hTable );
-   HB_PUT_LE_UINT32( szData + ulLen, nLenBlock );
-   ulLen += 4;
-   ulLen += eprintf( szData + ulLen, "%s;", szBlock );
-   HB_PUT_LE_UINT32( szData + ulLen, nLenFor );
-   ulLen += 4;
-   ulLen += eprintf( szData + ulLen, "%s;", szFor );
-   HB_PUT_LE_UINT32( szData + ulLen, nLenWhile );
-   ulLen += 4;
-   ulLen += eprintf( szData + ulLen, "%s;", szWhile );
-   ulLen += eprintf( szData + ulLen, "%ld;%ld;%d;%c;%c;%c;%c;%lu;%s;", lNext, lRecNo, iRest,
-                                     fResultSet ? 'T' : 'F',
-                                     fNeedLock  ? 'T' : 'F',
-                                     fBackward  ? 'T' : 'F',
-                                     fStay      ? 'T' : 'F',
-                                     pTable->ulRecNo, szJoins );
-
-   if( ! leto_SendRecv( pConnection, szData, ulLen, 0 ) || *pConnection->szBuffer != '+' )
+   if( nLenJoins > LETO_MAX_RECV_BLOCK )
+      return 1;
+   nLen += nLenJoins;
+   for( ui = 0; ui < 3; ++ui )
    {
-      hb_xfree( szData );
+      anExprLen[ ui ] = aszExpr[ ui ] ? strlen( aszExpr[ ui ] ) : 0;
+      if( anExprLen[ ui ] > LETO_MAX_RECV_BLOCK )
+         return 1;
+      nLen += anExprLen[ ui ];
+   }
+   if( nLen > LETO_MAX_RECV_BLOCK )
+      return 1;
+
+   ptr = szData = ( char * ) hb_xgrab( ( HB_SIZE ) nLen );
+   memcpy( ptr, szHeader, iHeader );
+   ptr += iHeader;
+   for( ui = 0; ui < 3; ++ui )
+   {
+      HB_PUT_LE_UINT32( ptr, ( HB_U32 ) anExprLen[ ui ] );
+      ptr += 4;
+      if( anExprLen[ ui ] )
+      {
+         memcpy( ptr, aszExpr[ ui ], anExprLen[ ui ] );
+         ptr += anExprLen[ ui ];
+      }
+      *ptr++ = ';';
+   }
+   memcpy( ptr, szOptions, iOptions );
+   ptr += iOptions;
+   if( nLenJoins )
+   {
+      memcpy( ptr, szJoins, nLenJoins );
+      ptr += nLenJoins;
+   }
+   *ptr++ = ';';
+
+   ulReplyLen = leto_SendRecv( pConnection, szData, ( HB_ULONG ) ( ptr - szData ), 0 );
+   hb_xfree( szData );
+   if( ! ulReplyLen || *pConnection->szBuffer != '+' )
+      return 1;
+
+   ulRecLen = ulReplyLen >= 4 ? HB_GET_LE_UINT24( pConnection->szBuffer + 1 ) : 0;
+   if( ulRecLen < 11 || ulRecLen > ulReplyLen - 4 )
+   {
+      pConnection->iError = 1021;
       return 1;
    }
 
-   ulRecLen = HB_GET_LE_UINT24( pConnection->szBuffer + 1 );
+#if ! defined( __XHARBOUR__ ) && ! defined( __LETO_C_API__ )
+   if( pParams )
+   {
+      HB_ULONG ulAvailable = ulReplyLen - 4 - ulRecLen;
+      char * pResult = pConnection->szBuffer + 4 + ulRecLen;
+      HB_U32 ulStored = ulAvailable >= 4 ? HB_GET_LE_UINT32( pResult ) : 0;
+      HB_U32 ulPayload = ulStored & 0x7FFFFFFF;
+      HB_ULONG ulDataLen;
+      HB_SIZE nSerLen;
+      const char * pPar;
+
+      if( ! ulPayload || ulPayload > ulAvailable - 4 ||
+          ( ( ulStored & 0x80000000 ) &&
+            ( ulPayload < 8 || HB_GET_LE_UINT32( pResult + ulPayload - 4 ) != ulPayload - 8 ||
+              HB_GET_LE_UINT32( pResult + ulPayload ) > LETO_MAX_RECV_BLOCK ) ) )
+      {
+         pConnection->iError = 1021;
+         return 1;
+      }
+      pPar = leto_DecryptText( pConnection, &ulDataLen, pResult );
+      nSerLen = ( HB_SIZE ) ulDataLen;
+      if( ! nSerLen || ! ( *pParams = hb_itemDeserialize( &pPar, &nSerLen ) ) )
+      {
+         pConnection->iError = 1021;
+         return 1;
+      }
+   }
+#elif ! defined( __LETO_C_API__ )
+   if( pParams )
+      *pParams = hb_itemNew( NULL );
+#endif
+
    leto_ParseRecord( pConnection, pTable, leto_firstchar( pConnection ) );
 
    if( pTable->ptrBuf && ( ulRecNo != pTable->ulRecNo || fNeedLock ) )
@@ -6013,18 +6078,6 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
    if( pTable->fAutoRefresh )
       pTable->llCentiSec = leto_MilliSec();
 
-   if( ulRecLen && pParams )
-   {
-#if ! defined( __XHARBOUR__ ) && ! defined( __LETO_C_API__ )
-      const char * pPar = leto_DecryptText( pConnection, &ulLen, pConnection->szBuffer + 4 + ulRecLen );
-
-      *pParams = hb_itemDeserialize( &pPar, ( HB_SIZE * ) &ulLen );
-#elif ! defined( __LETO_C_API__ )
-      *pParams = hb_itemNew( NULL );
-#endif
-   }
-
-   hb_xfree( szData );
    return 0;
 }
 
