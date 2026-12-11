@@ -5986,7 +5986,7 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
    int iOptions = hb_snprintf( szOptions, sizeof( szOptions ), "%ld;%ld;%d;%c;%c;%c;%c;%lu;",
                                lNext, lRecNo, iRest, fResultSet ? 'T' : 'F', fNeedLock ? 'T' : 'F',
                                fBackward ? 'T' : 'F', fStay ? 'T' : 'F', pTable->ulRecNo );
-   HB_U64 nLen = iHeader + iOptions + 16;  /* expression lengths and separators, plus join separator */
+   HB_U64 nLen = ( HB_U64 ) ( iHeader + iOptions + 16 );  /* expression lengths and separators, plus join separator */
    char * szData, * ptr;
    HB_ULONG ulReplyLen, ulRecLen, ulRecNo = pTable->ulRecNo;
    unsigned int ui;
@@ -6005,7 +6005,7 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
       return 1;
 
    ptr = szData = ( char * ) hb_xgrab( ( HB_SIZE ) nLen );
-   memcpy( ptr, szHeader, iHeader );
+   memcpy( ptr, szHeader, ( HB_SIZE ) iHeader );
    ptr += iHeader;
    for( ui = 0; ui < 3; ++ui )
    {
@@ -6018,7 +6018,7 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
       }
       *ptr++ = ';';
    }
-   memcpy( ptr, szOptions, iOptions );
+   memcpy( ptr, szOptions, ( HB_SIZE ) iOptions );
    ptr += iOptions;
    if( nLenJoins )
    {

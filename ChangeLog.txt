@@ -2,6 +2,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 11:09 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/client/letocl.c
+    ! Make the three length conversions in LetoDbEval() explicit to
+      remove GCC -Wsign-conversion warnings.
+    ; Verified with -Wsign-compare and -Wsign-conversion. The six
+      Leto_DBEval() scenarios passed with AddressSanitizer on Linux.
+
 2026-12-11 11:01 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/client/letocl.c
     ! Align the unconditional address cleanup in leto_ipConnect() with
