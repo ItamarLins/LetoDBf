@@ -2,6 +2,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 16:03 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  + source/phpclient/encrypt.php
+  * source/phpclient/letocl.php
+    + Adapt the SourceForge PHP Blowfish core (7de2456) to the
+      LetoDBf 3.00 login challenge, encrypted LZ4 and zlib transport,
+      and native-width record replies on encrypted sessions.
+  + tests/php/testcrypto.php
+    ; Verified PHP 8.5 on Linux with valid and rejected credentials,
+      mandatory and client-requested encryption, and large binary
+      transfers. All existing PHP suites passed over LZ4 and zlib.
+  * Readme.txt
+    + Document the PHP encryption settings and protocol limits.
+
 2026-12-11 15:53 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/phpclient/letocl.php
     + Adapt the optional PHP skip buffer to the 3.00 SET and SKIP

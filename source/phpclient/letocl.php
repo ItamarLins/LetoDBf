@@ -27,7 +27,7 @@ const LETO_VPREVIOUS = 16;
 function letoReadExactly( $socket, $length ) {
   $data = "";
   while( strlen( $data ) < $length ) {
-    $chunk = socket_read( $socket, min( 65536, $length - strlen( $data ) ) );
+    $chunk = @socket_read( $socket, min( 65536, $length - strlen( $data ) ) );
     if( $chunk === false || $chunk === "" )
       return false;
     $data .= $chunk;
@@ -45,6 +45,14 @@ function letoReadFrame( $socket, $header ) {
 }
 
 function letoRead( $conn ) {
+  if( isset( $conn["crypto"] ) ) {
+    $reply = $conn["crypto"]->read( $conn["sock"] );
+    if( $reply === false )
+      $conn["crypto"]->invalidate();
+    if( $GLOBALS['leto_debug1'] )
+      echo "Encrypted reply (".strlen( $reply )." bytes)<br />";
+    return $reply;
+  }
   if( $conn["proto"] == 1 ) {
     $awr = socket_read( $conn["sock"], 1024 );
   }
@@ -57,8 +65,11 @@ function letoRead( $conn ) {
 }
 
 function letoDataSend( $conn, $data, $datalen ) {
-  if( $GLOBALS['leto_debug1'] )
-    echo "Send to server: ".$data."<br />";
+  if( $GLOBALS['leto_debug1'] ) {
+    $debug = ( isset( $conn["crypto"] ) || preg_match( '/^[JZ];/', $data ) )
+             ? substr( $data, 0, 2 )." [redacted]" : $data;
+    echo "Send to server: ".$debug."<br />";
+  }
   /* Another area on this connection may refer to the same DBF. */
   if( isset( $conn["dbf"] ) && $datalen > 1 &&
       ( strpos( "autxTUlk", $data[0] ) !== false || substr( $data, 0, 5 ) === "F;13;" ||
@@ -67,20 +78,35 @@ function letoDataSend( $conn, $data, $datalen ) {
       $table->skipBuffer = null;
 
   $data = substr( $data, 0, $datalen );
-  if( $conn["proto"] != 1 )
+  if( isset( $conn["crypto"] ) ) {
+    $data = $conn["crypto"]->frame( $data );
+    if( $data === false )
+      return false;
+  } elseif( $conn["proto"] != 1 )
     $data = pack( "V", $datalen ).$data;
 
   $length = strlen( $data );
   for( $offset = 0; $offset < $length; $offset += $sent ) {
     $sent = socket_write( $conn["sock"], substr( $data, $offset, 65536 ) );
-    if( $sent === false || $sent === 0 )
+    if( $sent === false || $sent === 0 ) {
+      if( isset( $conn["crypto"] ) )
+        $conn["crypto"]->invalidate();
       return false;
+    }
   }
   return letoRead( $conn );
 }
 
-function letoConnect( $addr, $port, $user, $passwd ) {
+function letoConnect( $addr, $port, $user, $passwd, $options = [] ) {
   global $leto_language, $leto_dateform;
+
+  $mode = $options["cryptoMode"] ?? "lz4";
+  $requireEncryption = $options["requireEncryption"] ?? false;
+  $protocolKey = $options["protocolKey"] ?? "hE8Q,jy5+R#_~?0";
+  if( !in_array( $mode, ["lz4", "zlib"], true ) || !is_string( $protocolKey ) ||
+      strlen( $protocolKey ) < 1 || strlen( $protocolKey ) > 56 ||
+      strpos( $protocolKey, "\0" ) !== false )
+    return null;
 
   $socket = socket_create( AF_INET, SOCK_STREAM, SOL_TCP );
   if( $socket === false ) {
@@ -91,6 +117,7 @@ function letoConnect( $addr, $port, $user, $passwd ) {
     socket_close( $socket );
     return NULL;
   }
+  socket_set_option( $socket, SOL_SOCKET, SO_RCVTIMEO, ["sec" => 5, "usec" => 0] );
   $user = $user ?? "";
   $passwd = $passwd ?? "";
 
@@ -98,7 +125,7 @@ function letoConnect( $addr, $port, $user, $passwd ) {
     echo "OK: ";
   $conn = array( 'sock' => $socket, 'proto' => 1, 'ver' => '', 'dbf' => (object) ['nextArea' => 1, 'areas' => [], 'transaction' => null] );
   $awr = letoReadExactly( $socket, 4 );
-  if( strcmp( $awr, "Leto" ) == 0 )
+  if( $awr === "Leto" )
     $awr = $awr.socket_read( $socket, 1024 );
   else {
     $conn["proto"] = 3;
@@ -108,16 +135,57 @@ function letoConnect( $addr, $port, $user, $passwd ) {
     socket_close( $socket );
     return NULL;
   }
-  $a1 = explode( ";",$awr );
-  $conn["ver"] = $a1[0];
+  [$conn["ver"], $greeting] = array_pad( explode( ";", $awr, 2 ), 2, "" );
   if( $GLOBALS['leto_debug1'] )
-    echo $awr."<br />";
+    echo $conn["ver"]."<br />";
+
+  if( $conn["proto"] === 3 ) {
+    if( !preg_match( '/^([YN])([0-9a-fA-F]{16})$/D', $greeting, $parts ) ||
+        strlen( $user ) > 16 || strpos( $user, ";" ) !== false ||
+        strpos( $user.$passwd, "\0" ) !== false || strlen( $passwd ) > 23 ) {
+      socket_close( $socket );
+      return null;
+    }
+    $encrypted = $requireEncryption || $parts[1] === "Y";
+    if( $encrypted || $passwd !== "" ) {
+      try {
+        require_once __DIR__.'/encrypt.php';
+        $globalCipher = new LetoBlowfish( $protocolKey );
+        $challenge = letoUnpadTraffic( $globalCipher->ecb( hex2bin( $parts[2] ), true ) );
+        if( $challenge === false || strlen( $challenge ) !== 7 || strpos( $challenge, "\0" ) !== false )
+          throw new RuntimeException( "Invalid LetoDBf challenge." );
+        $key = strlen( $protocolKey ) <= 7 ? $challenge :
+               substr_replace( $protocolKey, $challenge, ord( $challenge[0] ) % ( strlen( $protocolKey ) - 6 ), 7 );
+        $localCipher = new LetoBlowfish( $key );
+        if( $encrypted ) {
+          if( $mode === "zlib" && !function_exists( "deflate_init" ) )
+            throw new RuntimeException( "PHP zlib extension is required." );
+          $secret = random_bytes( 31 );
+          $transportKey = $secret ^ str_pad( $challenge, strlen( $secret ), "\0" );
+          $transport = new LetoEncryptedTransport( $transportKey, $mode );
+          $request = "Z;1;".strtoupper( bin2hex( $localCipher->ecb( letoPadTraffic( $secret ) ) ) ).";";
+          if( letoDataSend( $conn, $request, strlen( $request ) ) !== "++++" )
+            throw new RuntimeException( "LetoDBf encryption negotiation failed." );
+          $conn["crypto"] = $transport;
+        }
+        if( $passwd !== "" )
+          $passwd = strtoupper( bin2hex( $localCipher->ecb( letoPadTraffic( $passwd ) ) ) );
+      } catch( RuntimeException | InvalidArgumentException $error ) {
+        socket_close( $socket );
+        return null;
+      }
+    }
+  } elseif( $requireEncryption ) {
+    socket_close( $socket );
+    return null;
+  }
 
   $msg = "J;3.00;WWW;PHPClient;".$user.";".$passwd.";".$leto_language.";TFT0;".$leto_dateform.";1900;;";
   /* LETOCMD_intro */
   $awr = letoDataSend( $conn, $msg, strlen($msg) );
   if( substr( $awr, 0, 1 ) == "+" ) {
     $conn["dbfWritable"] = $conn["proto"] === 3 && substr( $awr, 3, 2 ) === "Y;";
+    socket_set_option( $socket, SOL_SOCKET, SO_RCVTIMEO, ["sec" => 0, "usec" => 0] );
     return $conn;
   }
   else {
@@ -505,6 +573,28 @@ function letoDbfReadRecord( $reader, $table ) {
   letoDbfApplyRecord( $data, $table );
 }
 
+/* Compressed sessions carry native-width DBF fields inside each record. */
+function letoDbfReadRawField( $record, $field ) {
+  $data = $record->take( $field["size"] );
+  switch( $field["type"] ) {
+    case "C":
+      return $field["rawText"] ? $data : rtrim( $data, " " );
+    case "N":
+    case "F":
+      return letoDbfNumeric( $data, $field["decimals"] > 0 );
+    case "D":
+      return letoDbfDate( $data );
+    case "L":
+      return strpos( "TtYy", $data ) !== false;
+    case "M":
+    case "W":
+    case "P":
+    case "G":
+      return null;
+  }
+  return letoDbfReadField( new LetoDbfReply( $data ), $field );
+}
+
 function letoDbfApplyRecord( $data, $table ) {
   $record = new LetoDbfReply( $data );
   $flags = $record->unsigned( 1 );
@@ -513,7 +603,13 @@ function letoDbfApplyRecord( $data, $table ) {
     throw new UnexpectedValueException( "Invalid DBF record header" );
 
   $values = [];
-  if( $flags & 2 )
+  if( isset( $table->conn["crypto"] ) ) {
+    $record->take( 1 );  /* DBF delete marker; the protocol flags carry the same state. */
+    foreach( $table->fields as $field )
+      $values[] = letoDbfReadRawField( $record, $field );
+    if( $flags & 2 )
+      $values = [];
+  } elseif( $flags & 2 )
     $record->take( count( $table->fields ) );
   else
     foreach( $table->fields as $field )
@@ -584,7 +680,8 @@ function letoDbOpenTable( $conn, $filename, $alias = "", $shared = true, $readOn
       if( $name === "" || $type === "" || strpos( "CNFDLMWPGI24+^Y8BZT@=", $type ) === false )
         throw new UnexpectedValueException( "Unsupported DBF field definition" );
       $table->fields[] = ["name" => $name, "type" => $type, "size" => $size, "decimals" => $decimals,
-                         "generated" => strpos( substr( $descriptor, 1 ), "+" ) !== false];
+                         "generated" => strpos( substr( $descriptor, 1 ), "+" ) !== false,
+                         "rawText" => strlen( $descriptor ) > 1];
     }
 
     [$table->orders, $table->order] = letoDbfReadOrders( $reader );

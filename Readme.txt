@@ -1193,6 +1193,32 @@ A. Internals
 
  Save as php-info.php and run with php php-info.php. Management
  information requires management access if enforced by the server.
+
+ For authentication and encrypted connections with protocol 3.00, deploy
+ encrypt.php next to letocl.php. This part of the PHP client requires
+ 64-bit PHP. It encodes the login password using the server's challenge
+ and negotiates encrypted traffic when the server sets Crypt_Traffic = 1
+ in the [MAIN] section of letodb.ini.
+
+ In the client, the optional fifth argument to letoConnect() selects the
+ transport and can request encryption even if the server does not require it:
+
+   $conn = letoConnect('127.0.0.1', 2812, $user, $password, [
+       'requireEncryption' => true,
+       'cryptoMode' => 'lz4',
+   ]);
+
+ Use 'lz4' (the default) for the default LetoDBf build. For a server
+ built with zlib transport, set 'cryptoMode' to 'zlib' and load the PHP
+ zlib extension. The 3.00 greeting does not identify the transport, so
+ select the mode that matches the server build. Set 'protocolKey' if
+ the server was compiled with a custom LETO_PASSWORD. This key is
+ separate from the user's login password. Negotiation failure returns
+ null without falling back to a plaintext session.
+
+ The built-in transport uses the legacy 3.00 Blowfish framing, without
+ authenticated encryption or TLS server identity verification.
+
  See tests/php/testleto1.php for the server variable and UDF examples.
  The leto_sqlt_* functions in section 5.5 are part of the Harbour client.
 
