@@ -2,6 +2,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 02:43 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * tests/test_dbeval.prg
+    + Added standalone Leto_DBEval() regression test covering codeblocks,
+      FOR/WHILE/NEXT/REST scopes, string expressions, MEMVAR serialization,
+      and a 200-iteration stress loop.
+
 2026-12-11 02:36 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     ! Fixed stack-use-after-scope in letoCreate() when auto-generating a
