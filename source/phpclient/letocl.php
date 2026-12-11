@@ -148,16 +148,13 @@ function letoVarGet( $conn, $group, $var ) {
 }
 
 function addLen( $len ) {
-  if( $len < 256 ) {
-    $msg = chr( 1 );
-    $msg .= chr( $len );
-  }
-  else {
-    $msg = chr( 2 );
-    $msg .= chr( $len & 255 );
-    $msg .= chr( ( $$len >> 8 ) & 255 );
-  }
-  return $msg;
+  $size = "";
+  do {
+    $size .= chr( $len & 255 );
+    $len >>= 8;
+  } while( $len > 0 );
+
+  return chr( strlen( $size ) ).$size;
 }
 
 function letoVarFlag( $flags, $nflag ) {

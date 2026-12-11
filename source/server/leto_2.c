@@ -1794,18 +1794,17 @@ static HB_THREAD_STARTFUNC( thread2 )
          }
          break;
       }
-      else if( pUStru->ulBufferLen <= ulRecvLen )
+      else if( ulRecvLen > LETO_MAX_RECV_BLOCK ||
+               ( ! pUStru->szVersion && ulRecvLen > LETO_SENDRECV_BUFFSIZE ) )
       {
-         if( ulRecvLen > LETO_MAX_RECV_BLOCK )
-         {
-            hb_vmLock();
-            leto_writelog( NULL, -1, "ERROR thread2() %s:%d too big packet size %lu",
-                           pUStru->szAddr, pUStru->iPort, ulRecvLen );
-            break;
-         }
-         else
-            leto_ReallocUSbuff( pUStru, ulRecvLen );
+         hb_vmLock();
+         leto_writelog( NULL, -1, "ERROR thread2() %s:%d too big packet size %lu%s",
+                        pUStru->szAddr, pUStru->iPort, ulRecvLen,
+                        pUStru->szVersion ? "" : " before intro" );
+         break;
       }
+      else if( pUStru->ulBufferLen <= ulRecvLen )
+         leto_ReallocUSbuff( pUStru, ulRecvLen );
 
 #ifdef USE_LZ4
       ulTmp = leto_SockRecv( pUStru->hSocket, ( char * ) pUStru->pBuffer, ulRecvLen );

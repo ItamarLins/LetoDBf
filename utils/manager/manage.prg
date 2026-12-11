@@ -56,6 +56,8 @@ REQUEST HB_GT_GUI_DEFAULT
 
 Static CRLF
 Static aOpers[6], aSent[6], aRead[6]
+Static lReady := .F., nCurIndex := 1, nCurSec := 0
+Static nLastOpers := 0, nLastSent := 0, nLastRead := 0
 
 Memvar oApp, oSayServer, cRes
 
@@ -64,9 +66,7 @@ Local cIp := "", nPort := 2812, nRefr := 2, arr
 Public oApp, oSayServer, cRes
 
    CRLF := Chr(13)+Chr(10)
-   Afill( aOpers,0 )
-   Afill( aSent,0 )
-   Afill( aRead,0 )
+   ResetTrafficInfo()
    oApp := HApp():New()
 
    oApp:nItemCurr := 0
@@ -192,6 +192,7 @@ Local cIp, nPort, nRes, cErrText, nItem, aLogin
                Return .F.
             ENDIF
 
+            ResetTrafficInfo()
             IF ( nItem := Ascan( oApp:aServers, cIp ) ) == 0
                Aadd( oApp:aServers, cIp )
                Aadd( oApp:aParams, { Ltrim(Str(nPort)), aLogin[1] } )
@@ -238,13 +239,22 @@ Static Function Disconnect()
 
 Return Nil
 
+Static Function ResetTrafficInfo()
+   AFill( aOpers, 0 )
+   AFill( aSent, 0 )
+   AFill( aRead, 0 )
+   lReady := .F.
+   nCurIndex := 1
+   nCurSec := Int( Seconds() / 10 )
+   nLastOpers := nLastSent := nLastRead := 0
+Return Nil
+
 Static Function BasicInfo()
 Local aInfo, nSec, nDay, nHour
 Local nOpers, nSent, nRead
 Local nSec1, nCpu
 Local aInfo3
 Local aInfo4
-Static lReady := .F., nCurIndex := 1, nCurSec := 0, nLastOpers := 0, nLastSent := 0, nLastRead := 0
 
    oApp:oBtnKill:Hide()
    oApp:oBtnLock:Show()
@@ -472,7 +482,7 @@ Local aInfo, i, nUsers
       oApp:oBrw2:aArray := {}
    ENDIF
 
-   IF oApp:oBrw2:aColumns == Nil .OR. Len(oApp:oBrw2:aColumns) == 1
+   IF Empty( oApp:oBrw2:aColumns ) .OR. Len(oApp:oBrw2:aColumns) == 1
       oApp:oBrw2:aColumns := {}
       oApp:oBrw2:AddColumn( HColumn():New( "Ip",{|v,o|o:aArray[o:nCurrent,1]},"C",18,0 ) )
       oApp:oBrw2:AddColumn( HColumn():New( "Host",{|v,o|o:aArray[o:nCurrent,2]},"C",18,0 ) )
@@ -507,7 +517,7 @@ Local aInfo, i, nTables
       oApp:oBrw2:aArray := {}
    ENDIF
 
-   IF oApp:oBrw2:aColumns == Nil .OR. Len(oApp:oBrw2:aColumns) == 3
+   IF Empty( oApp:oBrw2:aColumns ) .OR. Len(oApp:oBrw2:aColumns) == 3
       oApp:oBrw2:aColumns := {}
       oApp:oBrw2:AddColumn( HColumn():New( "Name",{|v,o|o:aArray[o:nCurrent,1]},"C",24,0 ) )
       oApp:oBrw2:lChanged := .T.

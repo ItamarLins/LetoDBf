@@ -2,6 +2,21 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 12:16 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/server/leto_2.c
+    ! Adapt the SourceForge pre-intro receive limit (cdf0579) to use
+      the existing default LetoDBf receive buffer size. Preserve the
+      established-session limit and 3.00 framing.
+  * source/phpclient/letocl.php
+    ! Encode variable lengths in the existing 3.00 little-endian format
+      using as many bytes as necessary, based on SourceForge 36303c2.
+  * utils/manager/manage.prg
+    ! Reset traffic history on reconnect and rebuild empty detail
+      columns, adapting SourceForge 34a6bf2 and 7d06823.
+    ; Verified the pre-intro limit and PHP round trips up to 80,000 bytes,
+      compiled the manager PRG and checked the counter reset, and ran
+      all six DBEval scenarios with AddressSanitizer on Linux.
+
 2026-12-11 11:54 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/common/common.prg
     ! Adapt the SourceForge RdIni() rewrite (9bd161f) to handle long
