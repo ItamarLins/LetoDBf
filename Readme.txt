@@ -1168,8 +1168,8 @@ A. Internals
       5.6 PHP client
 
  The PHP client is in source/phpclient/letocl.php and requires the PHP
- sockets extension. The public API and the 3.00 login protocol are
- unchanged. The client supports PHP 8 Socket objects and reads complete
+ sockets extension. Existing PHP functions keep their signatures and use the 3.00 login
+ protocol. The client supports PHP 8 Socket objects and reads complete
  message headers and payloads even when TCP delivers them in fragments.
  Variable writes use the existing little-endian length encoding with as
  many bytes as the value requires, subject to the server's Max_Var_Size.
@@ -1195,6 +1195,26 @@ A. Internals
  information requires management access if enforced by the server.
  See tests/php/testleto1.php for the server variable and UDF examples.
  The leto_sqlt_* functions in section 5.5 are part of the Harbour client.
+
+ For remote files and memos, set EnableFileFunc = 1 in [MAIN] in the
+ server's letodb.ini and restart the server. Pass filenames relative to the
+ server's DataPath. After connecting with letoConnect(), for example:
+
+   if (letoMemoWrite($conn, 'php-memo.txt', "Hello from PHP")) {
+       if (letoFileExist($conn, 'php-memo.txt')) {
+           echo letoMemoRead($conn, 'php-memo.txt'), PHP_EOL;
+       }
+   }
+
+ letoFileExist() and letoMemoWrite() return true on success and false
+ otherwise. letoMemoWrite() replaces the file and rejects empty input.
+ Its optional fourth argument must equal the byte length of the data.
+ letoMemoRead() returns the memo bytes, an empty string for an empty
+ memo, or null if the read fails. These calls use protocol 3.00. Memo
+ reads support the default server LZ4 build and servers built with zlib
+ (the latter require PHP's zlib extension for compressed memos).
+ To run the file and memo tests on a disposable server data directory,
+ use php tests/php/testfiles.php 2812 with the configured test port.
 
 
       6. Variables management

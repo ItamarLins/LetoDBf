@@ -59,10 +59,16 @@ function letoRead( $conn ) {
 function letoDataSend( $conn, $data, $datalen ) {
   if( $GLOBALS['leto_debug1'] )
     echo "Send to server: ".$data."<br />";
-  if( $conn["proto"] == 1 )
-    socket_write( $conn["sock"], $data, $datalen );
-  else
-    socket_write( $conn["sock"], pack( "V", $datalen ).$data, $datalen + 4 );
+  $data = substr( $data, 0, $datalen );
+  if( $conn["proto"] != 1 )
+    $data = pack( "V", $datalen ).$data;
+
+  $length = strlen( $data );
+  for( $offset = 0; $offset < $length; $offset += $sent ) {
+    $sent = socket_write( $conn["sock"], substr( $data, $offset, 65536 ) );
+    if( $sent === false || $sent === 0 )
+      return false;
+  }
   return letoRead( $conn );
 }
 
@@ -255,6 +261,109 @@ function letoUdf( $conn, $func, $ldeleted, $lexclusive ) {
     return true;
   else
     return false;
+}
+
+/* File commands use the framed 3.00 protocol and semicolon-delimited names. */
+function letoFileRequest( $conn, $command, $filename, $suffix = "" ) {
+  if( $conn["proto"] !== 3 || $filename === "" || strpos( $filename, ";" ) !== false ||
+      strpos( $filename, "\0" ) !== false )
+    return false;
+
+  $msg = "F;".$command.";".$filename.";".$suffix;
+  return letoDataSend( $conn, $msg, strlen( $msg ) );
+}
+
+function letoFileExist( $conn, $filename ) {
+  $reply = letoFileRequest( $conn, "01", $filename, " " );
+  return $reply !== false && substr( $reply, 0, 3 ) === "+T;";
+}
+
+/* Decode the raw LZ4 block used by the default server build. */
+function letoMemoLz4Length( $block, &$offset, $length ) {
+  if( $length === 15 ) {
+    do {
+      if( $offset >= strlen( $block ) )
+        return null;
+      $extra = ord( $block[$offset++] );
+      $length += $extra;
+    } while( $extra === 255 );
+  }
+  return $length;
+}
+
+function letoMemoDecodeLz4( $block, $expected ) {
+  $result = "";
+  $size = strlen( $block );
+  $offset = 0;
+  while( $offset < $size ) {
+    $token = ord( $block[$offset++] );
+    $literalLength = letoMemoLz4Length( $block, $offset, $token >> 4 );
+    if( $literalLength === null || $literalLength > $size - $offset ||
+        $literalLength > $expected - strlen( $result ) )
+      return null;
+
+    $result .= substr( $block, $offset, $literalLength );
+    $offset += $literalLength;
+    if( $offset === $size )
+      return strlen( $result ) === $expected ? $result : null;
+
+    if( $size - $offset < 2 )
+      return null;
+    $distance = unpack( "v", $block, $offset )[1];
+    $offset += 2;
+    $matchLength = letoMemoLz4Length( $block, $offset, $token & 15 );
+    if( $distance === 0 || $distance > strlen( $result ) || $matchLength === null ||
+        $matchLength + 4 > $expected - strlen( $result ) )
+      return null;
+
+    $matchLength += 4;
+    $pattern = substr( $result, -$distance, min( $distance, $matchLength ) );
+    $result .= str_repeat( $pattern, intdiv( $matchLength, strlen( $pattern ) ) ).
+               substr( $pattern, 0, $matchLength % strlen( $pattern ) );
+  }
+  return null;
+}
+
+function letoMemoRead( $conn, $filename ) {
+  $reply = letoFileRequest( $conn, "04", $filename );
+  if( $reply === false || strlen( $reply ) < 7 || substr( $reply, 0, 3 ) !== "+T;" )
+    return null;
+
+  $encodedLength = unpack( "V", $reply, 3 )[1];
+  $length = $encodedLength & 0x7fffffff;
+  if( $length !== strlen( $reply ) - 7 )
+    return null;
+
+  if( ( $encodedLength & 0x80000000 ) === 0 )
+    return substr( $reply, 7 );
+
+  if( $length <= 8 )
+    return null;
+  $sizes = unpack( "Vcompressed/Voriginal", $reply, strlen( $reply ) - 8 );
+  if( $sizes["compressed"] !== $length - 8 || $sizes["original"] <= 0 ||
+      $sizes["original"] > 0x7fffffff )
+    return null;
+
+  $block = substr( $reply, 7, $sizes["compressed"] );
+  /* Servers built without LZ4 use zlib instead. */
+  if( strlen( $block ) >= 2 && ( ord( $block[0] ) & 15 ) === 8 &&
+      ( ( ord( $block[0] ) << 8 ) + ord( $block[1] ) ) % 31 === 0 &&
+      function_exists( "gzuncompress" ) ) {
+    $decoded = @gzuncompress( $block, $sizes["original"] );
+    if( $decoded !== false && strlen( $decoded ) === $sizes["original"] )
+      return $decoded;
+  }
+  return letoMemoDecodeLz4( $block, $sizes["original"] );
+}
+
+function letoMemoWrite( $conn, $filename, $data, $datalen = null ) {
+  $length = strlen( $data );
+  if( $length === 0 || ( $datalen !== null && $datalen !== $length ) ||
+      $length > 0x7fffffff - strlen( $filename ) - 13 )
+    return false;
+
+  $reply = letoFileRequest( $conn, "13", $filename, ";0;".pack( "V", $length ).$data );
+  return $reply !== false && substr( $reply, 0, 3 ) === "+T;";
 }
 
 ?>

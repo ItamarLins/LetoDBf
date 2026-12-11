@@ -2,6 +2,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 15:27 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/phpclient/letocl.php
+    + Adapt SourceForge's file existence and memo functions (3175ab1)
+      to the 3.00 file commands. Decode plain, LZ4 and zlib memo replies.
+    ! Send the complete request even if socket_write() writes only part.
+  + tests/php/testfiles.php
+    ; Verified PHP 8.5 on Linux with LZ4, zlib and file functions disabled.
+  * Readme.txt
+    + Document setup, return values, and a PHP memo example.
+
 2026-12-11 12:37 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * Readme.txt
     + Document the optional SQLite build, configured database aliases,
