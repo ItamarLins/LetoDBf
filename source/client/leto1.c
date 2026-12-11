@@ -218,13 +218,24 @@ static _HB_INLINE_ HB_BOOL leto_CheckAreaConn( AREAP pArea, LETOCONNECTION * pCo
 
 static HB_ERRCODE leto_ClearBuffer( AREAP pArea, void * p )
 {
-   if( leto_CheckAreaConn( pArea, ( LETOCONNECTION * ) p ) )
-   {
-      ( ( LETOAREAP ) pArea )->pTable->ptrBuf = NULL;
-      SELF_SKIP( pArea, 0 );
-   }
+      if( leto_CheckAreaConn( pArea, ( LETOCONNECTION * ) p ) )
+      {
+            LETOAREAP   pLetoArea = ( LETOAREAP ) pArea;
+            LETOTABLE * pTable    = pLetoArea->pTable;
 
-   return HB_SUCCESS;
+            pTable->ptrBuf    = NULL;
+            pTable->llCentiSec = 0;
+
+            if( ! pTable->fReadonly && pTable->fShared )
+            {
+                  if( LetoDbSkip( pTable, 0 ) == HB_SUCCESS )
+                        leto_SetAreaFlags( pLetoArea );
+                  /* no commonError here: this is a bulk-clear callback,
+                   *           may run during teardown when connection is going down */
+            }
+      }
+
+      return HB_SUCCESS;   /* callback of hb_rddIterateWorkAreas: always SUCCESS */
 }
 
 static HB_ERRCODE leto_doRelease( AREAP pArea, void * p )
@@ -599,7 +610,10 @@ static HB_USHORT leto_KeyToStr( LETOAREAP pArea, char * szKey, char cType, PHB_I
             HB_SIZE nCdpLen = ( HB_SIZE ) uiKeyLen;
             char * pBuff = hb_cdpnDup( hb_itemGetCPtr( pKey ), &nCdpLen, HB_CDP_PAGE(), pArea->area.cdPage );
 
-            memcpy( szKey, pBuff, nCdpLen );
+            if( nCdpLen > ( HB_SIZE ) ( LETO_MAX_KEY - 1 ) )
+                  nCdpLen = ( HB_SIZE ) ( LETO_MAX_KEY - 1 );
+               memcpy( szKey, pBuff, nCdpLen );
+            uiKeyLen = ( HB_USHORT ) nCdpLen;
             hb_xfree( pBuff );
          }
          else
@@ -1094,7 +1108,7 @@ static HB_ERRCODE letoGetValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
             HB_SIZE uiKeyLen = ( HB_SIZE ) pField->uiLen;
 
             pVal = hb_cdpnDup( ( const char * ) pTable->pRecord + pTable->pFieldOffset[ uiIndex ], &uiKeyLen, pArea->area.cdPage, HB_CDP_PAGE() );
-            hb_itemPutCLPtr( pItem, pVal, pField->uiLen );
+            hb_itemPutCLPtr( pItem, pVal, uiKeyLen );
 #endif
          }
          else
@@ -2833,9 +2847,27 @@ static HB_ERRCODE letoInfo( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pItem )
          break;
 
       case DBI_CLEARBUFFER:
-         pTable->ptrBuf = NULL;
-         SELF_SKIP( ( AREAP ) pArea, 0 );
+         /* Cache invalidation — must NOT trigger leto_PutRec() (would re-push stale
+          client data over the server's fresh changes from *LETO_DBEVAL with lNeedLock)
+          nor SELF_SYNCCHILDREN() recursion. Refetch directly, idempotent. */
+         pTable->ptrBuf    = NULL;
          pTable->llCentiSec = 0;
+
+         if( ! pTable->fReadonly && pTable->fShared )
+         {
+               if( LetoDbSkip( pTable, 0 ) == HB_SUCCESS )
+                     leto_SetAreaFlags( pArea );
+               else
+               {
+                     LETOCONNECTION * pConn = letoGetConnPool( pTable->uiConnection );
+
+                     commonError( pArea,
+                                  pConn->iError == 1000 ? EG_SYNTAX : EG_DATATYPE,
+                                  pConn->iError ? pConn->iError : 1021,
+                                  0, NULL, 0, "CLEARBUFFER SKIP FAILED" );
+                     return HB_FAILURE;
+               }
+         }
          break;
 
       case DBI_CHILDPARENT:  /* have this WA a LETO parent [ return first found ] */
@@ -6893,7 +6925,7 @@ HB_FUNC( LETO_DBEVAL )
          }
          /* pre-test without block for FOR and WHILE */
          LetoDbEval( pArea->pTable, NULL, szForOpt ? szForOpt : szFor, szWhileOpt ? szWhileOpt : szWhile, lNext, -1, -1,
-                     fResultAsArr, fNeedLock, fBackward, fStay, NULL, szJoin );
+                     HB_FALSE, HB_FALSE, fBackward, HB_TRUE, NULL, szJoin );
          if( pConnection->iError )
             fValid = HB_FALSE;
          else if( ! strncmp( pConnection->szBuffer, "-004", 4 ) )  /* error in for or while expression */
@@ -7207,21 +7239,29 @@ HB_FUNC( LETO_DBEVAL )
       }
       while( HB_TRUE );
 
-      if( pRefresh )  /* fNeedLock & sub WAs to refresh */
+      if( pRefresh && HB_IS_ARRAY( pRefresh ) )
       {
-         LETOAREAP pSubArea = NULL;
-         int       iSubArea = 0;
-         HB_SIZE   n;
+        HB_SIZE n, nLen = hb_arrayLen( pRefresh );
 
-         for( n = 1; n <= hb_arrayLen( pRefresh ); n++ )
-         {
-            hb_rddGetAliasNumber( hb_arrayGetCPtr( pRefresh, n ), &iSubArea );
-            if( iSubArea )
-               pSubArea = ( LETOAREAP ) hb_rddGetWorkAreaPointer( ( HB_AREANO ) iSubArea );
-            if( pSubArea )
-               SELF_INFO( ( AREAP ) pSubArea, DBI_CLEARBUFFER, NULL );
+        for( n = 1; n <= nLen; n++ )
+        {
+          LETOAREAP   pSubArea = NULL;   /* reset a cada iteração */
+          int         iSubArea = 0;
+          const char * szAlias;
+
+          if( ! HB_IS_STRING( hb_arrayGetItemPtr( pRefresh, n ) ) )
+          continue;
+          szAlias = hb_arrayGetCPtr( pRefresh, n );
+          if( ! szAlias || ! *szAlias )
+          continue;
+          if( hb_rddGetAliasNumber( szAlias, &iSubArea ) != 0 || ! iSubArea )
+          continue;
+
+          pSubArea = ( LETOAREAP ) hb_rddGetWorkAreaPointer( ( HB_AREANO ) iSubArea );
+          if( pSubArea )
+          SELF_INFO( ( AREAP ) pSubArea, DBI_CLEARBUFFER, NULL );
          }
-      }
+     }
    }
    else if( fValid )  /* but not optimized */
    {

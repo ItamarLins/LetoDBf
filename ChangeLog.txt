@@ -2,6 +2,20 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 18:29 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/client/leto1.c
+    ! Avoid calling SELF_SKIP() and SELF_SYNCCHILDREN() inside DBI_CLEARBUFFER
+      and leto_ClearBuffer(), calling LetoDbSkip( pTable, 0 ) directly so
+      stale client data is not flushed over server updates during
+      LETO_DBEVAL(..., .T.).
+    ! Reset pSubArea on each iteration and validate alias items in the
+      pRefresh loop of HB_FUNC( LETO_DBEVAL ).
+    ! Fix string item length after hb_cdpnDup() in letoGetValue() and
+      clamp converted key length in leto_KeyToStr().
+    ; Verified on Linux under AddressSanitizer reproducing the multi-alias
+      LETO_DBEVAL(..., .T.) scenario (sltran/slhdr/sltype with leto_VarGet()
+      and RDDI_AUTOLOCK) with zero memory errors.
+
 2026-12-11 16:03 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   + source/phpclient/encrypt.php
   * source/phpclient/letocl.php
