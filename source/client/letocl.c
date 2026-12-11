@@ -1011,7 +1011,7 @@ static HB_SOCKET leto_ipConnect( const char * szHost, int iPort, int iTimeOut, L
    else
       iErrorCode = hb_socketGetError();
 
-      hb_xfree( pszIpAddres );
+   hb_xfree( pszIpAddres );
 
    if( pConnection )
       pConnection->iErrorCode = iErrorCode;

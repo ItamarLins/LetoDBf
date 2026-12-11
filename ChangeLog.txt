@@ -2,6 +2,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 11:01 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/client/letocl.c
+    ! Align the unconditional address cleanup in leto_ipConnect() with
+      its enclosing block to silence GCC's misleading-indentation warning.
+    ; Verified a warning-free client build with hbmk2 rddleto.hbp.
+
 2026-12-11 10:53 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     ! Grow the expression buffer before expanding lock or FIELDPUT()
