@@ -2,6 +2,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-11 11:54 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/common/common.prg
+    ! Adapt the SourceForge RdIni() rewrite (9bd161f) to handle long
+      lines, comments, and mixed line endings. Preserve quoted values
+      and continuation lines used by LetoDBf configuration.
+  * source/phpclient/letocl.php
+    ! Adapt SourceForge's framed read and socket checks (784be60).
+      Read complete headers and payloads and handle PHP 8 Socket objects
+      while preserving the LetoDBf 3.00 handshake and public API.
+    ; Verified Linux client/server builds, INI parsing, fragmented PHP
+      frames, PHP 8.5 login and management info, and six DBEval scenarios
+      (including 200 iterations) under AddressSanitizer.
+
 2026-12-11 11:09 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/client/letocl.c
     ! Make the three length conversions in LetoDbEval() explicit to

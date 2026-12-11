@@ -24,14 +24,32 @@ const LETO_VDENYRD   =  8;
 const LETO_VPREVIOUS = 16;
 
 
+function letoReadExactly( $socket, $length ) {
+  $data = "";
+  while( strlen( $data ) < $length ) {
+    $chunk = socket_read( $socket, min( 65536, $length - strlen( $data ) ) );
+    if( $chunk === false || $chunk === "" )
+      return false;
+    $data .= $chunk;
+  }
+  return $data;
+}
+
+function letoReadFrame( $socket, $header ) {
+  if( $header === false || strlen( $header ) != 4 )
+    return false;
+  $size = unpack( "V", $header )[1];
+  if( $size <= 0 || $size > 0x7FFFFFFF )
+    return false;
+  return letoReadExactly( $socket, $size );
+}
+
 function letoRead( $conn ) {
   if( $conn["proto"] == 1 ) {
     $awr = socket_read( $conn["sock"], 1024 );
   }
   else {
-    $awr = socket_read( $conn["sock"], 4 );
-    $a1 = unpack( "V", $awr );
-    $awr = socket_read( $conn["sock"], $a1[1] );
+    $awr = letoReadFrame( $conn["sock"], letoReadExactly( $conn["sock"], 4 ) );
   }
   if( $GLOBALS['leto_debug1'] )
     echo $awr."<br />";
@@ -49,36 +67,33 @@ function letoDataSend( $conn, $data, $datalen ) {
 }
 
 function letoConnect( $addr, $port, $user, $passwd ) {
-  $socket = socket_create(AF_INET, SOCK_STREAM, SOL_TCP);
-  if( $socket >= 0 ) {
-    if( ! isset( $addr ) )
-      $addr = "127.0.0.1";
-    if( ! isset( $port ) )
-      $port = 2812;
-    if( ! isset( $user ) )
-      $user = "";
-    if( ! isset( $passwd ) )
-      $passwd = "";
-    if( ! socket_connect( $socket, $addr, $port ) ) {
-      socket_close( $socket );
-      $socket = -1;
-    }
-  }
-  if( $socket < 0 ) {
-    echo "Error : ".socket_strerror(socket_last_error())."<br />";
+  global $leto_language, $leto_dateform;
+
+  $socket = socket_create( AF_INET, SOCK_STREAM, SOL_TCP );
+  if( $socket === false ) {
+    echo "Error : ".socket_strerror( socket_last_error() )."<br />";
     return NULL;
   }
+  if( ! socket_connect( $socket, $addr ?? "127.0.0.1", $port ?? 2812 ) ) {
+    socket_close( $socket );
+    return NULL;
+  }
+  $user = $user ?? "";
+  $passwd = $passwd ?? "";
 
   if( $GLOBALS['leto_debug1'] )
     echo "OK: ";
   $conn = array( 'sock' => $socket, 'proto' => 1, 'ver' => '' );
-  $awr = socket_read( $socket, 4 );
+  $awr = letoReadExactly( $socket, 4 );
   if( strcmp( $awr, "Leto" ) == 0 )
     $awr = $awr.socket_read( $socket, 1024 );
   else {
     $conn["proto"] = 3;
-    $a1 = unpack( "V", $awr );
-    $awr = socket_read( $socket, $a1[1] );
+    $awr = letoReadFrame( $socket, $awr );
+  }
+  if( $awr === false || $awr === "" ) {
+    socket_close( $socket );
+    return NULL;
   }
   $a1 = explode( ";",$awr );
   $conn["ver"] = $a1[0];
@@ -91,8 +106,10 @@ function letoConnect( $addr, $port, $user, $passwd ) {
   if( substr( $awr, 0, 1 ) == "+" ) {
     return $conn;
   }
-  else
+  else {
+    socket_close( $socket );
     return NULL;
+  }
 }
 
 function letoMgInfo( $conn ) {

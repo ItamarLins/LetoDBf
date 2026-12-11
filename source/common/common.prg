@@ -44,90 +44,43 @@
  *
  */
 
-#include "fileio.ch"
-#define STR_BUFLEN  4096
-
 FUNCTION RDINI( fname )
 
-   LOCAL han, stroka, strfull, poz1, vname, arr
-   LOCAL strbuf := Space( STR_BUFLEN ), poz := STR_BUFLEN + 1
+   LOCAL stroka, strfull := "", poz1, vname
+   LOCAL arr := {}, cData := hb_MemoRead( fname )
 
-   IF ( han := FOpen( fname, FO_READ + FO_SHARED ) ) != - 1
-      arr := {}
-      strfull := ""
-      DO WHILE .T.
-         IF Len( stroka := RDSTR( han, @strbuf, @poz, STR_BUFLEN ) ) == 0
-            EXIT
-         ENDIF
-         IF Right( stroka, 1 ) == '&'
-            strfull += Left( stroka, Len( stroka ) -1 )
-            LOOP
-         ELSE
-            IF !Empty( strfull )
-               stroka := strfull + stroka
-            ENDIF
-            strfull := ""
-         ENDIF
-
-         IF Left( stroka, 1 ) == "["
-            stroka := Upper( SubStr( stroka, 2, At( "]", stroka ) - 2 ) )
-            AAdd( arr, { stroka, {} } )
-         ELSEIF Left( stroka, 1 ) <> ";"
-            poz1 := At( "=", stroka )
-            IF poz1 != 0
-               IF Empty( arr )
-                  AAdd( arr, { "MAIN", {} } )
-               ENDIF
-               vname  := AllTrim( Left( stroka, poz1 - 1 ) )
-               stroka := AllTrim( SubStr( stroka, poz1 + 1 ) )
-               IF Left( stroka, 1 ) == '"' .AND. Right( stroka, 1 ) == '"'
-                  stroka := SubStr( stroka, 2, Len( stroka ) - 2 )
-               ENDIF
-               AAdd( arr[ Len( arr ), 2 ], { Upper( vname ), stroka } )
-            ENDIF
-         ENDIF
-      ENDDO
-      FClose( han )
+   IF Empty( cData ) .AND. ! File( fname )
+      RETURN NIL
    ENDIF
+
+   cData := StrTran( StrTran( cData, Chr( 13 ) + Chr( 10 ), Chr( 10 ) ), Chr( 13 ), Chr( 10 ) )
+   FOR EACH stroka IN hb_ATokens( cData, Chr( 10 ) )
+      stroka := AllTrim( stroka )
+      IF Empty( stroka ) .OR. Left( stroka, 1 ) $ ";#"
+         LOOP
+      ENDIF
+      IF Right( stroka, 1 ) == '&'
+         strfull += Left( stroka, Len( stroka ) - 1 )
+         LOOP
+      ENDIF
+      stroka := strfull + stroka
+      strfull := ""
+
+      IF Left( stroka, 1 ) == "["
+         IF ( poz1 := At( "]", stroka ) ) > 1
+            AAdd( arr, { Upper( SubStr( stroka, 2, poz1 - 2 ) ), {} } )
+         ENDIF
+      ELSEIF ( poz1 := At( "=", stroka ) ) != 0
+         IF Empty( arr )
+            AAdd( arr, { "MAIN", {} } )
+         ENDIF
+         vname := Upper( AllTrim( Left( stroka, poz1 - 1 ) ) )
+         stroka := AllTrim( SubStr( stroka, poz1 + 1 ) )
+         IF Left( stroka, 1 ) == '"' .AND. Right( stroka, 1 ) == '"'
+            stroka := SubStr( stroka, 2, Len( stroka ) - 2 )
+         ENDIF
+         AAdd( arr[ Len( arr ), 2 ], { vname, stroka } )
+      ENDIF
+   NEXT
 
    RETURN arr
-
-STATIC FUNCTION RDSTR( han, strbuf, poz, buflen )
-
-   LOCAL stro := "", rez, oldpoz, poz1
-
-   oldpoz := poz
-   poz    := At( Chr( 10 ), SubStr( strbuf, poz ) )
-   IF poz = 0
-      IF han <> Nil
-         stro += SubStr( strbuf, oldpoz )
-         rez  := FRead( han, @strbuf, buflen )
-         IF rez = 0
-            RETURN ""
-         ELSEIF rez < buflen
-            strbuf := SubStr( strbuf, 1, rez ) + Chr( 10 ) + Chr( 13 )
-         ENDIF
-         poz  := At( Chr( 10 ), strbuf )
-         stro += SubStr( strbuf, 1, poz )
-      ELSE
-         stro += RTrim( SubStr( strbuf, oldpoz ) )
-         poz  := oldpoz + Len( stro )
-         IF Len( stro ) == 0
-            RETURN ""
-         ENDIF
-      ENDIF
-   ELSE
-      stro += SubStr( strbuf, oldpoz, poz )
-      poz  += oldpoz - 1
-   ENDIF
-   poz ++
-   poz1 := Len( stro )
-   IF poz1 > 2 .AND. Right( stro, 1 ) $ Chr( 13 ) + Chr( 10 )
-      IF SubStr( stro, poz1 - 1, 1 ) $ Chr( 13 ) + Chr( 10 )
-         poz1 --
-      ENDIF
-      stro := SubStr( stro, 1, poz1 - 1 )
-   ENDIF
-
-   RETURN stro
-
