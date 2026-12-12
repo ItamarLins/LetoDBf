@@ -3079,8 +3079,8 @@ static void leto_CloseTable( PTABLESTRU pTStru )
    leto_CloseGlobe( pTStru->pGlobe );
 
    s_uiTablesCurr--;
-   if( ( pTStru - s_tables ) / sizeof( TABLESTRU ) < s_uiTablesFree )
-      s_uiTablesFree = ( pTStru - s_tables ) / sizeof( TABLESTRU );
+   if( ( HB_UINT ) ( pTStru - s_tables ) < s_uiTablesFree )
+      s_uiTablesFree = ( HB_UINT ) ( pTStru - s_tables );
 }
 
 static PGLOBESTRU leto_InitGlobe( const char * szTable, HB_U32 uiCrc, HB_UINT uiTable, HB_USHORT uiLen, const char * szCdp, unsigned char uMemoType )
@@ -15940,6 +15940,9 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
                      strcpy( ptr, szFile );
                      errcode = HB_FAILURE;
 
+                     hb_rddReleaseCurrentArea();
+                     pUStru->ulCurAreaID = 0;
+                     pUStru->pCurAStru = NULL;
                      leto_CloseTable( ( s_tables + iTableStru ) );
                   }
                   else if( *s_pTrigger )
@@ -15957,6 +15960,9 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
                }
                else
                {
+                  hb_rddReleaseCurrentArea();
+                  pUStru->ulCurAreaID = 0;
+                  pUStru->pCurAStru = NULL;
                   if( ! s_bNoSaveWA || bMemIO )
                      leto_DelAreaID( szRealAlias );
                   pData = szErr3;
@@ -16669,6 +16675,9 @@ static void leto_CreateTable( PUSERSTRU pUStru, char * szRawData )
             }
             else
             {
+               hb_rddReleaseCurrentArea();
+               pUStru->ulCurAreaID = 0;
+               pUStru->pCurAStru = NULL;
                if( ! s_bNoSaveWA || bMemIO )
                   leto_DelAreaID( szRealAlias );
                pData = szErr3;
