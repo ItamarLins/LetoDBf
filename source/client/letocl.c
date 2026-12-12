@@ -5837,8 +5837,8 @@ HB_ERRCODE LetoDbPutRecord( LETOTABLE * pTable )
    {
       int iOk;
 
-      if( pTable->ptrBuf )
-         leto_refrSkipBuf( pTable );
+      /* The skip buffer can still contain the record image from before the write. */
+      pTable->ptrBuf = NULL;
 
       if( fAppend )  /* wait for answer */
          iOk = leto_SendRecv( pConnection, szData + 4, ulLen, 0 );

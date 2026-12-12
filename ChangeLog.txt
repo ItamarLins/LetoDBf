@@ -2,6 +2,15 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-12 10:44 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  * source/client/letocl.c
+    ! Invalidate the skip buffer when sending a record write outside a
+      transaction so a subsequent DbGoTo() reads the updated record.
+    ; Verified on Linux with the multi-alias DbEval() example using
+      RLock() inside the block and a local cutoff in the WHILE condition.
+      With and without RDDI_AUTOLOCK, the final balance was correct and
+      Valgrind reported zero errors in both client and server.
+
 2026-12-11 18:29 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     ! Avoid calling SELF_SKIP() and SELF_SYNCCHILDREN() inside DBI_CLEARBUFFER
