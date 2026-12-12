@@ -3451,9 +3451,17 @@ static HB_BOOL leto_CloseArea( PUSERSTRU pUStru, PAREASTRU pAStru )
 
       if( pArea )
       {
-         /* note: pArea->dbfi.itmCobExpr is released by hb_rddReleaseCurrentArea()-->hb_waClose()-->hb_waClearFilter() */
-         if( s_bNoSaveWA && ! pAStru->pTStru->bMemIO )
-            pArea->dbfi.itmCobExpr = NULL;  /* leto_ClearFilter( pArea ); */
+         /* RDD close clears its filter. Detach filter data borrowed from
+          * the Leto area first, since it is released below. */
+         if( s_bNoSaveWA && ! pTStru->bMemIO )
+         {
+            if( pArea->dbfi.itmCobExpr == pAStru->itmFltExpr )
+               pArea->dbfi.itmCobExpr = NULL;
+#ifdef __BM
+            if( pArea->dbfi.lpvCargo == pAStru->pBM )
+               pArea->dbfi.lpvCargo = NULL;
+#endif
+         }
          hb_rddReleaseCurrentArea();
       }
       else
