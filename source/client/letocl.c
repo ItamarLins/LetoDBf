@@ -3190,6 +3190,7 @@ typedef struct
       HB_SOCKET     hSocket;
       HB_FHANDLE    hPipe;
       unsigned int  uiConnection;
+      volatile int * pThreadStop;
 } LETOELCHDATA;
 
 static HB_THREAD_STARTFUNC( leto_elch )
@@ -3197,11 +3198,15 @@ static HB_THREAD_STARTFUNC( leto_elch )
       LETOELCHDATA *   pData = ( LETOELCHDATA * ) Cargo;
       HB_SOCKET        hSocket = pData->hSocket;
       HB_FHANDLE       hPipe = pData->hPipe;
+      volatile int * pThreadStop = pData->pThreadStop;
       HB_BOOL          fPipeControl = hPipe != FS_ERROR;
    int              iChange;
    char             szBuffer[ 256 ];
    fd_set           readfds;
    int              nfds = ( int ) hSocket;
+#if defined( HB_OS_WIN )
+      struct timeval  tvWait;
+#endif
 #ifdef LETO_CLIENTLOG
       unsigned int     uiConnection = pData->uiConnection;
    #endif
@@ -3227,11 +3232,25 @@ static HB_THREAD_STARTFUNC( leto_elch )
                   FD_SET( ( unsigned int ) hPipe, &readfds );
       }
 
+#if defined( HB_OS_WIN )
+      /* Winsock select() may not wake when another thread shuts down the
+       * socket. Poll periodically so an explicit stop request can finish. */
+      tvWait.tv_sec = 0;
+      tvWait.tv_usec = 250000;
+      iChange = select( nfds + 1, &readfds, NULL, NULL, &tvWait );
+#else
       iChange = select( nfds + 1, &readfds, NULL, NULL, NULL );
+#endif
       if( iChange <= 0 )
       {
          if( iChange == 0 )
+         {
+#if defined( HB_OS_WIN )
+            if( InterlockedCompareExchange( ( volatile LONG * ) pThreadStop, 0, 0 ) )
+               break;
+#endif
             continue;
+         }
          else
             break;
       }
@@ -3741,6 +3760,8 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
                                        pData->hSocket = pConnection->hSocketErr;
                                        pData->hPipe = pConnection->hSockPipe[ 0 ];
                                        pData->uiConnection = pConnection->iConnection;
+                                       pConnection->fThreadStop = 0;
+                                       pData->pThreadStop = &pConnection->fThreadStop;
 
                                        #ifndef __XHARBOUR__
                                        pConnection->hThread = hb_threadCreate(
@@ -3880,6 +3901,10 @@ void LetoConnectionClose( LETOCONNECTION * pConnection )
       if( pConnection->hThread )
       {
             HB_BOOL fJoined;
+
+#if defined( HB_OS_WIN )
+            InterlockedExchange( ( volatile LONG * ) &pConnection->fThreadStop, 1 );
+#endif
 
             #if ! defined( __XHARBOUR__ )
             if( pConnection->hSockPipe[ 1 ] != FS_ERROR )
