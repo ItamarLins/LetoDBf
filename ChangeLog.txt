@@ -3,6 +3,10 @@
 */
 
 2026-12-16  Itamar Lins (itamarlins @ gmail.com)
+  * source/client/leto1.c
+    ; Suppress Clang's unused assignment warning from Harbour's startup macro.
+  * source/server/letofunc.c
+    ! Compile ForceOpt state only when BM support is enabled, where it is used.
   * include/letocl.h
   * source/client/letocl.c
     ! Let the Windows auxiliary error thread observe an explicit stop signal
