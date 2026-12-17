@@ -27,6 +27,9 @@ STATIC s_nOldSent := 0
 STATIC s_nLastSample := 0
 STATIC s_aReadRate := {}
 STATIC s_aSentRate := {}
+#ifdef __PLATFORM__WINDOWS
+STATIC s_hTrayGraphIcon := 0
+#endif
 
 #ifdef __PLATFORM__WINDOWS
 CLASS HMonitorWindow INHERIT HMainWindow
@@ -96,23 +99,61 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
       ACTION {|| SampleServer() }
 
    SampleServer()
+   /* ACTIVATE NOSHOW: start in the tray; the first click opens the graph. */
+   s_oWindow:lHide := .T.
    s_oWindow:Activate( .F., .F., .F., .F. )
 
    IF s_lConnected
       leto_Disconnect( s_cAddress )
       s_lConnected := .F.
    ENDIF
+#ifdef __PLATFORM__WINDOWS
+   IF s_hTrayGraphIcon != 0
+      leto_monitor_destroyicon( s_hTrayGraphIcon )
+      s_hTrayGraphIcon := 0
+   ENDIF
+#endif
 RETURN Nil
 
 STATIC FUNCTION ToggleWindow()
+#ifdef __PLATFORM__WINDOWS
+   LOCAL aPos, nLeft, nTop, nScreenWidth, nScreenHeight
+#endif
 
    IF s_oWindow:lHide
+#ifdef __PLATFORM__WINDOWS
+      /* Anchor the graph window above the notification-area icon. */
+      aPos := hwg_GetCursorPos()
+      nScreenWidth := hwg_GetSystemMetrics( SM_CXSCREEN )
+      nScreenHeight := hwg_GetSystemMetrics( SM_CYSCREEN )
+      nLeft := MAX( 0, MIN( aPos[ 1 ] - s_oWindow:nWidth + 16, ;
+         nScreenWidth - s_oWindow:nWidth ) )
+      nTop := MAX( 0, MIN( aPos[ 2 ] - s_oWindow:nHeight - 8, ;
+         nScreenHeight - s_oWindow:nHeight ) )
+      s_oWindow:Move( nLeft, nTop, s_oWindow:nWidth, s_oWindow:nHeight )
+#endif
       s_oWindow:Show()
       s_oWindow:Restore()
    ELSE
       s_oWindow:Hide()
    ENDIF
 RETURN Nil
+
+#ifdef __PLATFORM__WINDOWS
+STATIC FUNCTION UpdateTrayGraph()
+   LOCAL hNewIcon := leto_monitor_graphicon( s_aReadRate, s_aSentRate, ;
+      ! s_lConnected )
+
+   IF hNewIcon != 0
+      hwg_ShellModifyIcon( s_oWindow:handle, hNewIcon, ;
+         "Monitor LetoDBf - " + IIF( s_lConnected, s_cAddress, "OFFLINE" ) )
+      IF s_hTrayGraphIcon != 0
+         leto_monitor_destroyicon( s_hTrayGraphIcon )
+      ENDIF
+      s_hTrayGraphIcon := hNewIcon
+   ENDIF
+RETURN Nil
+#endif
 
 STATIC FUNCTION SampleServer()
    LOCAL aInfo
@@ -126,6 +167,9 @@ STATIC FUNCTION SampleServer()
          s_oStatus:SetText( "Sem conexão com " + s_cAddress )
          s_oConnections:SetText( "Conexões: --" )
          s_oRates:SetText( "Entrada: -- | Saída: --" )
+#ifdef __PLATFORM__WINDOWS
+         UpdateTrayGraph()
+#endif
          RETURN .F.
       ENDIF
       s_lConnected := .T.
@@ -138,7 +182,12 @@ STATIC FUNCTION SampleServer()
       leto_Disconnect( s_cAddress )
       s_lConnected := .F.
       s_nOldRead := s_nOldSent := s_nLastSample := 0
+      s_aReadRate := {}
+      s_aSentRate := {}
       s_oStatus:SetText( "Sem acesso às estatísticas; verifique a permissão de gerenciamento." )
+#ifdef __PLATFORM__WINDOWS
+      UpdateTrayGraph()
+#endif
       RETURN .F.
    ENDIF
 
@@ -166,4 +215,7 @@ STATIC FUNCTION SampleServer()
       ASIZE( s_aSentRate, LEN( s_aSentRate ) - 1 )
    ENDIF
    s_oGraph:Rebuild( { ACLONE( s_aReadRate ), ACLONE( s_aSentRate ) }, 1 )
+#ifdef __PLATFORM__WINDOWS
+   UpdateTrayGraph()
+#endif
 RETURN .T.

@@ -12,6 +12,7 @@
 
 {!win}-static
 {win}-fullstatic
+{win}-lgdiplus
 
 -i${HWGUI_DIR}/include
 -L${HWGUI_DIR}/lib
@@ -23,3 +24,4 @@
 ../../letodb.hbc
 
 monitor.prg
+{win}tray_win.c

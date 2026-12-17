@@ -3,6 +3,12 @@
 */
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+  * utils/monitor/monitor.prg
+    ! Start the Windows monitor hidden in the tray and draw the live traffic
+      graph in its tray icon; show an offline mark when the server is down.
+    ! Anchor the expanded graph window above the tray icon when activated.
+  * utils/monitor/tray_win.c, utils/monitor/monitor.hbp
+    + Draw and update the Windows tray graph icon from sampled server rates.
   * source/common/PMurHash.c
     ! Calculate input alignment with uintptr_t instead of casting a pointer to
       long, avoiding pointer-width warnings on 64-bit Windows compilers.
