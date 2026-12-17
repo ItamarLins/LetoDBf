@@ -1,0 +1,169 @@
+/*
+ * LetoDBf server traffic monitor.
+ *
+ * Samples cumulative management counters. No server-side instrumentation
+ * or connection/table enumeration is used.
+ */
+
+#include "hwgui.ch"
+#include "hbclass.ch"
+#include "rddleto.ch"
+
+REQUEST LETO
+
+STATIC s_oWindow
+STATIC s_oGraph
+STATIC s_oStatus
+STATIC s_oConnections
+STATIC s_oRates
+STATIC s_oTimer
+STATIC s_cAddress
+STATIC s_cUser
+STATIC s_cPassword
+STATIC s_nInterval := 10
+STATIC s_lConnected := .F.
+STATIC s_nOldRead := 0
+STATIC s_nOldSent := 0
+STATIC s_nLastSample := 0
+STATIC s_aReadRate := {}
+STATIC s_aSentRate := {}
+
+#ifdef __PLATFORM__WINDOWS
+CLASS HMonitorWindow INHERIT HMainWindow
+   METHOD onEvent( msg, wParam, lParam )
+ENDCLASS
+
+METHOD onEvent( msg, wParam, lParam ) CLASS HMonitorWindow
+
+   IF msg == WM_CLOSE .AND. ::lTray
+      ::Hide()
+      RETURN 0
+   ENDIF
+RETURN ::Super:onEvent( msg, wParam, lParam )
+#endif
+
+FUNCTION Main( cAddress, cInterval, cUser, cPassword )
+   LOCAL oTrayIcon := Nil
+
+   s_cAddress := cAddress
+   s_cUser := cUser
+   s_cPassword := cPassword
+   IF VALTYPE( s_cAddress ) != "C" .OR. EMPTY( s_cAddress )
+      s_cAddress := "127.0.0.1:2812"
+   ENDIF
+   IF VALTYPE( cInterval ) == "C" .AND. VAL( cInterval ) > 0
+      s_nInterval := MAX( 5, VAL( cInterval ) )
+   ENDIF
+   IF LEFT( s_cAddress, 2 ) != "//"
+      s_cAddress := "//" + s_cAddress
+   ENDIF
+   IF RIGHT( s_cAddress, 1 ) != "/"
+      s_cAddress += "/"
+   ENDIF
+
+   RddSetDefault( "LETO" )
+
+#ifdef __PLATFORM__WINDOWS
+   s_oWindow := HMonitorWindow():New( WND_MAIN, oTrayIcon, Nil, Nil, ;
+      100, 100, 620, 390, "LetoDBf Monitor" )
+#else
+   s_oWindow := HMainWindow():New( WND_MAIN, oTrayIcon, Nil, Nil, ;
+      100, 100, 620, 390, "LetoDBf Monitor" )
+#endif
+
+   @ 20, 16 SAY s_oStatus CAPTION "Desconectado" ;
+      SIZE 570, 26 OF s_oWindow
+   @ 20, 48 SAY s_oConnections CAPTION "Conexões: --" ;
+      SIZE 270, 24 OF s_oWindow
+   @ 300, 48 SAY s_oRates CAPTION "Entrada: -- | Saída: --" ;
+      SIZE 290, 24 OF s_oWindow
+   @ 20, 82 GRAPH s_oGraph DATA Nil SIZE 570, 250 OF s_oWindow
+   s_oGraph:nGraphs := 2
+   s_oGraph:aColors := { 0x3465A4, 0x4E9A06 }
+   s_oGraph:lGridY := .T.
+
+   @ 500, 344 BUTTON "Sair" SIZE 90, 28 OF s_oWindow ;
+      ON CLICK {|| hwg_EndWindow() }
+
+   /* Windows needs a native HICON; GTK4 takes its icon from the theme. */
+#ifdef __PLATFORM__WINDOWS
+   oTrayIcon := HIcon():AddResource( 32512, 0, 0, 0, .T. )
+#endif
+   s_oWindow:InitTray( oTrayIcon, {|| ToggleWindow() }, Nil, ;
+      "LetoDBf Monitor - " + s_cAddress )
+
+   SET TIMER s_oTimer OF s_oWindow VALUE ( s_nInterval * 1000 ) ;
+      ACTION {|| SampleServer() }
+
+   SampleServer()
+   s_oWindow:Activate( .F., .F., .F., .F. )
+
+   IF s_lConnected
+      leto_Disconnect( s_cAddress )
+      s_lConnected := .F.
+   ENDIF
+RETURN Nil
+
+STATIC FUNCTION ToggleWindow()
+
+   IF s_oWindow:lHide
+      s_oWindow:Show()
+      s_oWindow:Restore()
+   ELSE
+      s_oWindow:Hide()
+   ENDIF
+RETURN Nil
+
+STATIC FUNCTION SampleServer()
+   LOCAL aInfo
+   LOCAL nNow := hb_MilliSeconds()
+   LOCAL nRead, nSent, nElapsed
+   LOCAL nReadRate := 0
+   LOCAL nSentRate := 0
+
+   IF ! s_lConnected
+      IF leto_Connect( s_cAddress, s_cUser, s_cPassword, 3000, , .T. ) == -1
+         s_oStatus:SetText( "Sem conexão com " + s_cAddress )
+         s_oConnections:SetText( "Conexões: --" )
+         s_oRates:SetText( "Entrada: -- | Saída: --" )
+         RETURN .F.
+      ENDIF
+      s_lConnected := .T.
+      s_nLastSample := 0
+      s_oStatus:SetText( "Conectado: " + s_cAddress )
+   ENDIF
+
+   aInfo := leto_MgGetInfo()
+   IF VALTYPE( aInfo ) != "A" .OR. LEN( aInfo ) < 8
+      leto_Disconnect( s_cAddress )
+      s_lConnected := .F.
+      s_nOldRead := s_nOldSent := s_nLastSample := 0
+      s_oStatus:SetText( "Sem acesso às estatísticas; verifique a permissão de gerenciamento." )
+      RETURN .F.
+   ENDIF
+
+   nRead := VAL( aInfo[ 8 ] )
+   nSent := VAL( aInfo[ 7 ] )
+
+   IF s_nLastSample > 0 .AND. nNow > s_nLastSample
+      nElapsed := ( nNow - s_nLastSample ) / 1000
+      nReadRate := MAX( 0, nRead - s_nOldRead ) / nElapsed / 1024
+      nSentRate := MAX( 0, nSent - s_nOldSent ) / nElapsed / 1024
+   ENDIF
+   s_nOldRead := nRead
+   s_nOldSent := nSent
+   s_nLastSample := nNow
+
+   s_oConnections:SetText( "Conexões ativas: " + LTRIM( aInfo[ 1 ] ) )
+   s_oRates:SetText( "Entrada: " + LTRIM( STR( nReadRate, 8, 2 ) ) + ;
+      " KB/s | Saída: " + LTRIM( STR( nSentRate, 8, 2 ) ) + " KB/s" )
+   AADD( s_aReadRate, nReadRate )
+   AADD( s_aSentRate, nSentRate )
+   IF LEN( s_aReadRate ) > 30
+      ADEL( s_aReadRate, 1 )
+      ASIZE( s_aReadRate, LEN( s_aReadRate ) - 1 )
+      ADEL( s_aSentRate, 1 )
+      ASIZE( s_aSentRate, LEN( s_aSentRate ) - 1 )
+   ENDIF
+   s_oGraph:Rebuild( { ACLONE( s_aReadRate ), ACLONE( s_aSentRate ) }, 1 )
+RETURN .T.

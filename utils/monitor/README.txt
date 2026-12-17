@@ -1,0 +1,145 @@
+README / README
+===============
+
+Este arquivo contém as instruções de instalação e uso em português e inglês.
+This file contains installation and usage instructions in Portuguese and English.
+
+ÍNDICE / CONTENTS
+-----------------
+Português
+  1. Monitor LetoDBf para KDE Plasma 6
+  2. Requisitos
+  3. Compilar e instalar o auxiliar
+  4. Instalar o Plasmoid
+  5. Adicionar ao painel
+  6. Configurar
+
+English
+  1. LetoDBf Monitor for KDE Plasma 6
+  2. Requirements
+  3. Build and install the helper
+  4. Install the Plasmoid
+  5. Add it to the panel
+  6. Configuration
+
+
+MONITOR LETODBF PARA KDE PLASMA 6
+=================================
+
+O Plasmoid mostra o tráfego de entrada e saída do servidor LetoDBf no painel
+KDE. Ao expandir o widget, exibe o gráfico, as taxas atuais, conexões e CPU.
+
+Quando o servidor não responde, o gráfico compacto muda para um indicador
+vermelho “OFF”; o tooltip e o painel expandido informam a falha. Ao reconectar,
+o gráfico volta a ser exibido. Os textos seguem o idioma do sistema quando
+traduzidos: português, inglês, chinês simplificado, francês, espanhol, italiano,
+hindi e russo. Português é usado como alternativa.
+
+O monitor consulta os contadores de gerenciamento do LetoDBf. O intervalo
+padrão é 10 segundos e o mínimo permitido é 5 segundos. A consulta não enumera
+tabelas e não grava dados no servidor.
+
+REQUISITOS
+----------
+- KDE Plasma 6.
+- Harbour e o cliente LetoDBf compilados.
+- Acesso de gerenciamento permitido pelo servidor LetoDBf.
+
+COMPILAR E INSTALAR O AUXILIAR
+------------------------------
+No terminal:
+
+    cd ~/dev/LetoDBf/utils/monitor
+    hbmk2 query.hbp
+    install -Dm755 ../../bin/leto_monitor_query ~/.local/bin/leto_monitor_query
+
+INSTALAR O PLASMOID
+-------------------
+Na primeira instalação:
+
+    cd ~/dev/LetoDBf
+    kpackagetool6 --type Plasma/Applet --install utils/monitor/plasmoid
+
+Para atualizar uma instalação existente:
+
+    kpackagetool6 --type Plasma/Applet --upgrade utils/monitor/plasmoid
+
+ADICIONAR AO PAINEL
+-------------------
+1. Clique com o botão direito no painel e entre no modo de edição.
+2. Escolha “Adicionar widgets”.
+3. Procure “Monitor LetoDBf” e adicione-o ao painel.
+
+CONFIGURAR
+----------
+Nas configurações do widget, informe:
+- Servidor: endereço e porta, por exemplo 127.0.0.1:2812.
+- Intervalo: padrão 10 segundos; mínimo 5.
+- Caminho do auxiliar: caminho completo, por exemplo
+  /home/usuario/.local/bin/leto_monitor_query.
+
+O widget compacto mostra o mini gráfico de tráfego quando conectado e o
+indicador “OFF” quando o servidor está indisponível. Clique para abrir o gráfico
+completo. A data e o tempo desde o início do monitor aparecem no popup e no
+tooltip.
+
+
+LETODOBF MONITOR FOR KDE PLASMA 6
+=================================
+
+The Plasmoid displays incoming and outgoing traffic from a LetoDBf server in
+the KDE panel. Expanding the widget shows the traffic graph, current rates,
+connection count, and CPU usage.
+
+When the server does not respond, the compact graph changes to a red “OFF”
+indicator. The tooltip and expanded view also report the failure. The graph
+returns when the server reconnects. The interface follows the system locale
+when a translation is available: Portuguese, English, Simplified Chinese,
+French, Spanish, Italian, Hindi, and Russian. Portuguese is the fallback.
+
+The monitor reads the management counters already exposed by LetoDBf. The
+default polling interval is 10 seconds; the minimum is 5 seconds. It does not
+enumerate tables or write data to the server.
+
+REQUIREMENTS
+------------
+- KDE Plasma 6.
+- Harbour and the LetoDBf client library.
+- Management access enabled for the client on the LetoDBf server.
+
+BUILD AND INSTALL THE HELPER
+----------------------------
+Run these commands in a terminal:
+
+    cd ~/dev/LetoDBf/utils/monitor
+    hbmk2 query.hbp
+    install -Dm755 ../../bin/leto_monitor_query ~/.local/bin/leto_monitor_query
+
+INSTALL THE PLASMOID
+--------------------
+For a first-time installation:
+
+    cd ~/dev/LetoDBf
+    kpackagetool6 --type Plasma/Applet --install utils/monitor/plasmoid
+
+To update an existing installation:
+
+    kpackagetool6 --type Plasma/Applet --upgrade utils/monitor/plasmoid
+
+ADD IT TO THE PANEL
+-------------------
+1. Right-click the panel and enter Edit Mode.
+2. Choose “Add Widgets”.
+3. Find “LetoDBf Monitor” and add it to the panel.
+
+CONFIGURATION
+-------------
+In the widget settings, enter:
+- Server: address and port, for example 127.0.0.1:2812.
+- Polling interval: 10 seconds by default; minimum 5 seconds.
+- Helper path: full path, for example
+  /home/username/.local/bin/leto_monitor_query.
+
+The compact widget shows a traffic graph while connected and an “OFF”
+indicator when the server is unavailable. Click it to open the full graph. The
+monitor start date and elapsed time are shown in the popup and tooltip.

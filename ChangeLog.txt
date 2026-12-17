@@ -2,6 +2,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+  + utils/monitor/
+    + Add HwGUI traffic monitor and KDE Plasma 6 Plasmoid with compact
+      traffic graph, localized interface and server-offline indicator.
+    + Add Harbour query helper and Portuguese/English installation guides.
+  * Readme.txt
+    + Document the traffic monitor and link to its detailed guide.
+
 2026-12-16  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     ; Suppress Clang's unused assignment warning from Harbour's startup macro.
