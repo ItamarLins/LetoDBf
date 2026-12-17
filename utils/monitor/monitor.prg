@@ -27,6 +27,8 @@ STATIC s_nOldSent := 0
 STATIC s_nLastSample := 0
 STATIC s_aReadRate := {}
 STATIC s_aSentRate := {}
+STATIC s_bPreviousErrorBlock
+STATIC s_cDebugLog := ""
 #ifdef __PLATFORM__WINDOWS
 STATIC s_hTrayGraphIcon := Nil
 #define MON_WINDOW_WIDTH 420
@@ -69,6 +71,10 @@ RETURN ::Super:onEvent( msg, wParam, lParam )
 
 FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    LOCAL oTrayIcon := Nil, oTrayMenu := Nil
+
+   s_cDebugLog := ""
+   s_bPreviousErrorBlock := ErrorBlock( {|oError| MonitorErrorBlock( oError )} )
+   LogMonitor( "Starting LetoDBf Monitor" )
 
    s_cAddress := cAddress
    s_cUser := cUser
@@ -151,6 +157,7 @@ STATIC FUNCTION ToggleWindow()
 #endif
 
    IF s_oWindow:lHide
+      LogMonitor( "ToggleWindow: opening popup" )
 #ifdef __PLATFORM__WINDOWS
       /* Anchor the graph window above the notification-area icon. */
       aPos := hwg_GetCursorPos()
@@ -161,21 +168,68 @@ STATIC FUNCTION ToggleWindow()
       nTop := MAX( 0, MIN( aPos[ 2 ] - s_oWindow:nHeight - 8, ;
          nScreenHeight - s_oWindow:nHeight ) )
       s_oWindow:Move( nLeft, nTop, s_oWindow:nWidth, s_oWindow:nHeight )
+      LogMonitor( "ToggleWindow: moved window" )
 #endif
       s_oWindow:Show()
+      LogMonitor( "ToggleWindow: showed parent window" )
 #ifdef __PLATFORM__WINDOWS
       /* Re-show native child HWNDs after the hidden main window is shown.
        * Some Windows configurations leave them hidden after ShowWindow on
        * the parent, which produces an empty popup even though the tray icon
        * and window frame are visible. */
-      AEval( s_oWindow:aControls, {|oControl| oControl:Show()} )
+      AEval( s_oWindow:aControls, {|oControl| ShowMonitorControl( oControl )} )
 #endif
+      LogMonitor( "ToggleWindow: rebuilding graph" )
       s_oGraph:Rebuild( { ACLONE( s_aReadRate ), ACLONE( s_aSentRate ) }, 1 )
+      LogMonitor( "ToggleWindow: refreshing child controls" )
       AEval( s_oWindow:aControls, {|oControl| oControl:Refresh()} )
+      LogMonitor( "ToggleWindow: refreshing parent window" )
       s_oWindow:Refresh()
+      LogMonitor( "ToggleWindow: opened" )
    ELSE
+      LogMonitor( "ToggleWindow: hiding popup" )
       s_oWindow:Hide()
    ENDIF
+RETURN Nil
+
+#ifdef __PLATFORM__WINDOWS
+STATIC FUNCTION ShowMonitorControl( oControl )
+   LogMonitor( "Showing child control " + oControl:ClassName() )
+   oControl:Show()
+RETURN Nil
+#endif
+
+STATIC FUNCTION MonitorErrorBlock( oError )
+   LOCAL i, cProcedure, cDescription := "", cOperation := ""
+
+   IF ValType( oError:description ) == "C"
+      cDescription := oError:description
+   ENDIF
+   IF ValType( oError:operation ) == "C"
+      cOperation := oError:operation
+   ENDIF
+
+   LogMonitor( "ERROR " + cDescription + ;
+      " | operation=" + cOperation + ;
+      " | code=" + LTrim( Str( oError:genCode ) ) + "/" + ;
+      LTrim( Str( oError:subCode ) ) )
+   FOR i := 1 TO 30
+      cProcedure := ProcName( i )
+      IF Empty( cProcedure )
+         EXIT
+      ENDIF
+      LogMonitor( "STACK " + LTrim( Str( i ) ) + ": " + cProcedure + ;
+         "(" + LTrim( Str( ProcLine( i ) ) ) + ")" )
+   NEXT
+
+   IF HB_ISBLOCK( s_bPreviousErrorBlock )
+      RETURN Eval( s_bPreviousErrorBlock, oError )
+   ENDIF
+RETURN Break( oError )
+
+STATIC FUNCTION LogMonitor( cText )
+   s_cDebugLog += DToC( Date() ) + " " + Time() + " " + cText + hb_eol()
+   hb_MemoWrit( hb_DirBase() + "Error.log", s_cDebugLog )
 RETURN Nil
 
 #ifdef __PLATFORM__WINDOWS
