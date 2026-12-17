@@ -13,6 +13,7 @@ Português
   4. Instalar o Plasmoid
   5. Adicionar ao painel
   6. Configurar
+  7. Monitor para GNOME Shell: requisitos, instalação e uso
 
 English
   1. LetoDBf Monitor for KDE Plasma 6
@@ -21,6 +22,7 @@ English
   4. Install the Plasmoid
   5. Add it to the panel
   6. Configuration
+  7. GNOME Shell monitor: requirements, installation and use
 
 
 MONITOR LETODBF PARA KDE PLASMA 6
@@ -83,6 +85,32 @@ indicador “OFF” quando o servidor está indisponível. Clique para abrir o g
 completo. A data e o tempo desde o início do monitor aparecem no popup e no
 tooltip.
 
+MONITOR PARA GNOME SHELL
+=======================
+
+A extensão GNOME Shell exibe o mini gráfico diretamente no painel superior e
+abre um popup com o histórico, taxas atuais, conexões, CPU e tempo de execução.
+Quando o servidor está indisponível, o gráfico compacto mostra “OFF”. Ela usa o
+mesmo auxiliar `leto_monitor_query` do Plasmoid e consulta os mesmos contadores.
+
+Requisitos: GNOME Shell 45 a 51, Harbour e cliente LetoDBf compilados. Primeiro
+compile e instale o auxiliar seguindo “Compilar e instalar o auxiliar” acima.
+Depois, a partir da raiz do repositório, instale e habilite a extensão:
+
+    cd ~/dev/LetoDBf
+    sh utils/monitor/install-gnome-extension.sh
+
+Se a extensão não aparecer, encerre a sessão GNOME e entre novamente. No Wayland,
+isso é necessário para carregar uma extensão recém-instalada. No X11, Alt+F2, r,
+Enter recarrega o Shell. Para desativar:
+
+    gnome-extensions disable letodb-monitor@letodb.org
+
+Clique no gráfico no painel para abrir o popup. Nele é possível ajustar servidor,
+intervalo (mínimo de 5 segundos) e caminho do auxiliar; clique em “Aplicar”. Se o
+auxiliar não estiver em `PATH`, informe, por exemplo,
+`/home/usuario/.local/bin/leto_monitor_query`.
+
 
 LETODOBF MONITOR FOR KDE PLASMA 6
 =================================
@@ -143,3 +171,29 @@ In the widget settings, enter:
 The compact widget shows a traffic graph while connected and an “OFF”
 indicator when the server is unavailable. Click it to open the full graph. The
 monitor start date and elapsed time are shown in the popup and tooltip.
+
+GNOME SHELL MONITOR
+===================
+
+The GNOME Shell extension displays a compact graph in the top panel and opens a
+popup with traffic history, current rates, connections, CPU usage, and uptime.
+When the server is unavailable, the compact graph displays “OFF”. It uses the
+same `leto_monitor_query` helper as the Plasmoid and reads the same counters.
+
+Requirements: GNOME Shell 45 through 51, Harbour, and the compiled LetoDBf
+client library. First build and install the helper as described above. Then,
+from the repository root, install and enable the extension:
+
+    cd ~/dev/LetoDBf
+    sh utils/monitor/install-gnome-extension.sh
+
+If the extension does not appear, log out of GNOME and log in again. This is
+required to load a newly installed extension under Wayland. Under X11, Alt+F2,
+then r and Enter reloads the Shell. To disable it:
+
+    gnome-extensions disable letodb-monitor@letodb.org
+
+Click the panel graph to open its popup. There you can set the server, polling
+interval (minimum five seconds), and helper path; click “Apply”. If the helper
+is not in `PATH`, enter its absolute path, for example
+`/home/username/.local/bin/leto_monitor_query`.

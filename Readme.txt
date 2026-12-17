@@ -2628,8 +2628,8 @@ A. Internals
 
  A traffic monitor is available in the utils/monitor directory. It displays the server's
  incoming and outgoing traffic using the management counters already provided by LetoDBf.
- The KDE Plasma 6 Plasmoid shows a compact graph in the panel and indicates when the server
- is unavailable. A HwGUI monitor application is also provided.
+ The KDE Plasma 6 Plasmoid and GNOME Shell extension show a compact graph in their panels
+ and indicate when the server is unavailable. A HwGUI monitor application is also provided.
 
  For build and installation instructions, server configuration, supported languages, and
  details about the offline indicator, read: utils/monitor/README.txt.

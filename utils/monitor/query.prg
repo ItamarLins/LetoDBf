@@ -1,4 +1,4 @@
-/* One-shot reader for the Plasma widget. Output is one tab-separated line. */
+/* One-shot reader for desktop monitor widgets. Output is one tab-separated line. */
 REQUEST LETO
 
 FUNCTION Main( cAddress, cUser, cPassword, cNonce )

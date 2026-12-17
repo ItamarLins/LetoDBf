@@ -1,9 +1,8 @@
 # Monitor LetoDBf
 
-Aplicativo HwGUI para acompanhar um servidor LetoDBf pela bandeja do
-Windows ou do KDE. O gráfico mostra as taxas de entrada e saída calculadas
-dos contadores acumulados que o servidor já oferece pelo protocolo de
-gerenciamento.
+Aplicativo HwGUI para acompanhar um servidor LetoDBf. O gráfico mostra as taxas
+de entrada e saída calculadas dos contadores acumulados que o servidor já
+oferece pelo protocolo de gerenciamento.
 
 O monitor consulta apenas essas estatísticas, por padrão a cada 10 segundos.
 Não enumera conexões, tabelas ou arquivos, e não grava amostras no servidor.
@@ -57,3 +56,19 @@ servidor, o intervalo e, se necessário, o caminho completo de
 `leto_monitor_query`. O auxiliar aceita endereço e porta; a conexão segue a
 mesma permissão de gerenciamento configurada no servidor. Para validar durante
 o desenvolvimento, use `plasmoidviewer -a plasmoid`.
+
+## Extensão GNOME Shell 45–51
+
+`gnome-extension/` contém a extensão para o painel do GNOME. O mini gráfico de
+tráfego fica visível no painel e o popup mostra o histórico, as taxas atuais,
+conexões e CPU. Quando o servidor fica indisponível, o painel exibe “OFF”. A
+extensão reutiliza `leto_monitor_query`, sem mudar o protocolo ou o servidor.
+Depois de compilar e instalar o auxiliar acima, instale a extensão com:
+
+```sh
+sh install-gnome-extension.sh
+```
+
+O teste de compatibilidade foi feito no GNOME Shell 51 em modo headless, com
+duas consultas simuladas e sem erros da extensão. Consulte [README.txt](README.txt)
+para os detalhes de instalação e configuração.

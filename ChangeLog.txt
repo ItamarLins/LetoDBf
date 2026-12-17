@@ -4,9 +4,11 @@
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   + utils/monitor/
-    + Add HwGUI traffic monitor and KDE Plasma 6 Plasmoid with compact
-      traffic graph, localized interface and server-offline indicator.
+    + Add HwGUI traffic monitor, KDE Plasma 6 Plasmoid and GNOME Shell 45-51
+      extension with compact traffic graphs and server-offline indicators.
     + Add Harbour query helper and Portuguese/English installation guides.
+    ; Validate GNOME Shell 51 in headless mode with two simulated query samples
+      and no extension JavaScript errors.
   * Readme.txt
     + Document the traffic monitor and link to its detailed guide.
 
