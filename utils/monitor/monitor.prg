@@ -59,7 +59,8 @@ ENDCLASS
 
 METHOD onEvent( msg, wParam, lParam ) CLASS HMonitorWindow
 
-   IF msg == WM_CLOSE .AND. ::lTray
+   IF ::lTray .AND. ( msg == WM_CLOSE .OR. ;
+      ( msg == WM_SYSCOMMAND .AND. hwg_PtrToUlong( wParam ) == SC_CLOSE ) )
       ::Hide()
       RETURN 0
    ENDIF
@@ -156,6 +157,7 @@ STATIC FUNCTION ToggleWindow()
       s_oWindow:Show()
       s_oWindow:Restore()
       s_oGraph:Rebuild( { ACLONE( s_aReadRate ), ACLONE( s_aSentRate ) }, 1 )
+      AEval( s_oWindow:aControls, {|oControl| oControl:Refresh()} )
       s_oWindow:Refresh()
    ELSE
       s_oWindow:Hide()

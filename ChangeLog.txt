@@ -4,6 +4,9 @@
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
+    ! Redraw every child control when the Windows tray popup is shown and
+      intercept SC_CLOSE before HwGUI removes the tray icon.
+  * utils/monitor/monitor.prg
     ! Keep the Windows graph popup compact beside the tray and redraw its
       stored traffic samples when it opens.
   * utils/monitor/monitor.prg
