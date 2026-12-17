@@ -68,7 +68,7 @@ RETURN ::Super:onEvent( msg, wParam, lParam )
 #endif
 
 FUNCTION Main( cAddress, cInterval, cUser, cPassword )
-   LOCAL oTrayIcon := Nil
+   LOCAL oTrayIcon := Nil, oTrayMenu := Nil
 
    s_cAddress := cAddress
    s_cUser := cUser
@@ -110,11 +110,19 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    @ MON_BUTTON_X, MON_BUTTON_Y BUTTON "Sair" SIZE 90, 28 OF s_oWindow ;
       ON CLICK {|| hwg_EndWindow() }
 
+#ifdef __PLATFORM__WINDOWS
+   CONTEXT MENU oTrayMenu
+      MENUITEM "Abrir/Fechar monitor" ACTION {|| ToggleWindow() }
+      SEPARATOR
+      MENUITEM "Sair" ACTION {|| hwg_EndWindow() }
+   ENDMENU
+#endif
+
    /* Windows needs a native HICON; GTK4 takes its icon from the theme. */
 #ifdef __PLATFORM__WINDOWS
    oTrayIcon := HIcon():AddResource( 32512, 0, 0, 0, .T. )
 #endif
-   s_oWindow:InitTray( oTrayIcon, {|| ToggleWindow() }, Nil, ;
+   s_oWindow:InitTray( oTrayIcon, {|| ToggleWindow() }, oTrayMenu, ;
       "LetoDBf Monitor - " + s_cAddress )
 
    SET TIMER s_oTimer OF s_oWindow VALUE ( s_nInterval * 1000 ) ;
@@ -155,7 +163,13 @@ STATIC FUNCTION ToggleWindow()
       s_oWindow:Move( nLeft, nTop, s_oWindow:nWidth, s_oWindow:nHeight )
 #endif
       s_oWindow:Show()
-      s_oWindow:Restore()
+#ifdef __PLATFORM__WINDOWS
+      /* Re-show native child HWNDs after the hidden main window is shown.
+       * Some Windows configurations leave them hidden after ShowWindow on
+       * the parent, which produces an empty popup even though the tray icon
+       * and window frame are visible. */
+      AEval( s_oWindow:aControls, {|oControl| oControl:Show()} )
+#endif
       s_oGraph:Rebuild( { ACLONE( s_aReadRate ), ACLONE( s_aSentRate ) }, 1 )
       AEval( s_oWindow:aControls, {|oControl| oControl:Refresh()} )
       s_oWindow:Refresh()
