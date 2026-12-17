@@ -3,6 +3,9 @@
 */
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+  * source/common/PMurHash.c
+    ! Calculate input alignment with uintptr_t instead of casting a pointer to
+      long, avoiding pointer-width warnings on 64-bit Windows compilers.
   + utils/monitor/
     + Add HwGUI traffic monitor, KDE Plasma 6 Plasmoid and GNOME Shell 45-51
       extension with compact traffic graphs and server-offline indicators.
