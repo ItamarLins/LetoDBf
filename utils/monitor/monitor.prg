@@ -10,16 +10,24 @@
 #include "rddleto.ch"
 
 REQUEST LETO
+#ifdef __PLATFORM__WINDOWS
+REQUEST HB_LANG_PT, HB_CODEPAGE_UTF8
+#endif
 
 STATIC s_oWindow
 STATIC s_oGraph
 STATIC s_oStatus
 STATIC s_oConnections
 STATIC s_oRates
+STATIC s_oStarted
 STATIC s_oTimer
+STATIC s_oUptimeTimer
 STATIC s_cAddress
 STATIC s_cUser
 STATIC s_cPassword
+STATIC s_dStarted
+STATIC s_cStartedTime := ""
+STATIC s_nStartedSeconds := 0
 STATIC s_nInterval := 10
 STATIC s_lConnected := .F.
 STATIC s_nOldRead := 0
@@ -31,25 +39,29 @@ STATIC s_bPreviousErrorBlock
 STATIC s_cDebugLog := ""
 #ifdef __PLATFORM__WINDOWS
 STATIC s_hTrayGraphIcon := Nil
-#define MON_WINDOW_WIDTH 420
-#define MON_WINDOW_HEIGHT 300
-#define MON_STATUS_WIDTH 380
+#define MON_WINDOW_WIDTH 500
+#define MON_WINDOW_HEIGHT 360
+#define MON_STATUS_WIDTH 460
+#define MON_STARTED_WIDTH 460
 #define MON_CONNECTIONS_WIDTH 175
 #define MON_RATES_X 205
-#define MON_RATES_WIDTH 195
-#define MON_GRAPH_WIDTH 380
+#define MON_RATES_WIDTH 275
+#define MON_GRAPH_WIDTH 460
 #define MON_GRAPH_HEIGHT 165
-#define MON_BUTTON_X 310
-#define MON_BUTTON_Y 258
+#define MON_GRAPH_Y 102
+#define MON_BUTTON_X 390
+#define MON_BUTTON_Y 288
 #else
 #define MON_WINDOW_WIDTH 620
-#define MON_WINDOW_HEIGHT 390
+#define MON_WINDOW_HEIGHT 420
 #define MON_STATUS_WIDTH 570
+#define MON_STARTED_WIDTH 570
 #define MON_CONNECTIONS_WIDTH 270
 #define MON_RATES_X 300
 #define MON_RATES_WIDTH 290
 #define MON_GRAPH_WIDTH 570
-#define MON_GRAPH_HEIGHT 250
+#define MON_GRAPH_HEIGHT 220
+#define MON_GRAPH_Y 102
 #define MON_BUTTON_X 500
 #define MON_BUTTON_Y 344
 #endif
@@ -66,12 +78,29 @@ METHOD onEvent( msg, wParam, lParam ) CLASS HMonitorWindow
       ::Hide()
       RETURN 0
    ENDIF
+   /* HMainWindow's WM_SIZE dispatcher calls hwg_onWndSize(), which then
+    * dispatches WM_SIZE through Super. For a subclass of HMainWindow this
+    * re-enters the same dispatcher indefinitely. The monitor has fixed-size
+    * controls, so let Windows handle WM_SIZE without the HMainWindow path. */
+   IF msg == WM_SIZE
+      RETURN -1
+   ENDIF
 RETURN ::Super:onEvent( msg, wParam, lParam )
 #endif
 
 FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    LOCAL oTrayIcon := Nil, oTrayMenu := Nil
 
+#ifdef __PLATFORM__WINDOWS
+   /* PRG literals are stored as UTF-8 and the Windows HwGUI library is
+    * built in Unicode mode. Keep Harbour's active codepage in sync. */
+   HB_CDPSELECT( "UTF8" )
+   HB_LANGSELECT( "PT" )
+#endif
+
+   s_dStarted := Date()
+   s_nStartedSeconds := Seconds()
+   s_cStartedTime := Left( Time(), 5 )
    s_cDebugLog := ""
    s_bPreviousErrorBlock := ErrorBlock( {|oError| MonitorErrorBlock( oError )} )
    LogMonitor( "Starting LetoDBf Monitor" )
@@ -102,25 +131,36 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
       100, 100, MON_WINDOW_WIDTH, MON_WINDOW_HEIGHT, "LetoDBf Monitor" )
 #endif
 
+#ifdef __PLATFORM__WINDOWS
+   /* The default main-window background comes from COLOR_WINDOW and stays
+    * light. Give the window a HwGUI dark palette brush when Windows is in
+    * dark app mode; onEraseBk() then paints the client area with this brush. */
+   IF hwg_ShouldAppsUseDarkMode()
+      s_oWindow:SetColor( Nil, hwg_DarkThemeColor( 0 ), .T. )
+   ENDIF
+#endif
+
    @ 20, 16 SAY s_oStatus CAPTION "Desconectado" ;
       SIZE MON_STATUS_WIDTH, 26 OF s_oWindow
-   @ 20, 48 SAY s_oConnections CAPTION "Conexões: --" ;
+   @ 20, 44 SAY s_oStarted CAPTION "" ;
+      SIZE MON_STARTED_WIDTH, 22 OF s_oWindow
+   @ 20, 72 SAY s_oConnections CAPTION "Conexões: --" ;
       SIZE MON_CONNECTIONS_WIDTH, 24 OF s_oWindow
-   @ MON_RATES_X, 48 SAY s_oRates CAPTION "Entrada: -- | Saída: --" ;
+   @ MON_RATES_X, 72 SAY s_oRates CAPTION "Entrada: -- | Saída: --" ;
       SIZE MON_RATES_WIDTH, 24 OF s_oWindow
-   @ 20, 82 GRAPH s_oGraph DATA Nil SIZE MON_GRAPH_WIDTH, MON_GRAPH_HEIGHT OF s_oWindow
+   @ 20, MON_GRAPH_Y GRAPH s_oGraph DATA Nil SIZE MON_GRAPH_WIDTH, MON_GRAPH_HEIGHT OF s_oWindow
    s_oGraph:nGraphs := 2
    s_oGraph:aColors := { 0x3465A4, 0x4E9A06 }
    s_oGraph:lGridY := .T.
 
    @ MON_BUTTON_X, MON_BUTTON_Y BUTTON "Sair" SIZE 90, 28 OF s_oWindow ;
-      ON CLICK {|| hwg_EndWindow() }
+      ON CLICK {|| ExitMonitor() }
 
 #ifdef __PLATFORM__WINDOWS
    CONTEXT MENU oTrayMenu
       MENUITEM "Abrir/Fechar monitor" ACTION {|| ToggleWindow() }
       SEPARATOR
-      MENUITEM "Sair" ACTION {|| hwg_EndWindow() }
+      MENUITEM "Sair" ACTION {|| ExitMonitor() }
    ENDMENU
 #endif
 
@@ -133,6 +173,9 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
 
    SET TIMER s_oTimer OF s_oWindow VALUE ( s_nInterval * 1000 ) ;
       ACTION {|| SampleServer() }
+   SET TIMER s_oUptimeTimer OF s_oWindow VALUE 1000 ;
+      ACTION {|| UpdateUptime() }
+   UpdateUptime()
 
    SampleServer()
    /* ACTIVATE NOSHOW: start in the tray; the first click opens the graph. */
@@ -190,6 +233,36 @@ STATIC FUNCTION ToggleWindow()
       LogMonitor( "ToggleWindow: hiding popup" )
       s_oWindow:Hide()
    ENDIF
+RETURN Nil
+
+STATIC FUNCTION UpdateUptime()
+   LOCAL nElapsed := Max( 0, ( Date() - s_dStarted ) * 86400 + ;
+      Seconds() - s_nStartedSeconds )
+   LOCAL nDays := Int( nElapsed / 86400 )
+   LOCAL nHours := Int( ( nElapsed % 86400 ) / 3600 )
+   LOCAL nMinutes := Int( ( nElapsed % 3600 ) / 60 )
+   LOCAL nSeconds := Int( nElapsed % 60 )
+   LOCAL cElapsed := ""
+
+   IF nDays > 0
+      cElapsed := LTrim( Str( nDays ) ) + "d "
+   ENDIF
+   cElapsed += StrZero( nHours, 2 ) + ":" + StrZero( nMinutes, 2 ) + ;
+      ":" + StrZero( nSeconds, 2 )
+
+   s_oStarted:SetText( "Início: " + StrZero( Day( s_dStarted ), 2 ) + "/" + ;
+      StrZero( Month( s_dStarted ), 2 ) + "/" + ;
+      StrZero( Year( s_dStarted ), 4 ) + " " + ;
+      s_cStartedTime + "  •  ativo há " + cElapsed )
+RETURN Nil
+
+STATIC FUNCTION ExitMonitor()
+#ifdef __PLATFORM__WINDOWS
+   /* Let SC_CLOSE pass through HMonitorWindow so HwGUI removes the tray icon
+    * and destroys the main window instead of treating Exit as a hide action. */
+   s_oWindow:lTray := .F.
+#endif
+   hwg_EndWindow()
 RETURN Nil
 
 #ifdef __PLATFORM__WINDOWS
@@ -277,7 +350,7 @@ STATIC FUNCTION SampleServer()
       s_nOldRead := s_nOldSent := s_nLastSample := 0
       s_aReadRate := {}
       s_aSentRate := {}
-      s_oStatus:SetText( "Sem acesso às estatísticas; verifique a permissão de gerenciamento." )
+      s_oStatus:SetText( "Sem acesso às estatísticas" )
 #ifdef __PLATFORM__WINDOWS
       UpdateTrayGraph()
 #endif

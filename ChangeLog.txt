@@ -3,6 +3,17 @@
 */
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+  * source/client/letocl.c
+    ! Declare pThreadStop only on Windows, where the thread-stop path uses it.
+  * utils/monitor/monitor.hbp
+    ! Build the Windows monitor with Unicode enabled.
+  * utils/monitor/monitor.prg
+    ! Show the monitor start time and uptime, preserve UTF-8 labels, and keep
+      tray open/exit handling reliable on Windows.
+    ! Increase the window height so the Sair button is fully visible on
+      Windows and GTK.
+
+2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     + Write Error.log beside the executable with popup-opening steps and
       Harbour error details/stack for Windows tray activation failures.

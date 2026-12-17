@@ -13,6 +13,7 @@
 {!win}-static
 {win}-fullstatic
 {win}-lgdiplus
+{win}-DUNICODE
 
 -i${HWGUI_DIR}/include
 -L${HWGUI_DIR}/lib
