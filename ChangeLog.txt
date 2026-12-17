@@ -4,6 +4,9 @@
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
+    ! Keep the Windows graph popup compact beside the tray and redraw its
+      stored traffic samples when it opens.
+  * utils/monitor/monitor.prg
     ! Check nullable tray icon handles with Empty() instead of comparing
       Harbour pointer and numeric values.
   * utils/monitor/monitor.prg

@@ -29,6 +29,27 @@ STATIC s_aReadRate := {}
 STATIC s_aSentRate := {}
 #ifdef __PLATFORM__WINDOWS
 STATIC s_hTrayGraphIcon := Nil
+#define MON_WINDOW_WIDTH 420
+#define MON_WINDOW_HEIGHT 300
+#define MON_STATUS_WIDTH 380
+#define MON_CONNECTIONS_WIDTH 175
+#define MON_RATES_X 205
+#define MON_RATES_WIDTH 195
+#define MON_GRAPH_WIDTH 380
+#define MON_GRAPH_HEIGHT 165
+#define MON_BUTTON_X 310
+#define MON_BUTTON_Y 258
+#else
+#define MON_WINDOW_WIDTH 620
+#define MON_WINDOW_HEIGHT 390
+#define MON_STATUS_WIDTH 570
+#define MON_CONNECTIONS_WIDTH 270
+#define MON_RATES_X 300
+#define MON_RATES_WIDTH 290
+#define MON_GRAPH_WIDTH 570
+#define MON_GRAPH_HEIGHT 250
+#define MON_BUTTON_X 500
+#define MON_BUTTON_Y 344
 #endif
 
 #ifdef __PLATFORM__WINDOWS
@@ -68,24 +89,24 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
 
 #ifdef __PLATFORM__WINDOWS
    s_oWindow := HMonitorWindow():New( WND_MAIN, oTrayIcon, Nil, Nil, ;
-      100, 100, 620, 390, "LetoDBf Monitor" )
+      100, 100, MON_WINDOW_WIDTH, MON_WINDOW_HEIGHT, "LetoDBf Monitor" )
 #else
    s_oWindow := HMainWindow():New( WND_MAIN, oTrayIcon, Nil, Nil, ;
-      100, 100, 620, 390, "LetoDBf Monitor" )
+      100, 100, MON_WINDOW_WIDTH, MON_WINDOW_HEIGHT, "LetoDBf Monitor" )
 #endif
 
    @ 20, 16 SAY s_oStatus CAPTION "Desconectado" ;
-      SIZE 570, 26 OF s_oWindow
+      SIZE MON_STATUS_WIDTH, 26 OF s_oWindow
    @ 20, 48 SAY s_oConnections CAPTION "Conexões: --" ;
-      SIZE 270, 24 OF s_oWindow
-   @ 300, 48 SAY s_oRates CAPTION "Entrada: -- | Saída: --" ;
-      SIZE 290, 24 OF s_oWindow
-   @ 20, 82 GRAPH s_oGraph DATA Nil SIZE 570, 250 OF s_oWindow
+      SIZE MON_CONNECTIONS_WIDTH, 24 OF s_oWindow
+   @ MON_RATES_X, 48 SAY s_oRates CAPTION "Entrada: -- | Saída: --" ;
+      SIZE MON_RATES_WIDTH, 24 OF s_oWindow
+   @ 20, 82 GRAPH s_oGraph DATA Nil SIZE MON_GRAPH_WIDTH, MON_GRAPH_HEIGHT OF s_oWindow
    s_oGraph:nGraphs := 2
    s_oGraph:aColors := { 0x3465A4, 0x4E9A06 }
    s_oGraph:lGridY := .T.
 
-   @ 500, 344 BUTTON "Sair" SIZE 90, 28 OF s_oWindow ;
+   @ MON_BUTTON_X, MON_BUTTON_Y BUTTON "Sair" SIZE 90, 28 OF s_oWindow ;
       ON CLICK {|| hwg_EndWindow() }
 
    /* Windows needs a native HICON; GTK4 takes its icon from the theme. */
@@ -134,6 +155,8 @@ STATIC FUNCTION ToggleWindow()
 #endif
       s_oWindow:Show()
       s_oWindow:Restore()
+      s_oGraph:Rebuild( { ACLONE( s_aReadRate ), ACLONE( s_aSentRate ) }, 1 )
+      s_oWindow:Refresh()
    ELSE
       s_oWindow:Hide()
    ENDIF

@@ -29,10 +29,10 @@ usa a HwGUI WinAPI.
 
 O intervalo mínimo aceito é 5 segundos. Ao clicar no ícone da bandeja, a
 janela aparece junto ao ícone na bandeja ou é ocultada. No Windows, ela abre
-acima do ícone, presa ao canto da barra de tarefas. Enquanto a janela fica
-oculta, o ícone do Windows mostra o gráfico compacto de entrada e saída; um X
-vermelho indica que o servidor está indisponível. Fechar a janela a mantém em
-execução na bandeja.
+em um painel compacto acima do ícone, preso ao canto da barra de tarefas.
+Enquanto a janela fica oculta, o ícone do Windows mostra o gráfico compacto de
+entrada e saída; um X vermelho indica que o servidor está indisponível. Fechar
+a janela a mantém em execução na bandeja.
 
 ## Plasmoid KDE Plasma 6
 
