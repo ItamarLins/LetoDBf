@@ -1,11 +1,32 @@
 /* Compact traffic graph for the Windows notification-area icon. */
 
 #include "guilib.h"
+#include "hbapi.h"
 #include "hbapiitm.h"
 #include <windows.h>
 #include <stdlib.h>
 
 #define TRAY_GRAPH_SIZE 32
+
+HB_FUNC( LETO_MONITOR_LANGUAGE )
+{
+   WORD language = PRIMARYLANGID( GetUserDefaultUILanguage() );
+   const char *code = "pt";
+
+   switch( language )
+   {
+      case 0x09: code = "en"; break; /* English */
+      case 0x04: code = "zh"; break; /* Chinese */
+      case 0x0C: code = "fr"; break; /* French */
+      case 0x0A: code = "es"; break; /* Spanish */
+      case 0x10: code = "it"; break; /* Italian */
+      case 0x39: code = "hi"; break; /* Hindi */
+      case 0x19: code = "ru"; break; /* Russian */
+      case 0x16: code = "pt"; break; /* Portuguese */
+   }
+
+   hb_retc( code );
+}
 
 static void tray_set_pixel( DWORD *pixels, int x, int y, COLORREF color )
 {

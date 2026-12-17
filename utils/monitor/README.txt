@@ -41,6 +41,11 @@ O monitor consulta os contadores de gerenciamento do LetoDBf. O intervalo
 padrão é 10 segundos e o mínimo permitido é 5 segundos. A consulta não enumera
 tabelas e não grava dados no servidor.
 
+O monitor nativo HwGUI para Windows acompanha o idioma de exibição do Windows.
+Ele oferece os mesmos idiomas do Plasmoid e da extensão GNOME: português,
+inglês, chinês simplificado, francês, espanhol, italiano, hindi e russo.
+Português é usado como alternativa.
+
 REQUISITOS
 ----------
 - KDE Plasma 6.
@@ -128,6 +133,11 @@ French, Spanish, Italian, Hindi, and Russian. Portuguese is the fallback.
 The monitor reads the management counters already exposed by LetoDBf. The
 default polling interval is 10 seconds; the minimum is 5 seconds. It does not
 enumerate tables or write data to the server.
+
+The native HwGUI monitor for Windows follows the Windows display language. It
+supports the same languages as the Plasmoid and GNOME extension: Portuguese,
+English, Simplified Chinese, French, Spanish, Italian, Hindi, and Russian.
+Portuguese is the fallback.
 
 REQUIREMENTS
 ------------

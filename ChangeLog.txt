@@ -3,6 +3,12 @@
 */
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+  * utils/monitor/monitor.prg, utils/monitor/tray_win.c
+    + Localize the HwGUI monitor using the system language, matching the
+      Portuguese, English, Chinese, French, Spanish, Italian, Hindi, and
+      Russian catalogs used by the KDE and GNOME versions.
+
+2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * source/client/letocl.c
     ! Declare pThreadStop only on Windows, where the thread-stop path uses it.
   * utils/monitor/monitor.hbp

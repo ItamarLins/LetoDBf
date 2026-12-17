@@ -11,7 +11,7 @@
 
 REQUEST LETO
 #ifdef __PLATFORM__WINDOWS
-REQUEST HB_LANG_PT, HB_CODEPAGE_UTF8
+REQUEST HB_CODEPAGE_UTF8
 #endif
 
 STATIC s_oWindow
@@ -25,6 +25,12 @@ STATIC s_oUptimeTimer
 STATIC s_cAddress
 STATIC s_cUser
 STATIC s_cPassword
+STATIC s_cLanguage := "pt"
+STATIC s_aTextKeys := { "windowTitle", "disconnected", "noConnection", ;
+   "connected", "connections", "ratesIncoming", "ratesOutgoing", "activeConnections", ;
+   "statsError", "started", "activeFor", "day", "exit", "trayToggle", ;
+   "trayTooltip", "offline" }
+STATIC s_aTextValues := {}
 STATIC s_dStarted
 STATIC s_cStartedTime := ""
 STATIC s_nStartedSeconds := 0
@@ -95,8 +101,10 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    /* PRG literals are stored as UTF-8 and the Windows HwGUI library is
     * built in Unicode mode. Keep Harbour's active codepage in sync. */
    HB_CDPSELECT( "UTF8" )
-   HB_LANGSELECT( "PT" )
 #endif
+
+   s_cLanguage := MonitorLanguage()
+   SetMonitorTexts()
 
    s_dStarted := Date()
    s_nStartedSeconds := Seconds()
@@ -125,10 +133,10 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
 
 #ifdef __PLATFORM__WINDOWS
    s_oWindow := HMonitorWindow():New( WND_MAIN, oTrayIcon, Nil, Nil, ;
-      100, 100, MON_WINDOW_WIDTH, MON_WINDOW_HEIGHT, "LetoDBf Monitor" )
+      100, 100, MON_WINDOW_WIDTH, MON_WINDOW_HEIGHT, MonitorText( "windowTitle" ) )
 #else
    s_oWindow := HMainWindow():New( WND_MAIN, oTrayIcon, Nil, Nil, ;
-      100, 100, MON_WINDOW_WIDTH, MON_WINDOW_HEIGHT, "LetoDBf Monitor" )
+      100, 100, MON_WINDOW_WIDTH, MON_WINDOW_HEIGHT, MonitorText( "windowTitle" ) )
 #endif
 
 #ifdef __PLATFORM__WINDOWS
@@ -140,27 +148,28 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    ENDIF
 #endif
 
-   @ 20, 16 SAY s_oStatus CAPTION "Desconectado" ;
+   @ 20, 16 SAY s_oStatus CAPTION MonitorText( "disconnected" ) ;
       SIZE MON_STATUS_WIDTH, 26 OF s_oWindow
    @ 20, 44 SAY s_oStarted CAPTION "" ;
       SIZE MON_STARTED_WIDTH, 22 OF s_oWindow
-   @ 20, 72 SAY s_oConnections CAPTION "Conexões: --" ;
+   @ 20, 72 SAY s_oConnections CAPTION MonitorText( "connections" ) + ": --" ;
       SIZE MON_CONNECTIONS_WIDTH, 24 OF s_oWindow
-   @ MON_RATES_X, 72 SAY s_oRates CAPTION "Entrada: -- | Saída: --" ;
+   @ MON_RATES_X, 72 SAY s_oRates CAPTION MonitorText( "ratesIncoming" ) + ;
+      ": -- | " + MonitorText( "ratesOutgoing" ) + ": --" ;
       SIZE MON_RATES_WIDTH, 24 OF s_oWindow
    @ 20, MON_GRAPH_Y GRAPH s_oGraph DATA Nil SIZE MON_GRAPH_WIDTH, MON_GRAPH_HEIGHT OF s_oWindow
    s_oGraph:nGraphs := 2
    s_oGraph:aColors := { 0x3465A4, 0x4E9A06 }
    s_oGraph:lGridY := .T.
 
-   @ MON_BUTTON_X, MON_BUTTON_Y BUTTON "Sair" SIZE 90, 28 OF s_oWindow ;
+   @ MON_BUTTON_X, MON_BUTTON_Y BUTTON MonitorText( "exit" ) SIZE 90, 28 OF s_oWindow ;
       ON CLICK {|| ExitMonitor() }
 
 #ifdef __PLATFORM__WINDOWS
    CONTEXT MENU oTrayMenu
-      MENUITEM "Abrir/Fechar monitor" ACTION {|| ToggleWindow() }
+      MENUITEM MonitorText( "trayToggle" ) ACTION {|| ToggleWindow() }
       SEPARATOR
-      MENUITEM "Sair" ACTION {|| ExitMonitor() }
+      MENUITEM MonitorText( "exit" ) ACTION {|| ExitMonitor() }
    ENDMENU
 #endif
 
@@ -169,7 +178,7 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    oTrayIcon := HIcon():AddResource( 32512, 0, 0, 0, .T. )
 #endif
    s_oWindow:InitTray( oTrayIcon, {|| ToggleWindow() }, oTrayMenu, ;
-      "LetoDBf Monitor - " + s_cAddress )
+      MonitorText( "trayTooltip" ) + " - " + s_cAddress )
 
    SET TIMER s_oTimer OF s_oWindow VALUE ( s_nInterval * 1000 ) ;
       ACTION {|| SampleServer() }
@@ -193,6 +202,107 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    ENDIF
 #endif
 RETURN Nil
+
+STATIC FUNCTION MonitorLanguage()
+   LOCAL cLocale := ""
+   LOCAL nPos
+
+#ifdef __PLATFORM__WINDOWS
+   cLocale := leto_monitor_language()
+#else
+   cLocale := hb_GetEnv( "LANGUAGE" )
+   IF EMPTY( cLocale )
+      cLocale := hb_GetEnv( "LC_ALL" )
+   ENDIF
+   IF EMPTY( cLocale )
+      cLocale := hb_GetEnv( "LC_MESSAGES" )
+   ENDIF
+   IF EMPTY( cLocale )
+      cLocale := hb_GetEnv( "LANG" )
+   ENDIF
+#endif
+
+   cLocale := LOWER( ALLTRIM( cLocale ) )
+   nPos := AT( ":", cLocale )
+   IF nPos > 0
+      cLocale := LEFT( cLocale, nPos - 1 )
+   ENDIF
+   nPos := AT( "_", cLocale )
+   IF nPos == 0
+      nPos := AT( "-", cLocale )
+   ENDIF
+   IF nPos == 0
+      nPos := AT( ".", cLocale )
+   ENDIF
+   IF nPos == 0
+      nPos := AT( "@", cLocale )
+   ENDIF
+   IF nPos > 0
+      cLocale := LEFT( cLocale, nPos - 1 )
+   ENDIF
+
+   IF AScan( { "pt", "en", "zh", "fr", "es", "it", "hi", "ru" }, ;
+      {|cItem| cItem == cLocale} ) == 0
+      cLocale := "pt"
+   ENDIF
+RETURN cLocale
+
+STATIC FUNCTION SetMonitorTexts()
+   DO CASE
+   CASE s_cLanguage == "en"
+      s_aTextValues := { "LetoDBf Monitor", "Disconnected", ;
+         "No connection to", "Connected to", "Connections", "In", "Out", ;
+         "Active connections", "No access to management statistics", ;
+         "Started", "running for", "d", "Exit", "Open/Close monitor", ;
+         "LetoDBf Monitor", "offline" }
+   CASE s_cLanguage == "zh"
+      s_aTextValues := { "LetoDBf 流量监视器", "未连接", "无法连接到", ;
+         "已连接到", "连接数", "入", "出", "活动连接", "无法访问管理统计信息", ;
+         "开始时间", "已运行", "天", "退出", "打开/关闭监视器", ;
+         "LetoDBf 流量监视器", "离线" }
+   CASE s_cLanguage == "fr"
+      s_aTextValues := { "Moniteur LetoDBf", "Déconnecté", ;
+         "Connexion impossible à", "Connecté à", "Connexions", "Entrée", "Sortie", ;
+         "Connexions actives", "Accès aux statistiques de gestion impossible", ;
+         "Début", "actif depuis", "j", "Quitter", ;
+         "Ouvrir/Fermer le moniteur", "Moniteur LetoDBf", "hors service" }
+   CASE s_cLanguage == "es"
+      s_aTextValues := { "Monitor LetoDBf", "Desconectado", ;
+         "Sin conexión con", "Conectado a", "Conexiones", "Bajada", "Subida", ;
+         "Conexiones activas", "Sin acceso a las estadísticas de administración", ;
+         "Inicio", "activo durante", "d", "Salir", ;
+         "Abrir/Cerrar monitor", "Monitor LetoDBf", "fuera de servicio" }
+   CASE s_cLanguage == "it"
+      s_aTextValues := { "Monitor LetoDBf", "Disconnesso", ;
+         "Nessuna connessione a", "Connesso a", "Connessioni", "Ricev.", "Invio", ;
+         "Connessioni attive", "Statistiche di gestione non accessibili", ;
+         "Avvio", "attivo da", "g", "Esci", "Apri/Chiudi monitor", ;
+         "Monitor LetoDBf", "non disponibile" }
+   CASE s_cLanguage == "hi"
+      s_aTextValues := { "LetoDBf मॉनिटर", "डिस्कनेक्ट किया गया", ;
+         "कनेक्शन नहीं है", "इससे जुड़ा है", "कनेक्शन", "डाउनलोड", "अपलोड", ;
+         "सक्रिय कनेक्शन", "प्रबंधन आँकड़ों तक पहुँच नहीं है", ;
+         "शुरू", "से सक्रिय", "दि.", "बाहर निकलें", ;
+         "मॉनिटर खोलें/बंद करें", "LetoDBf मॉनिटर", "सेवा बंद" }
+   CASE s_cLanguage == "ru"
+      s_aTextValues := { "Монитор LetoDBf", "Отключено", ;
+         "Нет соединения с", "Подключено к", "Подключения", "Приём", "Отправка", ;
+         "Активные подключения", "Нет доступа к статистике управления", ;
+         "Запущен", "работает", "дн.", "Выход", ;
+         "Открыть/закрыть монитор", "Монитор LetoDBf", "не работает" }
+   OTHERWISE
+      s_aTextValues := { "Monitor LetoDBf", "Desconectado", ;
+         "Sem conexão com", "Conectado a", "Conexões", "Entrada", "Saída", ;
+         "Conexões ativas", "Sem acesso às estatísticas", "Início", ;
+         "ativo há", "d", "Sair", "Abrir/Fechar monitor", ;
+         "Monitor LetoDBf", "fora de serviço" }
+   ENDCASE
+RETURN Nil
+
+STATIC FUNCTION MonitorText( cKey )
+   LOCAL nPos := AScan( s_aTextKeys, {|cText| cText == cKey} )
+RETURN IIF( nPos > 0 .AND. nPos <= LEN( s_aTextValues ), ;
+   s_aTextValues[ nPos ], cKey )
 
 STATIC FUNCTION ToggleWindow()
 #ifdef __PLATFORM__WINDOWS
@@ -245,15 +355,16 @@ STATIC FUNCTION UpdateUptime()
    LOCAL cElapsed := ""
 
    IF nDays > 0
-      cElapsed := LTrim( Str( nDays ) ) + "d "
+      cElapsed := LTrim( Str( nDays ) ) + MonitorText( "day" ) + " "
    ENDIF
    cElapsed += StrZero( nHours, 2 ) + ":" + StrZero( nMinutes, 2 ) + ;
       ":" + StrZero( nSeconds, 2 )
 
-   s_oStarted:SetText( "Início: " + StrZero( Day( s_dStarted ), 2 ) + "/" + ;
+   s_oStarted:SetText( MonitorText( "started" ) + ": " + ;
+      StrZero( Day( s_dStarted ), 2 ) + "/" + ;
       StrZero( Month( s_dStarted ), 2 ) + "/" + ;
       StrZero( Year( s_dStarted ), 4 ) + " " + ;
-      s_cStartedTime + "  •  ativo há " + cElapsed )
+      s_cStartedTime + "  •  " + MonitorText( "activeFor" ) + " " + cElapsed )
 RETURN Nil
 
 STATIC FUNCTION ExitMonitor()
@@ -312,7 +423,8 @@ STATIC FUNCTION UpdateTrayGraph()
 
    IF ! Empty( hNewIcon )
       hwg_ShellModifyIcon( s_oWindow:handle, hNewIcon, ;
-         "Monitor LetoDBf - " + IIF( s_lConnected, s_cAddress, "OFFLINE" ) )
+         MonitorText( "trayTooltip" ) + " - " + ;
+         IIF( s_lConnected, s_cAddress, MonitorText( "offline" ) ) )
       IF ! Empty( s_hTrayGraphIcon )
          leto_monitor_destroyicon( s_hTrayGraphIcon )
       ENDIF
@@ -330,9 +442,10 @@ STATIC FUNCTION SampleServer()
 
    IF ! s_lConnected
       IF leto_Connect( s_cAddress, s_cUser, s_cPassword, 3000, , .T. ) == -1
-         s_oStatus:SetText( "Sem conexão com " + s_cAddress )
-         s_oConnections:SetText( "Conexões: --" )
-         s_oRates:SetText( "Entrada: -- | Saída: --" )
+         s_oStatus:SetText( MonitorText( "noConnection" ) + " " + s_cAddress )
+         s_oConnections:SetText( MonitorText( "connections" ) + ": --" )
+         s_oRates:SetText( MonitorText( "ratesIncoming" ) + ": -- | " + ;
+            MonitorText( "ratesOutgoing" ) + ": --" )
 #ifdef __PLATFORM__WINDOWS
          UpdateTrayGraph()
 #endif
@@ -340,7 +453,7 @@ STATIC FUNCTION SampleServer()
       ENDIF
       s_lConnected := .T.
       s_nLastSample := 0
-      s_oStatus:SetText( "Conectado: " + s_cAddress )
+      s_oStatus:SetText( MonitorText( "connected" ) + " " + s_cAddress )
    ENDIF
 
    aInfo := leto_MgGetInfo()
@@ -350,7 +463,7 @@ STATIC FUNCTION SampleServer()
       s_nOldRead := s_nOldSent := s_nLastSample := 0
       s_aReadRate := {}
       s_aSentRate := {}
-      s_oStatus:SetText( "Sem acesso às estatísticas" )
+      s_oStatus:SetText( MonitorText( "statsError" ) )
 #ifdef __PLATFORM__WINDOWS
       UpdateTrayGraph()
 #endif
@@ -369,9 +482,12 @@ STATIC FUNCTION SampleServer()
    s_nOldSent := nSent
    s_nLastSample := nNow
 
-   s_oConnections:SetText( "Conexões ativas: " + LTRIM( aInfo[ 1 ] ) )
-   s_oRates:SetText( "Entrada: " + LTRIM( STR( nReadRate, 8, 2 ) ) + ;
-      " KB/s | Saída: " + LTRIM( STR( nSentRate, 8, 2 ) ) + " KB/s" )
+   s_oConnections:SetText( MonitorText( "activeConnections" ) + ": " + ;
+      LTRIM( aInfo[ 1 ] ) )
+   s_oRates:SetText( MonitorText( "ratesIncoming" ) + ": " + ;
+      LTRIM( STR( nReadRate, 8, 2 ) ) + " KB/s | " + ;
+      MonitorText( "ratesOutgoing" ) + ": " + ;
+      LTRIM( STR( nSentRate, 8, 2 ) ) + " KB/s" )
    AADD( s_aReadRate, nReadRate )
    AADD( s_aSentRate, nSentRate )
    IF LEN( s_aReadRate ) > 30
