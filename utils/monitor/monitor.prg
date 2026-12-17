@@ -28,7 +28,7 @@ STATIC s_nLastSample := 0
 STATIC s_aReadRate := {}
 STATIC s_aSentRate := {}
 #ifdef __PLATFORM__WINDOWS
-STATIC s_hTrayGraphIcon := 0
+STATIC s_hTrayGraphIcon := Nil
 #endif
 
 #ifdef __PLATFORM__WINDOWS
@@ -108,9 +108,9 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
       s_lConnected := .F.
    ENDIF
 #ifdef __PLATFORM__WINDOWS
-   IF s_hTrayGraphIcon != 0
+   IF ! Empty( s_hTrayGraphIcon )
       leto_monitor_destroyicon( s_hTrayGraphIcon )
-      s_hTrayGraphIcon := 0
+      s_hTrayGraphIcon := Nil
    ENDIF
 #endif
 RETURN Nil
@@ -144,10 +144,10 @@ STATIC FUNCTION UpdateTrayGraph()
    LOCAL hNewIcon := leto_monitor_graphicon( s_aReadRate, s_aSentRate, ;
       ! s_lConnected )
 
-   IF hNewIcon != 0
+   IF ! Empty( hNewIcon )
       hwg_ShellModifyIcon( s_oWindow:handle, hNewIcon, ;
          "Monitor LetoDBf - " + IIF( s_lConnected, s_cAddress, "OFFLINE" ) )
-      IF s_hTrayGraphIcon != 0
+      IF ! Empty( s_hTrayGraphIcon )
          leto_monitor_destroyicon( s_hTrayGraphIcon )
       ENDIF
       s_hTrayGraphIcon := hNewIcon

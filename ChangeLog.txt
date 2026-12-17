@@ -4,6 +4,9 @@
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
+    ! Check nullable tray icon handles with Empty() instead of comparing
+      Harbour pointer and numeric values.
+  * utils/monitor/monitor.prg
     ! Start the Windows monitor hidden in the tray and draw the live traffic
       graph in its tray icon; show an offline mark when the server is down.
     ! Anchor the expanded graph window above the tray icon when activated.
