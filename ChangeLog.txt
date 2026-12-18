@@ -3,6 +3,13 @@
 */
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+  * utils/monitor/monitor.prg
+    ! Match the Windows traffic panel to the KDE Plasmoid, showing scaled
+      B/s, KiB/s and MiB/s axes, download/upload rates, CPU and sample count.
+    ! Plot server downloads and uploads in the correct direction using
+      aggregate LetoDBf protocol counters, not network-interface traffic.
+
+2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg, utils/monitor/tray_win.c
     + Localize the HwGUI monitor using the system language, matching the
       Portuguese, English, Chinese, French, Spanish, Italian, Hindi, and

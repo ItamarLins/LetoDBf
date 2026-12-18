@@ -17,8 +17,12 @@ REQUEST HB_CODEPAGE_UTF8
 STATIC s_oWindow
 STATIC s_oGraph
 STATIC s_oStatus
-STATIC s_oConnections
-STATIC s_oRates
+STATIC s_oTitle
+STATIC s_oDownload
+STATIC s_oDownloadValue
+STATIC s_oUpload
+STATIC s_oUploadValue
+STATIC s_oDetails
 STATIC s_oStarted
 STATIC s_oTimer
 STATIC s_oUptimeTimer
@@ -29,7 +33,8 @@ STATIC s_cLanguage := "pt"
 STATIC s_aTextKeys := { "windowTitle", "disconnected", "noConnection", ;
    "connected", "connections", "ratesIncoming", "ratesOutgoing", "activeConnections", ;
    "statsError", "started", "activeFor", "day", "exit", "trayToggle", ;
-   "trayTooltip", "offline" }
+   "trayTooltip", "offline", "trafficTitle", "downloadRate", "uploadRate", ;
+   "cpu", "samples" }
 STATIC s_aTextValues := {}
 STATIC s_dStarted
 STATIC s_cStartedTime := ""
@@ -41,6 +46,7 @@ STATIC s_nOldSent := 0
 STATIC s_nLastSample := 0
 STATIC s_aReadRate := {}
 STATIC s_aSentRate := {}
+STATIC s_nSampleCount := 0
 STATIC s_bPreviousErrorBlock
 STATIC s_cDebugLog := ""
 #ifdef __PLATFORM__WINDOWS
@@ -49,27 +55,33 @@ STATIC s_hTrayGraphIcon := Nil
 #define MON_WINDOW_HEIGHT 360
 #define MON_STATUS_WIDTH 460
 #define MON_STARTED_WIDTH 460
-#define MON_CONNECTIONS_WIDTH 175
-#define MON_RATES_X 205
-#define MON_RATES_WIDTH 275
 #define MON_GRAPH_WIDTH 460
-#define MON_GRAPH_HEIGHT 165
-#define MON_GRAPH_Y 102
+#define MON_GRAPH_HEIGHT 170
+#define MON_GRAPH_Y 76
+#define MON_TITLE_Y 8
+#define MON_STATUS_Y 30
+#define MON_STARTED_Y 52
+#define MON_DOWNLOAD_Y 250
+#define MON_UPLOAD_Y 272
+#define MON_DETAILS_Y 294
 #define MON_BUTTON_X 390
-#define MON_BUTTON_Y 288
+#define MON_BUTTON_Y 320
 #else
 #define MON_WINDOW_WIDTH 620
 #define MON_WINDOW_HEIGHT 420
 #define MON_STATUS_WIDTH 570
 #define MON_STARTED_WIDTH 570
-#define MON_CONNECTIONS_WIDTH 270
-#define MON_RATES_X 300
-#define MON_RATES_WIDTH 290
 #define MON_GRAPH_WIDTH 570
 #define MON_GRAPH_HEIGHT 220
-#define MON_GRAPH_Y 102
+#define MON_GRAPH_Y 82
+#define MON_TITLE_Y 8
+#define MON_STATUS_Y 32
+#define MON_STARTED_Y 56
+#define MON_DOWNLOAD_Y 306
+#define MON_UPLOAD_Y 328
+#define MON_DETAILS_Y 350
 #define MON_BUTTON_X 500
-#define MON_BUTTON_Y 344
+#define MON_BUTTON_Y 376
 #endif
 
 #ifdef __PLATFORM__WINDOWS
@@ -148,19 +160,30 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    ENDIF
 #endif
 
-   @ 20, 16 SAY s_oStatus CAPTION MonitorText( "disconnected" ) ;
-      SIZE MON_STATUS_WIDTH, 26 OF s_oWindow
-   @ 20, 44 SAY s_oStarted CAPTION "" ;
+   @ 20, MON_TITLE_Y SAY s_oTitle CAPTION MonitorText( "trafficTitle" ) ;
+      SIZE MON_STATUS_WIDTH, 20 OF s_oWindow STYLE SS_CENTER
+   @ 20, MON_STATUS_Y SAY s_oStatus CAPTION MonitorText( "disconnected" ) ;
+      SIZE MON_STATUS_WIDTH, 22 OF s_oWindow
+   @ 20, MON_STARTED_Y SAY s_oStarted CAPTION "" ;
       SIZE MON_STARTED_WIDTH, 22 OF s_oWindow
-   @ 20, 72 SAY s_oConnections CAPTION MonitorText( "connections" ) + ": --" ;
-      SIZE MON_CONNECTIONS_WIDTH, 24 OF s_oWindow
-   @ MON_RATES_X, 72 SAY s_oRates CAPTION MonitorText( "ratesIncoming" ) + ;
-      ": -- | " + MonitorText( "ratesOutgoing" ) + ": --" ;
-      SIZE MON_RATES_WIDTH, 24 OF s_oWindow
+   @ 20, MON_DOWNLOAD_Y SAY s_oDownload CAPTION "" ;
+      SIZE 300, 22 OF s_oWindow COLOR 0x3DAEE9
+   @ 320, MON_DOWNLOAD_Y SAY s_oDownloadValue CAPTION "" ;
+      SIZE 160, 22 OF s_oWindow COLOR 0x3DAEE9 STYLE SS_RIGHT
+   @ 20, MON_UPLOAD_Y SAY s_oUpload CAPTION "" ;
+      SIZE 300, 22 OF s_oWindow COLOR 0xF47750
+   @ 320, MON_UPLOAD_Y SAY s_oUploadValue CAPTION "" ;
+      SIZE 160, 22 OF s_oWindow COLOR 0xF47750 STYLE SS_RIGHT
+   @ 20, MON_DETAILS_Y SAY s_oDetails CAPTION MonitorText( "connections" ) + ": --" ;
+      SIZE MON_GRAPH_WIDTH, 22 OF s_oWindow
    @ 20, MON_GRAPH_Y GRAPH s_oGraph DATA Nil SIZE MON_GRAPH_WIDTH, MON_GRAPH_HEIGHT OF s_oWindow
    s_oGraph:nGraphs := 2
-   s_oGraph:aColors := { 0x3465A4, 0x4E9A06 }
+   s_oGraph:aColors := { 0x3DAEE9, 0xF47750 }
    s_oGraph:lGridY := .T.
+   s_oGraph:x1Def := 42
+   s_oGraph:x2Def := 5
+   s_oGraph:y1Def := 7
+   s_oGraph:y2Def := 5
 
    @ MON_BUTTON_X, MON_BUTTON_Y BUTTON MonitorText( "exit" ) SIZE 90, 28 OF s_oWindow ;
       ON CLICK {|| ExitMonitor() }
@@ -254,48 +277,56 @@ STATIC FUNCTION SetMonitorTexts()
          "No connection to", "Connected to", "Connections", "In", "Out", ;
          "Active connections", "No access to management statistics", ;
          "Started", "running for", "d", "Exit", "Open/Close monitor", ;
-         "LetoDBf Monitor", "offline" }
+         "LetoDBf Monitor", "offline", "LetoDBf Traffic", "Download rate", ;
+         "Upload rate", "CPU", "Samples" }
    CASE s_cLanguage == "zh"
       s_aTextValues := { "LetoDBf 流量监视器", "未连接", "无法连接到", ;
          "已连接到", "连接数", "入", "出", "活动连接", "无法访问管理统计信息", ;
          "开始时间", "已运行", "天", "退出", "打开/关闭监视器", ;
-         "LetoDBf 流量监视器", "离线" }
+         "LetoDBf 流量监视器", "离线", "LetoDBf 流量", "下载速度", ;
+         "上传速度", "CPU", "采样数" }
    CASE s_cLanguage == "fr"
       s_aTextValues := { "Moniteur LetoDBf", "Déconnecté", ;
          "Connexion impossible à", "Connecté à", "Connexions", "Entrée", "Sortie", ;
          "Connexions actives", "Accès aux statistiques de gestion impossible", ;
          "Début", "actif depuis", "j", "Quitter", ;
-         "Ouvrir/Fermer le moniteur", "Moniteur LetoDBf", "hors service" }
+         "Ouvrir/Fermer le moniteur", "Moniteur LetoDBf", "hors service", ;
+         "Trafic LetoDBf", "Débit descendant", "Débit montant", "CPU", "Mesures" }
    CASE s_cLanguage == "es"
       s_aTextValues := { "Monitor LetoDBf", "Desconectado", ;
          "Sin conexión con", "Conectado a", "Conexiones", "Bajada", "Subida", ;
          "Conexiones activas", "Sin acceso a las estadísticas de administración", ;
          "Inicio", "activo durante", "d", "Salir", ;
-         "Abrir/Cerrar monitor", "Monitor LetoDBf", "fuera de servicio" }
+         "Abrir/Cerrar monitor", "Monitor LetoDBf", "fuera de servicio", ;
+         "Tráfico LetoDBf", "Tasa de descarga", "Tasa de subida", "CPU", "Muestras" }
    CASE s_cLanguage == "it"
       s_aTextValues := { "Monitor LetoDBf", "Disconnesso", ;
          "Nessuna connessione a", "Connesso a", "Connessioni", "Ricev.", "Invio", ;
          "Connessioni attive", "Statistiche di gestione non accessibili", ;
          "Avvio", "attivo da", "g", "Esci", "Apri/Chiudi monitor", ;
-         "Monitor LetoDBf", "non disponibile" }
+         "Monitor LetoDBf", "non disponibile", "Traffico LetoDBf", ;
+         "Velocità di download", "Velocità di upload", "CPU", "Campioni" }
    CASE s_cLanguage == "hi"
       s_aTextValues := { "LetoDBf मॉनिटर", "डिस्कनेक्ट किया गया", ;
          "कनेक्शन नहीं है", "इससे जुड़ा है", "कनेक्शन", "डाउनलोड", "अपलोड", ;
          "सक्रिय कनेक्शन", "प्रबंधन आँकड़ों तक पहुँच नहीं है", ;
          "शुरू", "से सक्रिय", "दि.", "बाहर निकलें", ;
-         "मॉनिटर खोलें/बंद करें", "LetoDBf मॉनिटर", "सेवा बंद" }
+         "मॉनिटर खोलें/बंद करें", "LetoDBf मॉनिटर", "सेवा बंद", ;
+         "LetoDBf ट्रैफ़िक", "डाउनलोड दर", "अपलोड दर", "CPU", "नमूने" }
    CASE s_cLanguage == "ru"
       s_aTextValues := { "Монитор LetoDBf", "Отключено", ;
          "Нет соединения с", "Подключено к", "Подключения", "Приём", "Отправка", ;
          "Активные подключения", "Нет доступа к статистике управления", ;
          "Запущен", "работает", "дн.", "Выход", ;
-         "Открыть/закрыть монитор", "Монитор LetoDBf", "не работает" }
+         "Открыть/закрыть монитор", "Монитор LetoDBf", "не работает", ;
+         "Трафик LetoDBf", "Скорость загрузки", "Скорость отправки", "ЦП", "Замеры" }
    OTHERWISE
       s_aTextValues := { "Monitor LetoDBf", "Desconectado", ;
          "Sem conexão com", "Conectado a", "Conexões", "Entrada", "Saída", ;
          "Conexões ativas", "Sem acesso às estatísticas", "Início", ;
          "ativo há", "d", "Sair", "Abrir/Fechar monitor", ;
-         "Monitor LetoDBf", "fora de serviço" }
+         "Monitor LetoDBf", "fora de serviço", "Tráfego LetoDBf", ;
+         "Taxa de download", "Taxa de upload", "CPU", "Amostras" }
    ENDCASE
 RETURN Nil
 
@@ -333,7 +364,8 @@ STATIC FUNCTION ToggleWindow()
       AEval( s_oWindow:aControls, {|oControl| ShowMonitorControl( oControl )} )
 #endif
       LogMonitor( "ToggleWindow: rebuilding graph" )
-      s_oGraph:Rebuild( { ACLONE( s_aReadRate ), ACLONE( s_aSentRate ) }, 1 )
+      UpdateGraphScale()
+      s_oGraph:Rebuild( { ACLONE( s_aSentRate ), ACLONE( s_aReadRate ) }, 1 )
       LogMonitor( "ToggleWindow: refreshing child controls" )
       AEval( s_oWindow:aControls, {|oControl| oControl:Refresh()} )
       LogMonitor( "ToggleWindow: refreshing parent window" )
@@ -365,6 +397,51 @@ STATIC FUNCTION UpdateUptime()
       StrZero( Month( s_dStarted ), 2 ) + "/" + ;
       StrZero( Year( s_dStarted ), 4 ) + " " + ;
       s_cStartedTime + "  •  " + MonitorText( "activeFor" ) + " " + cElapsed )
+RETURN Nil
+
+STATIC FUNCTION FormatTrafficRate( nKiBRate )
+   LOCAL nBytes := nKiBRate * 1024
+   LOCAL nDecimals := IIF( nBytes < 10, 1, 0 )
+
+   IF nBytes < 1024
+      RETURN LTRIM( STR( nBytes, 8, nDecimals ) ) + " B/s"
+   ELSEIF nKiBRate < 1024
+      RETURN LTRIM( STR( nKiBRate, 8, 1 ) ) + " KiB/s"
+   ENDIF
+RETURN LTRIM( STR( nKiBRate / 1024, 8, 1 ) ) + " MiB/s"
+
+STATIC FUNCTION UpdateGraphScale()
+   LOCAL nMax := 0, nRaw, nBase := 1, nFactor, nScale, nStep, i
+
+   FOR i := 1 TO LEN( s_aReadRate )
+      nMax := MAX( nMax, s_aReadRate[ i ], s_aSentRate[ i ] )
+   NEXT
+   /* Choose a readable 1/2/5 scale like the KDE widget. Rates are stored
+    * in KiB/s; the labels automatically switch between B, KiB and MiB. */
+   nRaw := MAX( nMax * 1.12, 1 / 1024 )
+   DO WHILE nBase < nRaw / 10
+      nBase *= 10
+   ENDDO
+   nFactor := nRaw / nBase
+   nScale := IIF( nFactor <= 1, 1, IIF( nFactor <= 2, 2, ;
+      IIF( nFactor <= 5, 5, 10 ) ) ) * nBase
+   s_oGraph:ymaxSet := nScale
+   nStep := nScale / 4
+   s_oGraph:aSignY := { { 0, FormatTrafficRate( 0 ) }, ;
+      { nStep, FormatTrafficRate( nStep ) }, ;
+      { nStep * 2, FormatTrafficRate( nStep * 2 ) }, ;
+      { nStep * 3, FormatTrafficRate( nStep * 3 ) }, ;
+      { nScale, FormatTrafficRate( nScale ) } }
+RETURN Nil
+
+STATIC FUNCTION UpdateTrafficSummary( nReadRate, nSentRate, cCpu, cConnections )
+   s_oDownload:SetText( "▌ " + MonitorText( "downloadRate" ) )
+   s_oDownloadValue:SetText( FormatTrafficRate( nSentRate ) )
+   s_oUpload:SetText( "▌ " + MonitorText( "uploadRate" ) )
+   s_oUploadValue:SetText( FormatTrafficRate( nReadRate ) )
+   s_oDetails:SetText( MonitorText( "connections" ) + " " + cConnections + ;
+      "   " + MonitorText( "cpu" ) + ": " + cCpu + "%   " + ;
+      MonitorText( "samples" ) + ": " + LTRIM( STR( s_nSampleCount, 8, 0 ) ) )
 RETURN Nil
 
 STATIC FUNCTION ExitMonitor()
@@ -418,7 +495,7 @@ RETURN Nil
 
 #ifdef __PLATFORM__WINDOWS
 STATIC FUNCTION UpdateTrayGraph()
-   LOCAL hNewIcon := leto_monitor_graphicon( s_aReadRate, s_aSentRate, ;
+   LOCAL hNewIcon := leto_monitor_graphicon( s_aSentRate, s_aReadRate, ;
       ! s_lConnected )
 
    IF ! Empty( hNewIcon )
@@ -443,9 +520,7 @@ STATIC FUNCTION SampleServer()
    IF ! s_lConnected
       IF leto_Connect( s_cAddress, s_cUser, s_cPassword, 3000, , .T. ) == -1
          s_oStatus:SetText( MonitorText( "noConnection" ) + " " + s_cAddress )
-         s_oConnections:SetText( MonitorText( "connections" ) + ": --" )
-         s_oRates:SetText( MonitorText( "ratesIncoming" ) + ": -- | " + ;
-            MonitorText( "ratesOutgoing" ) + ": --" )
+         UpdateTrafficSummary( 0, 0, "--", "--" )
 #ifdef __PLATFORM__WINDOWS
          UpdateTrayGraph()
 #endif
@@ -457,12 +532,13 @@ STATIC FUNCTION SampleServer()
    ENDIF
 
    aInfo := leto_MgGetInfo()
-   IF VALTYPE( aInfo ) != "A" .OR. LEN( aInfo ) < 8
+   IF VALTYPE( aInfo ) != "A" .OR. LEN( aInfo ) < 18
       leto_Disconnect( s_cAddress )
       s_lConnected := .F.
       s_nOldRead := s_nOldSent := s_nLastSample := 0
       s_aReadRate := {}
       s_aSentRate := {}
+      UpdateTrafficSummary( 0, 0, "--", "--" )
       s_oStatus:SetText( MonitorText( "statsError" ) )
 #ifdef __PLATFORM__WINDOWS
       UpdateTrayGraph()
@@ -482,21 +558,19 @@ STATIC FUNCTION SampleServer()
    s_nOldSent := nSent
    s_nLastSample := nNow
 
-   s_oConnections:SetText( MonitorText( "activeConnections" ) + ": " + ;
+   s_nSampleCount++
+   UpdateTrafficSummary( nReadRate, nSentRate, LTRIM( aInfo[ 18 ] ), ;
       LTRIM( aInfo[ 1 ] ) )
-   s_oRates:SetText( MonitorText( "ratesIncoming" ) + ": " + ;
-      LTRIM( STR( nReadRate, 8, 2 ) ) + " KB/s | " + ;
-      MonitorText( "ratesOutgoing" ) + ": " + ;
-      LTRIM( STR( nSentRate, 8, 2 ) ) + " KB/s" )
    AADD( s_aReadRate, nReadRate )
    AADD( s_aSentRate, nSentRate )
-   IF LEN( s_aReadRate ) > 30
+   IF LEN( s_aReadRate ) > 60
       ADEL( s_aReadRate, 1 )
       ASIZE( s_aReadRate, LEN( s_aReadRate ) - 1 )
       ADEL( s_aSentRate, 1 )
       ASIZE( s_aSentRate, LEN( s_aSentRate ) - 1 )
    ENDIF
-   s_oGraph:Rebuild( { ACLONE( s_aReadRate ), ACLONE( s_aSentRate ) }, 1 )
+   UpdateGraphScale()
+   s_oGraph:Rebuild( { ACLONE( s_aSentRate ), ACLONE( s_aReadRate ) }, 1 )
 #ifdef __PLATFORM__WINDOWS
    UpdateTrayGraph()
 #endif
