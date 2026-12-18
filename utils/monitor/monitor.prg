@@ -200,8 +200,14 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
 #ifdef __PLATFORM__WINDOWS
    oTrayIcon := HIcon():AddResource( 32512, 0, 0, 0, .T. )
 #endif
+#ifdef __PLATFORM__WINDOWS
    s_oWindow:InitTray( oTrayIcon, {|| ToggleWindow() }, oTrayMenu, ;
       MonitorText( "trayTooltip" ) + " - " + s_cAddress )
+#else
+   s_oWindow:InitTray( oTrayIcon, {|| ToggleWindow() }, oTrayMenu, ;
+      MonitorText( "trayTooltip" ) + " - " + s_cAddress, ;
+      "network-transmit-receive" )
+#endif
 
    SET TIMER s_oTimer OF s_oWindow VALUE ( s_nInterval * 1000 ) ;
       ACTION {|| SampleServer() }
