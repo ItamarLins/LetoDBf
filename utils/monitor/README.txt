@@ -7,22 +7,93 @@ This file contains installation and usage instructions in Portuguese and English
 ÍNDICE / CONTENTS
 -----------------
 Português
-  1. Monitor LetoDBf para KDE Plasma 6
-  2. Requisitos
-  3. Compilar e instalar o auxiliar
-  4. Instalar o Plasmoid
-  5. Adicionar ao painel
-  6. Configurar
-  7. Monitor para GNOME Shell: requisitos, instalação e uso
+  1. Monitor nativo HwGUI para GTK4 e Windows
+  2. Monitor LetoDBf para KDE Plasma 6
+  3. Requisitos do Plasmoid
+  4. Compilar e instalar o auxiliar
+  5. Instalar o Plasmoid
+  6. Adicionar ao painel
+  7. Configurar
+  8. Monitor para GNOME Shell: requisitos, instalação e uso
 
 English
-  1. LetoDBf Monitor for KDE Plasma 6
-  2. Requirements
-  3. Build and install the helper
-  4. Install the Plasmoid
-  5. Add it to the panel
-  6. Configuration
-  7. GNOME Shell monitor: requirements, installation and use
+  1. Native HwGUI monitor for GTK4 and Windows
+  2. LetoDBf Monitor for KDE Plasma 6
+  3. Plasmoid requirements
+  4. Build and install the helper
+  5. Install the Plasmoid
+  6. Add it to the panel
+  7. Configuration
+  8. GNOME Shell monitor: requirements, installation and use
+
+
+MONITOR NATIVO HWGUI PARA GTK4 E WINDOWS
+========================================
+
+O monitor nativo é um aplicativo HwGUI. No Linux, ele usa o backend GTK4; no
+Windows, usa o backend WinAPI. Ele consulta os contadores agregados do protocolo
+LetoDBf, não o tráfego total das placas de rede.
+Os textos acompanham o idioma do sistema quando há tradução disponível:
+português, inglês, chinês simplificado, francês, espanhol, italiano, hindi e
+russo. Português é usado como alternativa.
+
+REQUISITOS
+----------
+- Harbour e cliente LetoDBf compilados.
+- HwGUI compilada para GTK4 no Linux ou para WinAPI no Windows.
+- No Ubuntu/GNOME, suporte a itens StatusNotifier/AppIndicator para mostrar o
+  ícone na bandeja. Se o ambiente não mostrar ícones de bandeja, use a extensão
+  GNOME descrita adiante para ter o gráfico compacto no painel.
+- Acesso de gerenciamento permitido pelo servidor LetoDBf.
+
+COMPILAR NO UBUNTU COM GTK4
+--------------------------
+Se a HwGUI GTK4 ainda não estiver compilada, compile-a primeiro:
+
+    cd ~/dev/hwgui
+    hbmk2 hwguiGTK4.hbp
+
+Defina `HWGUI_DIR` com o caminho da HwGUI e compile o monitor:
+
+    export HWGUI_DIR=~/dev/hwgui
+    cd ~/dev/LetoDBf/utils/monitor
+    hbmk2 monitor.hbp
+
+O executável será criado em `~/dev/LetoDBf/bin/leto_monitor`.
+
+COMPILAR NO WINDOWS
+-------------------
+Defina `HWGUI_DIR` para a pasta da HwGUI com backend WinAPI e compile no
+diretório `utils/monitor`:
+
+    hbmk2 monitor.hbp
+
+O executável será criado em `bin\\leto_monitor.exe`.
+
+EXECUTAR E USAR
+---------------
+No Ubuntu, a partir de `utils/monitor`, execute:
+
+    ../../bin/leto_monitor [servidor:porta] [intervalo] [usuário] [senha]
+    ../../bin/leto_monitor 192.168.1.20:2812 10
+
+Sem argumentos, o monitor tenta `127.0.0.1:2812` e consulta a cada 10 segundos.
+O intervalo mínimo é 5 segundos. Informe o endereço do servidor LetoDBf quando
+ele estiver em outra máquina. O usuário e a senha são opcionais e dependem da
+configuração de acesso de gerenciamento do servidor.
+
+O aplicativo inicia minimizado na bandeja. Clique no ícone para abrir ou
+ocultar a janela; fechar a janela mantém o monitor ativo, e o botão “Sair”
+encerra o aplicativo. Quando a conexão falhar, a janela informa o endereço sem
+conexão e o gráfico não recebe amostras até o servidor voltar.
+
+No GNOME, o ícone nativo da HwGUI depende de uma extensão compatível com
+StatusNotifier/AppIndicator. Para ver o gráfico compacto diretamente no painel
+GNOME, use a extensão LetoDBf descrita na seção correspondente.
+
+No Windows, o monitor também inicia na área de notificação; clique no ícone
+para abrir o painel do gráfico. Fechar a janela a oculta, e “Sair” encerra o
+monitor.
 
 
 MONITOR LETODBF PARA KDE PLASMA 6
@@ -40,11 +111,6 @@ hindi e russo. Português é usado como alternativa.
 O monitor consulta os contadores de gerenciamento do LetoDBf. O intervalo
 padrão é 10 segundos e o mínimo permitido é 5 segundos. A consulta não enumera
 tabelas e não grava dados no servidor.
-
-O monitor nativo HwGUI para Windows acompanha o idioma de exibição do Windows.
-Ele oferece os mesmos idiomas do Plasmoid e da extensão GNOME: português,
-inglês, chinês simplificado, francês, espanhol, italiano, hindi e russo.
-Português é usado como alternativa.
 
 REQUISITOS
 ----------
@@ -117,6 +183,75 @@ auxiliar não estiver em `PATH`, informe, por exemplo,
 `/home/usuario/.local/bin/leto_monitor_query`.
 
 
+NATIVE HWGUI MONITOR FOR GTK4 AND WINDOWS
+=========================================
+
+The native monitor is a HwGUI application. On Linux it uses the GTK4 backend;
+on Windows it uses the WinAPI backend. It reads aggregate LetoDBf protocol
+counters, not total network-interface traffic.
+Labels follow the system locale when a translation is available: Portuguese,
+English, Simplified Chinese, French, Spanish, Italian, Hindi, and Russian.
+Portuguese is the fallback.
+
+REQUIREMENTS
+------------
+- Harbour and the compiled LetoDBf client library.
+- HwGUI built with GTK4 on Linux or WinAPI on Windows.
+- On Ubuntu/GNOME, StatusNotifier/AppIndicator support is required to show the
+  tray icon. If the desktop does not show tray icons, use the GNOME extension
+  described below to get the compact panel graph.
+- Management access enabled for the client on the LetoDBf server.
+
+BUILD ON UBUNTU WITH GTK4
+------------------------
+If the GTK4 HwGUI library is not built yet, build it first:
+
+    cd ~/dev/hwgui
+    hbmk2 hwguiGTK4.hbp
+
+Set `HWGUI_DIR` to the HwGUI checkout and build the monitor:
+
+    export HWGUI_DIR=~/dev/hwgui
+    cd ~/dev/LetoDBf/utils/monitor
+    hbmk2 monitor.hbp
+
+The executable is created at `~/dev/LetoDBf/bin/leto_monitor`.
+
+BUILD ON WINDOWS
+---------------
+Set `HWGUI_DIR` to the HwGUI folder with the WinAPI backend and build from
+`utils/monitor`:
+
+    hbmk2 monitor.hbp
+
+The executable is created at `bin\\leto_monitor.exe`.
+
+RUN AND USE
+-----------
+On Ubuntu, from `utils/monitor`, run:
+
+    ../../bin/leto_monitor [server:port] [interval] [username] [password]
+    ../../bin/leto_monitor 192.168.1.20:2812 10
+
+Without arguments, the monitor connects to `127.0.0.1:2812` and polls every 10
+seconds. The minimum interval is 5 seconds. Specify the server address when it
+runs on another machine. Username and password are optional and depend on the
+server's management-access configuration.
+
+The application starts minimized in the system tray. Click its icon to show or
+hide the window. Closing the window keeps the monitor running; the “Exit” button
+terminates it. If the connection fails, the window reports the unreachable
+address and the graph stops receiving samples until the server reconnects.
+
+On GNOME, the native HwGUI tray icon requires a StatusNotifier/AppIndicator
+extension. To show a compact graph directly in the GNOME panel, use the LetoDBf
+GNOME extension described in its section below.
+
+On Windows, the monitor also starts in the notification area. Click its icon to
+open the graph panel. Closing the window hides it; “Exit” shuts down the
+monitor.
+
+
 LETODOBF MONITOR FOR KDE PLASMA 6
 =================================
 
@@ -133,11 +268,6 @@ French, Spanish, Italian, Hindi, and Russian. Portuguese is the fallback.
 The monitor reads the management counters already exposed by LetoDBf. The
 default polling interval is 10 seconds; the minimum is 5 seconds. It does not
 enumerate tables or write data to the server.
-
-The native HwGUI monitor for Windows follows the Windows display language. It
-supports the same languages as the Plasmoid and GNOME extension: Portuguese,
-English, Simplified Chinese, French, Spanish, Italian, Hindi, and Russian.
-Portuguese is the fallback.
 
 REQUIREMENTS
 ------------
