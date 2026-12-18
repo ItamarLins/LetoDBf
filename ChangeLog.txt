@@ -4,6 +4,11 @@
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
+    ! Display CPU values rounded down to zero as <1%, since server statistics
+      report integer percentages; widen the graph axis for full unit labels.
+
+2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+  * utils/monitor/monitor.prg
     ! Use nested two-argument MAX() calls for Harbour compatibility when
       calculating the traffic graph scale.
 

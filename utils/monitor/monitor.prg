@@ -180,7 +180,7 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    s_oGraph:nGraphs := 2
    s_oGraph:aColors := { 0x3DAEE9, 0xF47750 }
    s_oGraph:lGridY := .T.
-   s_oGraph:x1Def := 42
+   s_oGraph:x1Def := 76
    s_oGraph:x2Def := 5
    s_oGraph:y1Def := 7
    s_oGraph:y2Def := 5
@@ -435,6 +435,11 @@ STATIC FUNCTION UpdateGraphScale()
 RETURN Nil
 
 STATIC FUNCTION UpdateTrafficSummary( nReadRate, nSentRate, cCpu, cConnections )
+   IF cCpu != "--" .AND. VAL( cCpu ) == 0
+      /* The server reports whole CPU percentages and truncates fractions;
+       * zero therefore means less than 1%, not necessarily no CPU use. */
+      cCpu := "<1"
+   ENDIF
    s_oDownload:SetText( "▌ " + MonitorText( "downloadRate" ) )
    s_oDownloadValue:SetText( FormatTrafficRate( nSentRate ) )
    s_oUpload:SetText( "▌ " + MonitorText( "uploadRate" ) )
