@@ -3,12 +3,6 @@
 */
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
-  * utils/monitor/README.md
-    ! Organize the documentation by language, with complete Brazilian
-      Portuguese and English sections for the monitor, KDE Plasmoid, and
-      GNOME Shell extension.
-
-2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     ! Reserve enough bottom margin in the traffic graph to show the
       zero-rate Y-axis label without clipping it.
