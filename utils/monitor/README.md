@@ -34,6 +34,42 @@ Enquanto a janela fica oculta, o ícone do Windows mostra o gráfico compacto de
 entrada e saída; um X vermelho indica que o servidor está indisponível. Fechar
 a janela a mantém em execução na bandeja.
 
+## LetoDBf Monitor (English)
+
+HwGUI application for monitoring a LetoDBf server. The graph displays incoming
+and outgoing rates calculated from the cumulative counters already provided
+by the server through its management protocol.
+
+By default, the monitor queries only these statistics every 10 seconds. It
+does not enumerate connections, tables, or files, and it does not write
+samples to the server. The rates represent bytes counted by LetoDBf, not all
+traffic on the machine's network interfaces.
+
+### Build
+
+Set `HWGUI_DIR` to the HwGUI installation or checkout, then build:
+
+```sh
+hbmk2 monitor.hbp
+```
+
+On Linux, use an HwGUI build with the GTK4 backend. On Windows, this project
+uses the HwGUI WinAPI backend.
+
+### Run
+
+```sh
+../../bin/leto_monitor [server:port] [interval-in-seconds] [username] [password]
+../../bin/leto_monitor 192.168.1.20:2812 10 monitor password
+```
+
+The minimum interval is 5 seconds. Clicking the tray icon shows or hides the
+window. On Windows, the window opens in a compact panel above the tray icon,
+anchored to the corner of the taskbar. While the window is hidden, the Windows
+tray icon displays a compact incoming/outgoing graph; a red X indicates that
+the server is unavailable. Closing the window keeps the monitor running in
+the tray.
+
 ## Plasmoid KDE Plasma 6
 
 `plasmoid/` contém o widget para o painel do KDE. Um gráfico pequeno de
