@@ -414,7 +414,7 @@ STATIC FUNCTION UpdateGraphScale()
    LOCAL nMax := 0, nRaw, nBase := 1, nFactor, nScale, nStep, i
 
    FOR i := 1 TO LEN( s_aReadRate )
-      nMax := MAX( nMax, s_aReadRate[ i ], s_aSentRate[ i ] )
+      nMax := MAX( nMax, MAX( s_aReadRate[ i ], s_aSentRate[ i ] ) )
    NEXT
    /* Choose a readable 1/2/5 scale like the KDE widget. Rates are stored
     * in KiB/s; the labels automatically switch between B, KiB and MiB. */
