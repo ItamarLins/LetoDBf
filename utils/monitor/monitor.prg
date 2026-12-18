@@ -183,7 +183,8 @@ FUNCTION Main( cAddress, cInterval, cUser, cPassword )
    s_oGraph:x1Def := 76
    s_oGraph:x2Def := 5
    s_oGraph:y1Def := 7
-   s_oGraph:y2Def := 5
+   /* Leave room for the zero-value Y-axis label below the baseline. */
+   s_oGraph:y2Def := 10
 
    @ MON_BUTTON_X, MON_BUTTON_Y BUTTON MonitorText( "exit" ) SIZE 90, 28 OF s_oWindow ;
       ON CLICK {|| ExitMonitor() }

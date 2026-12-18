@@ -4,6 +4,11 @@
 
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
+    ! Reserve enough bottom margin in the traffic graph to show the
+      zero-rate Y-axis label without clipping it.
+
+2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+  * utils/monitor/monitor.prg
     ! Use a network-traffic icon for the GTK4 tray item instead of the
       generic server icon, which appears as a cloud in Ubuntu's theme.
 
