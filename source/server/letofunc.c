@@ -8220,7 +8220,7 @@ static int leto_UpdateRecord( PUSERSTRU pUStru, const char * szData, HB_BOOL bAp
 
             if( iRes )
             {
-               leto_wUsLog( pUStru, -1, "ERROR leto_UpdateRecord( %%s:lu:%d ) put value invalid",
+               leto_wUsLog( pUStru, -1, "ERROR leto_UpdateRecord( %s:%lu:%d ) put value invalid",
                                         pAStru->szAlias, ulRecNo, uiField );
                break;
             }
@@ -11139,7 +11139,7 @@ HB_FUNC( LETO_DBTOTAL )
       hb_vmPushNil();
       hb_vmPushString( szFile, strlen( szFile ) );
       hb_vmPush( pBlock );
-      hb_vmPush( hb_param( 2, HB_IT_ARRAY ) );
+      hb_vmPush( hb_param( 3, HB_IT_ARRAY ) );
       hb_vmPush( pFor );
       hb_vmPush( pWhile );
 
@@ -12087,6 +12087,8 @@ static void leto_Ordfunc( PUSERSTRU pUStru, char * szData )
                else
                   ui++;
             }
+            if( szMultiTags )
+               hb_xfree( szMultiTags );
          }
          if( ! pData )
          {

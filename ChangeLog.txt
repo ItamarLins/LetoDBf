@@ -4,6 +4,13 @@
 
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
+    Fix the invalid-value log format and pass the fields argument to
+    DBTOTAL. Release the temporary tag list after reopening orders.
+  ! source/server/leto_2.c
+    Run connection cleanup garbage collection before leaving the VM thread.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  ! source/server/letofunc.c
     Avoid -Wclobbered warnings in threadX() by preserving the array pointer
     across longjmp and limiting the parameter count to the call scope.
   ! source/server/leto_2.c

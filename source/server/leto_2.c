@@ -2033,10 +2033,10 @@ close_connection:
          leto_writelog( NULL, -1, "ERROR closing connection %s:%d failed, user slot abandoned", pUStru->szAddr, pUStru->iPort );
       pUStru->pJmpBuf = NULL;
    }
-   hb_vmThreadQuit();
-   leto_ReleaseConfinedThread();
    if( ! *s_UDPServer )  /* HVM thread */
       hb_gcCollectAll( HB_FALSE );
+   hb_vmThreadQuit();
+   leto_ReleaseConfinedThread();
    HB_THREAD_END
 }
 
