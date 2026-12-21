@@ -15831,8 +15831,7 @@ static void leto_TransNoSort( PUSERSTRU pUStru, char * szData )
 static HB_THREAD_STARTFUNC( threadX )
 {
    PUSERSTRU pUStru = ( PUSERSTRU ) Cargo;
-   PHB_ITEM  pArray = NULL;
-   HB_SIZE   nPCount = 0;
+   PHB_ITEM volatile pArray = NULL;
    PHB_DYNS  pSym = hb_dynsymFindName( pUStru->szLastRequest );
    jmp_buf   jbX;
    volatile HB_BOOL fDamaged = HB_FALSE;
@@ -15884,6 +15883,7 @@ static HB_THREAD_STARTFUNC( threadX )
       hb_xvmSeqBegin();
       if( hb_vmRequestReenter() )
       {
+         HB_SIZE nPCount = 0;
 
          hb_vmPushDynSym( pSym );
          hb_vmPushNil();

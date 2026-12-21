@@ -1580,7 +1580,8 @@ static HB_THREAD_STARTFUNC( healthy )
 static HB_THREAD_STARTFUNC( thread2 )
 {
    PUSERSTRU pUStru = ( PUSERSTRU ) Cargo;
-   HB_ULONG  ulTmp, ulRecvLen = 0;
+   HB_ULONG  ulTmp;
+   volatile HB_ULONG ulRecvLen = 0;
 #ifdef LETO_CPU_STATISTIC
    HB_U64    llTimePoint;
    HB_U64    ullTimeElapse;
