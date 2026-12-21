@@ -2,6 +2,104 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-21  Pritpal Bedi
+  ; Summary entry for the multi-threaded client, WAN, security and archive
+    work merged from github.com/bedipritpal/letodbf (2026-12-14..21).
+    The two entries below describe the last steps in detail.
+  * include/letocl.h
+  * source/client/leto1.c
+  * source/client/letocl.c
+    + Multi-threaded clients: one process-wide connection list shared by all
+      threads, so a thread that never called leto_Connect() can open tables;
+      the same alias may be open in several threads ( area and alias
+      registration ). Client calls are serialized by one recursive,
+      process-wide lock taken in every RDD method and LETO function.
+    + letoGoCold(): write a pending record change, so hb_dbDetach() and
+      hb_dbRequest() work with LETO areas ( before: EG_UNSUPPORTED ).
+    ! With No_Save_WA = 1 open and create pick a server area ID free on the
+      connection, and relations send the child's server ID.
+    ! DBI_FULLPATH, DBI_FILEHANDLE, DBOI_BAGNAME and DBOI_FILEHANDLE answer
+      like DBFCDX ( name with extension, FS_ERROR for handles ).
+    ! The second ( error ) socket to port+1 is optional: if it does not
+      answer, the login goes on with the main connection only, instead of
+      failing with -1. This connects through VPNs that firewall port+1.
+    ! A request whose answer arrives after the select()/poll() timeout is
+      now read instead of failing and leaving the connection out of sync
+      ( every later call failed at once on slow links ).
+    % Skip order requests whose answer the client already has: ordListAdd()
+      of a bag already open, ordSetFocus() of the active tag, a repeated
+      ordListClear(), ordListClear() when only production tags are open.
+    + RddInfo( RDDI_BOTTOMPREFETCH[, lSet ] ), default .F. ( or environment
+      LETO_BOTTOM_PREFETCH=1 ): USE and ordListAdd() also bring the bottom
+      record of the active order, so a following dbGoBottom() needs no
+      request. Optional trailing protocol field: old servers ignore it.
+    + Opt-in call trace with environment LETO_TRACE=<file>
+      ( LETO_TRACE_VALUES=1 adds values ); off by default.
+    + The client sends "3.00+kit:<id>" as version when built with
+      -DLETO_KIT=<id>; servers read only the leading major.minor.
+  * source/client/letomgmn.c
+  * source/client/letosplit_*.c
+    + LETOF_ZIP(), LETOF_UNZIP(), LETOF_ZIPFILECOUNT(), LETOF_ZIPFILELIST(),
+      LETOF_ZIPERROR(): archives kept at the server, with the arguments and
+      results of OpenADS OAds_Zip() family ( see Readme.txt section 9 ).
+    * leto_FCopy*(), leto_DirMake() and leto_ToggleZip() live in their own
+      objects, so an application that defines a function of the same name
+      links without duplicate symbols.
+  * source/server/letofunc.c
+  * source/server/leto_2.c
+    + leto_PathJail(): every client path ( table, index, file functions,
+      SET PATH/DEFAULT ) is resolved under DataPath; drive letters, an
+      absolute DataPath prefix, "." and ".." are resolved and a path that
+      would leave DataPath is refused and logged.
+    ! Zombie check always wakes and closes a dead client, so its locks and
+      tables are freed even if shutdown() failed; logged as 'dead client'.
+    + Log the client version at connect, the build id at server start, and
+      begin each server run with a blank line in letodbf.log.
+    * letoudf.hrb is loaded with lazy binding: functions it calls that the
+      server lacks fail only when called, the rest of the HRB still loads.
+  * source/server/letocompat.prg
+  * letodb.hbp, letodbsvc.hbp
+    + REVERSE() and REVERS() built into the server ( index keys ).
+    + leto_Zip()/leto_UnZip() with LetoDB 2.19 arguments and defaults,
+      DataPath jail, entry name checks, whole archive checked before
+      writing, no table open by any user replaced, temp-then-rename
+      writes, limits 100000 files / 1 GiB / 30 s; leto_ZipError().
+    + LETO_FULLCMDSET_HB and hbmzip linked into the server.
+  * tests/test_mt_detach.prg, tests/test_mt_shared.prg, tests/test_zip.prg
+    + Tests for detach/request across threads, shared connection use
+      without leto_Connect(), and the archive rules.
+
+2026-12-21  Claude, for Pritpal Bedi
+  * source/server/letofunc.c
+    ! Accept the udf_reload request ( './letodb reload' ) only from the
+      server machine itself ( loopback or one of its own addresses ), and
+      only with a plain file name in the server directory. Before, any
+      client that reached the port could unload the UDFs and, with '../'
+      in the name, load another .hrb file from anywhere the server could
+      read. LetoDB 2.18 b1 also limits udf_rel to 127.0.0.1.
+
+2026-12-20  Claude, for Pritpal Bedi
+  * source/server/leto_2.c
+    ! Close a connection whose first request is not LETOCMD_intro, so no
+      table or file request runs without login. Allowed before intro:
+      intro, zip (encryption setup), stop and udf_reload. Adapted from
+      LetoDB 2.18 b1 by Alexander Kresin (letofunc.c, 2026-08), which
+      refuses every request but intro, stop and udf_rel before intro.
+  * source/client/letocl.c
+    ! LetoDbPutField(): check pTable for NULL before its fReadonly flag.
+    ! LetoDbPutField(): copy binary fields (double, currency, time,
+      timestamp, varlength, ...) of the full field length, and 3 or 4 byte
+      binary dates; refuse other values instead of reporting success
+      without writing them. Adapted from LetoDB letocl.c, changed between
+      2.17 b3 (2016-10) and 2.17 b4 (2026-08).
+    ; The other 2026 server fixes of LetoDB 2.17 b4 to 2.19 b4 were
+      checked against this tree and are already in it or do not apply:
+      strcpy() of order names (LetoDBf takes no order name in seek, skip
+      or goto, and bounds tag names to LETO_MAX_TAGNAME), the
+      '! pCurAStru < 0' precedence checks (not present), clearing the
+      filter on close (582e5ed), the pre-intro receive limit (b0f0c77)
+      and the RdIni() rewrite (3147963).
+
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     ! Reserve enough bottom margin in the traffic graph to show the
