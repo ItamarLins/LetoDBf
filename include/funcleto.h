@@ -88,6 +88,14 @@
 #endif
 
 #define LETO_VERSION_STRING     "3.00"
+/* build id shown in letodbf.log: build with -DLETO_KIT=<id>, e.g. the git commit */
+#define LETO_KIT_STR2( x )      #x
+#define LETO_KIT_STR( x )       LETO_KIT_STR2( x )
+#ifdef LETO_KIT
+   #define LETO_KIT_ID          LETO_KIT_STR( LETO_KIT )
+#else
+   #define LETO_KIT_ID          "dev"
+#endif
 #define LETO_RELEASE_STRING     "LetoDBf Server"
 #define LETO_DEFAULT_PORT       2812
 

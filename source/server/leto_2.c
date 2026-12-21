@@ -56,6 +56,9 @@
    #endif
 #endif
 
+#include <setjmp.h>
+#define HB_CDX_DBGCODE
+#include "hbrddcdx.h"
 #include "srvleto.h"
 
 /* for counting statistic */
@@ -143,6 +146,10 @@ extern int leto_PingForZombies( long lTimeInactive );
 extern void leto_initSet( void );
 extern void leto_ReallocUSbuff( PUSERSTRU pUStru, HB_ULONG ulNewsize );
 extern void leto_FreeCurrArea( PUSERSTRU pUStru );
+extern HB_BOOL leto_ConfineConnection( int iUserStru );
+extern void leto_ReleaseConfinedThread( void );
+extern void leto_errRecoverJump( void );
+extern void leto_ReleaseHeldLocks( void );
 
 extern void leto_CommandSetInit( void );
 extern void leto_setTimeout( HB_ULONG iTimeOut );
@@ -189,6 +196,7 @@ static void leto_CommandDescInit( void )
    s_szCmdSetDesc[ LETOCMD_drop    - LETOCMD_OFFSET ] = "drop";
    s_szCmdSetDesc[ LETOCMD_exists  - LETOCMD_OFFSET ] = "exists";
    s_szCmdSetDesc[ LETOCMD_file    - LETOCMD_OFFSET ] = "file";
+   s_szCmdSetDesc[ LETOCMD_vf      - LETOCMD_OFFSET ] = "vfile";
    s_szCmdSetDesc[ LETOCMD_intro   - LETOCMD_OFFSET ] = "intro";
    s_szCmdSetDesc[ LETOCMD_mgmt    - LETOCMD_OFFSET ] = "management";
    s_szCmdSetDesc[ LETOCMD_open    - LETOCMD_OFFSET ] = "open";
@@ -204,6 +212,7 @@ static void leto_CommandDescInit( void )
    s_szCmdSetDesc[ LETOCMD_udf_fun - LETOCMD_OFFSET ] = "udf_function";
    s_szCmdSetDesc[ LETOCMD_udf_rel - LETOCMD_OFFSET ] = "udf_reload";
    s_szCmdSetDesc[ LETOCMD_var     - LETOCMD_OFFSET ] = "variable";
+   s_szCmdSetDesc[ LETOCMD_mutex   - LETOCMD_OFFSET ] = "mutex";
    s_szCmdSetDesc[ LETOCMD_zip     - LETOCMD_OFFSET ] = "togglezip";
 
    /* a - z + more */
@@ -247,26 +256,57 @@ static const char * leto_CmdToHuman( const char szLetoCmd )
       return s_szCmdSetDesc[ iCmd ];
 }
 
+/* Returns HB_FALSE if the error can be survived by ending only the connection of the failing thread
+ * (a request of a client connection is running): the caller then calls leto_errRecoverJump().
+ * HB_TRUE: no connection request is running, the server process must end as before. */
 HB_BOOL leto_errServerCrash( HB_ULONG ulIntCode )
 {
-   HB_BOOL   fLetServerCrash = HB_TRUE;
    PUSERSTRU pUStru = leto_FindUserStru( HB_THREAD_SELF() );
 
-   if( pUStru )
-   {
-      /* for serious index integrity corruption close only specific connection without answer,
-         the client application possible may hung up when waiting for answer */
-      /* ToDo: better to close all connections using that index */
-      if( ulIntCode == 9201 )
-      {
-         fLetServerCrash = HB_FALSE;
+   HB_SYMBOL_UNUSED( ulIntCode );
+   return ! ( pUStru && pUStru->pJmpBuf );
+}
 
-         pUStru->bCloseConnection = HB_TRUE;
-         pUStru->bNoAnswer = HB_TRUE;
+/* after an internal error mid-index-operation CDX lock counters of this thread's areas stay set and the
+ * area close would raise 9104 again: reset them (the file locks end with the file close) */
+static void leto_errResetCdxLocks( void )
+{
+   int iArea, iMax = hb_rddGetCurrentWorkAreaNumber(), iSave = hb_rddGetCurrentWorkAreaNumber();
+
+   for( iArea = 1; iArea <= 512; iArea++ )
+   {
+      AREAP pArea;
+      LPCDXINDEX pIdx;
+
+      hb_rddSelectWorkAreaNumber( iArea );
+      pArea = ( AREAP ) hb_rddGetCurrentWorkAreaPointer();
+      if( ! pArea )
+         continue;
+      if( hb_stricmp( hb_rddGetNode( pArea->rddID )->szName, "DBFCDX" ) != 0 )
+         continue;
+      for( pIdx = ( ( CDXAREAP ) pArea )->lpIndexes; pIdx; pIdx = pIdx->pNext )
+      {
+         pIdx->lockWrite = pIdx->lockRead = 0;
+         pIdx->WrLck = pIdx->RdLck = HB_FALSE;
       }
    }
+   HB_SYMBOL_UNUSED( iMax );
+   hb_rddSelectWorkAreaNumber( iSave );
+}
 
-   return fLetServerCrash;
+/* does not return: jump back into thread2() which closes this connection only */
+void leto_errRecoverJump( void )
+{
+   PUSERSTRU pUStru = leto_FindUserStru( HB_THREAD_SELF() );
+
+   if( pUStru && pUStru->pJmpBuf )
+   {
+      pUStru->bCloseConnection = HB_TRUE;
+      pUStru->bNoAnswer = HB_TRUE;
+      leto_errResetCdxLocks();
+      leto_ReleaseHeldLocks();
+      longjmp( *( jmp_buf * ) pUStru->pJmpBuf, 1 );
+   }
 }
 
 void leto_errInternal( HB_ULONG ulIntCode, const char * szText, const char * szPar1, const char * szPar2 )
@@ -1577,6 +1617,11 @@ static HB_THREAD_STARTFUNC( thread2 )
 
    hb_vmThreadInit( NULL );
    leto_initSet();
+   if( ! leto_ConfineConnection( pUStru->iUserStru ) )
+   {
+      leto_writelog( NULL, 0, "ERROR: cannot confine connection to DataPath; connection refused" );
+      goto close_connection;
+   }
    leto_wUsLogDelete( pUStru->iUserStru );
 
    /* prepare and send initial answer for fresh connect */
@@ -1864,6 +1909,19 @@ static HB_THREAD_STARTFUNC( thread2 )
             leto_wUsLog( pUStru, pUStru->ulDataLen, ( char * ) pUStru->pBuffer );
       }
 
+      if( ! pUStru->szVersion )
+      {
+         const char cCmd = *pUStru->pBuffer;
+
+         /* allowed requests before LETOCMD_intro, as in LetoDB 2.18 */
+         if( cCmd != LETOCMD_intro && cCmd != LETOCMD_zip && cCmd != LETOCMD_stop && cCmd != LETOCMD_udf_rel )
+         {
+            leto_writelog( NULL, -1, "ERROR thread2() %s:%d request %s before intro, connection closed",
+                           pUStru->szAddr, pUStru->iPort, leto_CmdToHuman( cCmd ) );
+            break;
+         }
+      }
+
       if( s_bCryptTraf && ! pUStru->bZipCrypt )
       {
          const char cCmd = *pUStru->pBuffer;
@@ -1878,13 +1936,39 @@ static HB_THREAD_STARTFUNC( thread2 )
          }
       }
 
-      if( ! leto_ParseCommand( pUStru ) )
       {
+         jmp_buf jb;
+         volatile HB_BOOL fParsed;
+
+         pUStru->pJmpBuf = &jb;
+         if( setjmp( jb ) == 0 )
+            fParsed = leto_ParseCommand( pUStru );
+         else  /* internal error (e.g. 9201, 1010) in this request: end only this connection, server goes on */
+         {
+            leto_writelog( NULL, -1, "ERROR internal error in request of %s:%d, connection closed, server continues",
+                           pUStru->szAddr, pUStru->iPort );
+            if( pUStru->pCurAStru )
+            {
+               jmp_buf jb2;
+
+               pUStru->pJmpBuf = &jb2;
+               if( setjmp( jb2 ) == 0 )
+                  leto_FreeCurrArea( pUStru );  /* cleanup may fail again, e.g. 9104: then leak this area */
+               pUStru->pJmpBuf = NULL;
+            }
+            pUStru->bCloseConnection = HB_TRUE;
+            pUStru->bNoAnswer = HB_TRUE;
+            fParsed = HB_TRUE;
+         }
+         pUStru->pJmpBuf = NULL;
+         if( ! fParsed )
+         {
          leto_writelog( NULL, 0, "ERROR leto_ParseCommand()" );
          leto_writelog( NULL, pUStru->ulDataLen, ( char * ) pUStru->pBuffer );
          if( ! pUStru->ulBytesSend && ! pUStru->bNoAnswer )  /* else client won't expect something after given answer */
             leto_SendAnswer( pUStru, szErr1, 4 );
          /* ToDo then a leto_SendAnswer2() ? -- client shell throw RTE */
+         }
       }
       if( pUStru->bNoAnswer )
       {
@@ -1937,8 +2021,19 @@ static HB_THREAD_STARTFUNC( thread2 )
       }
    }
 
-   leto_CloseUS( pUStru );
+close_connection:
+   {
+      jmp_buf jb3;
+
+      pUStru->pJmpBuf = &jb3;
+      if( setjmp( jb3 ) == 0 )
+         leto_CloseUS( pUStru );
+      else  /* closing a damaged area failed again: abandon this user slot, server goes on */
+         leto_writelog( NULL, -1, "ERROR closing connection %s:%d failed, user slot abandoned", pUStru->szAddr, pUStru->iPort );
+      pUStru->pJmpBuf = NULL;
+   }
    hb_vmThreadQuit();
+   leto_ReleaseConfinedThread();
    if( ! *s_UDPServer )  /* HVM thread */
       hb_gcCollectAll( HB_FALSE );
    HB_THREAD_END

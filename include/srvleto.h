@@ -276,6 +276,7 @@ typedef struct
    int               iLockTimeOut;            /* used for RDDI_AUTOLOCK; value >= 0; 0 = none ms */
    HB_FHANDLE        hSockPipe[ 2 ];          /* the magic pipe */
    HB_BOOL           bCloseConnection;        /* connection will be closed, e.g. after wrong login */
+   void *            pJmpBuf;                 /* jmp_buf of the running request: an internal error ends only this connection */
    HB_BOOL           bBeQuiet;                /* disable network answer for request; used by UDF functions */
    HB_BOOL           bRpcMode;                /* indicate an UDF running in an independent thread, own WA-set */
    HB_BOOL           bSetExclusive;           /* used by UDF: representing client set of _set_exclusive */
@@ -286,6 +287,8 @@ typedef struct
    HB_BOOL           bHaveUrgentTask;         /* flag is set by client when backup-mode was refused, cleared by server */
    HB_MAXINT *       pOpenHandles;            /* list of files opened by Leto_Fopen()/ Leto_FCreate() */
    HB_ULONG          ulOpenHandles;           /* number of open file handles */
+   void **           pVfFiles;                /* LETOCMD_vf: files opened by LETOF_VFOPEN(), index = id - 1 */
+   HB_ULONG          ulVfFiles;               /* allocated slots in pVfFiles */
 } USERSTRU, * PUSERSTRU;                      /* 544 */
 
 typedef struct

@@ -47,6 +47,40 @@
 
 #include "rddleto.h"
 
+/* link order safety. A program may define some of these Harbour functions
+   itself (some applications do). They live in own objects of the library
+   (source/client/letosplit_*.c, each one includes this file and keeps only one
+   function), so the linker takes such an object only when nobody else defines
+   the function. In this (main) object they are static and unused. */
+#ifndef LETOSPLIT_OBJECT
+   #define LETOSPLIT_GLOBAL
+#endif
+#ifndef LETOSPLIT_LETO_FCOPY
+   #define LETOSPLIT_LETO_FCOPY static HARBOUR HB_FUN_LETO_FCOPY ( void )
+#endif
+#ifndef LETOSPLIT_LETO_FCOPYTOSRV
+   #define LETOSPLIT_LETO_FCOPYTOSRV static HARBOUR HB_FUN_LETO_FCOPYTOSRV ( void )
+#endif
+#ifndef LETOSPLIT_LETO_FCOPYFROMSRV
+   #define LETOSPLIT_LETO_FCOPYFROMSRV static HARBOUR HB_FUN_LETO_FCOPYFROMSRV ( void )
+#endif
+#ifndef LETOSPLIT_LETO_DIRMAKE
+   #define LETOSPLIT_LETO_DIRMAKE static HARBOUR HB_FUN_LETO_DIRMAKE ( void )
+#endif
+#ifndef LETOSPLIT_LETO_TOGGLEZIP
+   #define LETOSPLIT_LETO_TOGGLEZIP static HARBOUR HB_FUN_LETO_TOGGLEZIP ( void )
+#endif
+#ifdef LETOSPLIT_OBJECT
+   #define LETOSPLIT_GLOBAL static
+   #define Leto_VarExprTest   letosplit_VarExprTest
+   #define Leto_VarExprCreate letosplit_VarExprCreate
+   #define Leto_VarExprSync   letosplit_VarExprSync
+   #define Leto_VarExprClear  letosplit_VarExprClear
+   /* split object: every other function is static */
+   #undef HB_FUNC
+   #define HB_FUNC( funcname ) static HARBOUR HB_FUN_##funcname ( void )
+#endif
+
 #ifndef __XHARBOUR__
    #define LETOVAR_TYPES    ( HB_IT_LOGICAL | HB_IT_NUMERIC | HB_IT_STRING | HB_IT_ARRAY | HB_IT_DATE )
 #else
@@ -163,7 +197,15 @@ static LETOCONNECTION * letoParseParam( const char * szParam, char * szFile )
    return pConnection;
 }
 
+static void LETO_FERROR_impl( void );
 HB_FUNC( LETO_FERROR )
+{
+   leto_mtxLock();
+   LETO_FERROR_impl();
+   leto_TraceFn( "leto_ferror" );
+   leto_mtxUnlock();
+}
+static void LETO_FERROR_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -190,7 +232,15 @@ HB_FUNC( LETO_FERROR )
       hb_retni( 0 );
 }
 
+static void LETO_FILE_impl( void );
 HB_FUNC( LETO_FILE )
+{
+   leto_mtxLock();
+   LETO_FILE_impl();
+   leto_TraceFn( "leto_file" );
+   leto_mtxUnlock();
+}
+static void LETO_FILE_impl( void )
 {
    LETOCONNECTION * pConnection;
    char szFile[ HB_PATH_MAX ];
@@ -215,7 +265,15 @@ HB_FUNC( LETO_FILE )
       hb_retl( HB_FALSE );
 }
 
+static void LETO_FILEMD5_impl( void );
 HB_FUNC( LETO_FILEMD5 )
+{
+   leto_mtxLock();
+   LETO_FILEMD5_impl();
+   leto_TraceFn( "leto_filemd5" );
+   leto_mtxUnlock();
+}
+static void LETO_FILEMD5_impl( void )
 {
    LETOCONNECTION * pConnection;
    char szFile[ HB_PATH_MAX ];
@@ -238,7 +296,15 @@ HB_FUNC( LETO_FILEMD5 )
    hb_retc_null();
 }
 
+static void LETO_FERASE_impl( void );
 HB_FUNC( LETO_FERASE )
+{
+   leto_mtxLock();
+   LETO_FERASE_impl();
+   leto_TraceFn( "leto_ferase" );
+   leto_mtxUnlock();
+}
+static void LETO_FERASE_impl( void )
 {
    LETOCONNECTION * pConnection;
    char szFile[ HB_PATH_MAX ];
@@ -254,7 +320,15 @@ HB_FUNC( LETO_FERASE )
       hb_retni( -1 );
 }
 
+static void LETO_FRENAME_impl( void );
 HB_FUNC( LETO_FRENAME )
+{
+   leto_mtxLock();
+   LETO_FRENAME_impl();
+   leto_TraceFn( "leto_frename" );
+   leto_mtxUnlock();
+}
+static void LETO_FRENAME_impl( void )
 {
    LETOCONNECTION * pConnection;
    char szFile[ HB_PATH_MAX ];
@@ -271,7 +345,15 @@ HB_FUNC( LETO_FRENAME )
       hb_retni( -1 );
 }
 
-HB_FUNC( LETO_FCOPY )
+static void LETO_FCOPY_impl( void );
+LETOSPLIT_LETO_FCOPY
+{
+   leto_mtxLock();
+   LETO_FCOPY_impl();
+   leto_TraceFn( "leto_fcopy" );
+   leto_mtxUnlock();
+}
+static void LETO_FCOPY_impl( void )
 {
    LETOCONNECTION * pConnection;
    char szFile[ HB_PATH_MAX ];
@@ -298,7 +380,15 @@ HB_FUNC( LETO_FCOPY )
       hb_retni( -1 );
 }
 
+static void LETO_FOPEN_impl( void );
 HB_FUNC( LETO_FOPEN )
+{
+   leto_mtxLock();
+   LETO_FOPEN_impl();
+   leto_TraceFn( "leto_fopen" );
+   leto_mtxUnlock();
+}
+static void LETO_FOPEN_impl( void )
 {
    if( hb_parclen( 1 ) )
    {
@@ -324,7 +414,15 @@ HB_FUNC( LETO_FOPEN )
    hb_retni( -1 );
 }
 
+static void LETO_FCREATE_impl( void );
 HB_FUNC( LETO_FCREATE )
+{
+   leto_mtxLock();
+   LETO_FCREATE_impl();
+   leto_TraceFn( "leto_fcreate" );
+   leto_mtxUnlock();
+}
+static void LETO_FCREATE_impl( void )
 {
    if( hb_parclen( 1 ) )
    {
@@ -350,7 +448,15 @@ HB_FUNC( LETO_FCREATE )
    hb_retni( -1 );
 }
 
+static void LETO_FCLOSE_impl( void );
 HB_FUNC( LETO_FCLOSE )
+{
+   leto_mtxLock();
+   LETO_FCLOSE_impl();
+   leto_TraceFn( "leto_fclose" );
+   leto_mtxUnlock();
+}
+static void LETO_FCLOSE_impl( void )
 {
    if( HB_ISNUM( 1 ) )
    {
@@ -370,7 +476,15 @@ HB_FUNC( LETO_FCLOSE )
    hb_retl( HB_FALSE );
 }
 
+static void LETO_FSEEK_impl( void );
 HB_FUNC( LETO_FSEEK )
+{
+   leto_mtxLock();
+   LETO_FSEEK_impl();
+   leto_TraceFn( "leto_fseek" );
+   leto_mtxUnlock();
+}
+static void LETO_FSEEK_impl( void )
 {
    if( HB_ISNUM( 1 ) && HB_ISNUM( 2 ) )
    {
@@ -380,7 +494,7 @@ HB_FUNC( LETO_FSEEK )
       {
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "FSeek", 5 );
+         hb_vmPushString( "Leto_FSeek", 10 );
          hb_vmPushNumInt( hb_parnint( 1 ) );
          hb_vmPushNumInt( hb_parnint( 2 ) );
          if( HB_ISNUM( 3 ) )
@@ -397,7 +511,15 @@ HB_FUNC( LETO_FSEEK )
    hb_retni( -1 );
 }
 
+static void LETO_FEOF_impl( void );
 HB_FUNC( LETO_FEOF )
+{
+   leto_mtxLock();
+   LETO_FEOF_impl();
+   leto_TraceFn( "leto_feof" );
+   leto_mtxUnlock();
+}
+static void LETO_FEOF_impl( void )
 {
    if( HB_ISNUM( 1 ) )
    {
@@ -407,7 +529,7 @@ HB_FUNC( LETO_FEOF )
       {
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "HB_FEOF", 7 );
+         hb_vmPushString( "Leto_FEof", 9 );
          hb_vmPushNumInt( hb_parnint( 1 ) );
          hb_vmDo( 2 );
          return;
@@ -417,7 +539,15 @@ HB_FUNC( LETO_FEOF )
    hb_retl( HB_TRUE );
 }
 
+static void LETO_FREAD_impl( void );
 HB_FUNC( LETO_FREAD )
+{
+   leto_mtxLock();
+   LETO_FREAD_impl();
+   leto_TraceFn( "leto_fread" );
+   leto_mtxUnlock();
+}
+static void LETO_FREAD_impl( void )
 {
    HB_MAXINT nHandle = hb_parnint( 1 );
    HB_SIZE   nLen = hb_parns( 3 ), nRead = 0;
@@ -435,7 +565,7 @@ HB_FUNC( LETO_FREAD )
 
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "HB_FReadLen", 11 );
+         hb_vmPushString( "Leto_FReadLen", 13 );
          hb_vmPushNumInt( nHandle );
          hb_vmPushNumInt( nLen );
          hb_vmDo( 3 );
@@ -452,30 +582,15 @@ HB_FUNC( LETO_FREAD )
    hb_retns( nRead );
 }
 
+static void LETO_FREADSTR_impl( void );
 HB_FUNC( LETO_FREADSTR )
 {
-   if( HB_ISNUM( 1 ) && HB_ISNUM( 2 ) )
-   {
-      PHB_DYNS  pDo = hb_dynsymFind( "LETO_UDF" );
-      HB_MAXINT nHandle = hb_parnint( 1 );
-      HB_SIZE   nLen = hb_parns( 2 );
-
-      if( pDo )
-      {
-         hb_vmPushDynSym( pDo );
-         hb_vmPushNil();
-         hb_vmPushString( "FReadStr", 8 );
-         hb_vmPushNumInt( nHandle );
-         hb_vmPushNumInt( nLen );
-         hb_vmDo( 3 );
-         return;
-      }
-   }
-
-   hb_retc_null();
+   leto_mtxLock();
+   LETO_FREADSTR_impl();
+   leto_TraceFn( "leto_freadstr" );
+   leto_mtxUnlock();
 }
-
-HB_FUNC( LETO_FREADLEN )
+static void LETO_FREADSTR_impl( void )
 {
    if( HB_ISNUM( 1 ) && HB_ISNUM( 2 ) )
    {
@@ -487,7 +602,7 @@ HB_FUNC( LETO_FREADLEN )
       {
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "HB_FReadLen", 11 );
+         hb_vmPushString( "Leto_FReadStr", 13 );
          hb_vmPushNumInt( nHandle );
          hb_vmPushNumInt( nLen );
          hb_vmDo( 3 );
@@ -498,7 +613,46 @@ HB_FUNC( LETO_FREADLEN )
    hb_retc_null();
 }
 
+static void LETO_FREADLEN_impl( void );
+HB_FUNC( LETO_FREADLEN )
+{
+   leto_mtxLock();
+   LETO_FREADLEN_impl();
+   leto_TraceFn( "leto_freadlen" );
+   leto_mtxUnlock();
+}
+static void LETO_FREADLEN_impl( void )
+{
+   if( HB_ISNUM( 1 ) && HB_ISNUM( 2 ) )
+   {
+      PHB_DYNS  pDo = hb_dynsymFind( "LETO_UDF" );
+      HB_MAXINT nHandle = hb_parnint( 1 );
+      HB_SIZE   nLen = hb_parns( 2 );
+
+      if( pDo )
+      {
+         hb_vmPushDynSym( pDo );
+         hb_vmPushNil();
+         hb_vmPushString( "Leto_FReadLen", 13 );
+         hb_vmPushNumInt( nHandle );
+         hb_vmPushNumInt( nLen );
+         hb_vmDo( 3 );
+         return;
+      }
+   }
+
+   hb_retc_null();
+}
+
+static void LETO_FWRITE_impl( void );
 HB_FUNC( LETO_FWRITE )
+{
+   leto_mtxLock();
+   LETO_FWRITE_impl();
+   leto_TraceFn( "leto_fwrite" );
+   leto_mtxUnlock();
+}
+static void LETO_FWRITE_impl( void )
 {
    if( HB_ISNUM( 1 ) && hb_parclen( 2 ) )
    {
@@ -509,7 +663,7 @@ HB_FUNC( LETO_FWRITE )
       {
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "FWrite", 6 );
+         hb_vmPushString( "Leto_FWrite", 11 );
          hb_vmPushNumInt( nHandle );
          hb_vmPushString( hb_parc( 2 ), hb_parclen( 2 ) );
          if( HB_ISNUM( 3 ) )
@@ -542,7 +696,15 @@ static void leto_BufferResize( LETOCONNECTION * pConnection )
    }
 }
 
+static void LETO_MEMOREAD_impl( void );
 HB_FUNC( LETO_MEMOREAD )
+{
+   leto_mtxLock();
+   LETO_MEMOREAD_impl();
+   leto_TraceFn( "leto_memoread" );
+   leto_mtxUnlock();
+}
+static void LETO_MEMOREAD_impl( void )
 {
    LETOCONNECTION * pConnection;
    char     szFile[ HB_PATH_MAX ];
@@ -606,7 +768,15 @@ HB_FUNC( LETO_FILEREAD )  /* ( cFile, 0 [ nStart ], 0 == all [ nLen ], @cBuf ) *
    hb_retnl( -1 );
 }
 
+static void LETO_MEMOWRITE_impl( void );
 HB_FUNC( LETO_MEMOWRITE )
+{
+   leto_mtxLock();
+   LETO_MEMOWRITE_impl();
+   leto_TraceFn( "leto_memowrite" );
+   leto_mtxUnlock();
+}
+static void LETO_MEMOWRITE_impl( void )
 {
    LETOCONNECTION * pConnection;
    char szFile[ HB_PATH_MAX ];
@@ -641,7 +811,7 @@ HB_FUNC( LETO_FILEWRITE )  /* ( cFile, 0 [ nStart ], cBuf ) */
 
 #if ! defined( __HARBOUR30__ )
 
-HB_FUNC( LETO_FCOPYTOSRV )  /* ( cFileLocal, cFileServer, nStepSize ) */
+LETOSPLIT_LETO_FCOPYTOSRV  /* ( cFileLocal, cFileServer, nStepSize ) */
 {
    HB_BOOL fSuccess = HB_FALSE;
 
@@ -692,7 +862,7 @@ HB_FUNC( LETO_FCOPYTOSRV )  /* ( cFileLocal, cFileServer, nStepSize ) */
    hb_retl( fSuccess );
 }
 
-HB_FUNC( LETO_FCOPYFROMSRV )  /* ( cFileLocal, cFileServer, nStepSize ) */
+LETOSPLIT_LETO_FCOPYFROMSRV  /* ( cFileLocal, cFileServer, nStepSize ) */
 {
    HB_BOOL fSuccess = HB_FALSE;
 
@@ -746,12 +916,28 @@ HB_FUNC( LETO_FCOPYFROMSRV )  /* ( cFileLocal, cFileServer, nStepSize ) */
 
 #else  /* dummies for v3.0 */
 
-HB_FUNC( LETO_FCOPYTOSRV )
+static void LETO_FCOPYTOSRV_impl( void );
+LETOSPLIT_LETO_FCOPYTOSRV
+{
+   leto_mtxLock();
+   LETO_FCOPYTOSRV_impl();
+   leto_TraceFn( "leto_fcopytosrv" );
+   leto_mtxUnlock();
+}
+static void LETO_FCOPYTOSRV_impl( void )
 {
    hb_retl( HB_FALSE );
 }
 
-HB_FUNC( LETO_FCOPYFROMSRV )
+static void LETO_FCOPYFROMSRV_impl( void );
+LETOSPLIT_LETO_FCOPYFROMSRV
+{
+   leto_mtxLock();
+   LETO_FCOPYFROMSRV_impl();
+   leto_TraceFn( "leto_fcopyfromsrv" );
+   leto_mtxUnlock();
+}
+static void LETO_FCOPYFROMSRV_impl( void )
 {
    hb_retl( HB_FALSE );
 }
@@ -948,7 +1134,15 @@ HB_FUNC( LETO_DIRECTORY )  /* ( cPathSpec, cnAttributes ) */
 }
 #endif
 
-HB_FUNC( LETO_DIRMAKE )
+static void LETO_DIRMAKE_impl( void );
+LETOSPLIT_LETO_DIRMAKE
+{
+   leto_mtxLock();
+   LETO_DIRMAKE_impl();
+   leto_TraceFn( "leto_dirmake" );
+   leto_mtxUnlock();
+}
+static void LETO_DIRMAKE_impl( void )
 {
    LETOCONNECTION * pConnection;
    char szFile[ HB_PATH_MAX ];
@@ -967,7 +1161,15 @@ HB_FUNC( LETO_DIRMAKE )
 /* compatibility to former function name */
 HB_FUNC_TRANSLATE( LETO_MAKEDIR, LETO_DIRMAKE )
 
+static void LETO_DIREXIST_impl( void );
 HB_FUNC( LETO_DIREXIST )
+{
+   leto_mtxLock();
+   LETO_DIREXIST_impl();
+   leto_TraceFn( "leto_direxist" );
+   leto_mtxUnlock();
+}
+static void LETO_DIREXIST_impl( void )
 {
    LETOCONNECTION * pConnection;
    char szFile[ HB_PATH_MAX ];
@@ -978,7 +1180,15 @@ HB_FUNC( LETO_DIREXIST )
       hb_retl( HB_FALSE );
 }
 
+static void LETO_DIRREMOVE_impl( void );
 HB_FUNC( LETO_DIRREMOVE )
+{
+   leto_mtxLock();
+   LETO_DIRREMOVE_impl();
+   leto_TraceFn( "leto_dirremove" );
+   leto_mtxUnlock();
+}
+static void LETO_DIRREMOVE_impl( void )
 {
    LETOCONNECTION * pConnection;
    char szFile[ HB_PATH_MAX ];
@@ -1019,7 +1229,15 @@ static int Leto_MgID( LETOCONNECTION * pConnection, HB_BOOL fRefresh )
    return iRet;
 }
 
+static void LETO_CONNECT_impl( void );
 HB_FUNC( LETO_CONNECT )
+{
+   leto_mtxLock();
+   LETO_CONNECT_impl();
+   leto_TraceFn( "leto_connect" );
+   leto_mtxUnlock();
+}
+static void LETO_CONNECT_impl( void )
 {
    const char * szUser = hb_parclen( 2 ) ? hb_parc( 2 ) : NULL;
    const char * szPass = hb_parclen( 3 ) ? hb_parc( 3 ) : NULL;
@@ -1046,7 +1264,15 @@ HB_FUNC( LETO_CONNECT )
    hb_retni( iRet );
 }
 
+static void LETO_DISCONNECT_impl( void );
 HB_FUNC( LETO_DISCONNECT )
+{
+   leto_mtxLock();
+   LETO_DISCONNECT_impl();
+   leto_TraceFn( "leto_disconnect" );
+   leto_mtxUnlock();
+}
+static void LETO_DISCONNECT_impl( void )
 {
    LETOCONNECTION * pConnection = leto_getConnection( hb_parc( 1 ) );
 
@@ -1065,7 +1291,15 @@ HB_FUNC( LETO_DISCONNECT )
       hb_retl( HB_FALSE );
 }
 
+static void LETO_NEEDRESYNC_impl( void );
 HB_FUNC( LETO_NEEDRESYNC )
+{
+   leto_mtxLock();
+   LETO_NEEDRESYNC_impl();
+   leto_TraceFn( "leto_needresync" );
+   leto_mtxUnlock();
+}
+static void LETO_NEEDRESYNC_impl( void )
 {
       LETOCONNECTION * pConnection = letoGetCurrConn();
 
@@ -1074,7 +1308,15 @@ HB_FUNC( LETO_NEEDRESYNC )
       pConnection->fMustResync );
 }
 
+static void LETO_SETPATH_impl( void );
 HB_FUNC( LETO_SETPATH )
+{
+   leto_mtxLock();
+   LETO_SETPATH_impl();
+   leto_TraceFn( "leto_setpath" );
+   leto_mtxUnlock();
+}
+static void LETO_SETPATH_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
    HB_set_enum setId = HB_ISLOG( 2 ) && hb_parl( 2 ) ? HB_SET_DEFAULT : HB_SET_PATH;
@@ -1123,7 +1365,15 @@ HB_FUNC( LETO_SETPATH )
       hb_retc( ";" );
 }
 
+static void LETO_SETCONNECTLOOKUP_impl( void );
 HB_FUNC( LETO_SETCONNECTLOOKUP )
+{
+   leto_mtxLock();
+   LETO_SETCONNECTLOOKUP_impl();
+   leto_TraceFn( "leto_setconnectlookup" );
+   leto_mtxUnlock();
+}
+static void LETO_SETCONNECTLOOKUP_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
 
@@ -1139,7 +1389,15 @@ HB_FUNC( LETO_SETCONNECTLOOKUP )
 }
 
 /* valid "//IP:port/" is needed, else no connection changed */
+static void LETO_SETCURRENTCONNECTION_impl( void );
 HB_FUNC( LETO_SETCURRENTCONNECTION )
+{
+   leto_mtxLock();
+   LETO_SETCURRENTCONNECTION_impl();
+   leto_TraceFn( "leto_setcurrentconnection" );
+   leto_mtxUnlock();
+}
+static void LETO_SETCURRENTCONNECTION_impl( void )
 {
    LETOCONNECTION * pConnBefore = ( HB_ISLOG( 2 ) && hb_parl( 2 ) ) ? letoGetCurrConn() : NULL;
    LETOCONNECTION * pConnection = leto_getConnection( hb_parc( 1 ) );
@@ -1168,7 +1426,15 @@ HB_FUNC( LETO_SETCURRENTCONNECTION )
 HB_FUNC_TRANSLATE( LETO_GETCURRENTCONNECTION, LETO_SETCURRENTCONNECTION )
 
 /* redirected to RDDINFO [ request in letostd.ch ]; pConnection->iLockTimeOut */
+static void LETO_SETLOCKTIMEOUT_impl( void );
 HB_FUNC( LETO_SETLOCKTIMEOUT )
+{
+   leto_mtxLock();
+   LETO_SETLOCKTIMEOUT_impl();
+   leto_TraceFn( "leto_setlocktimeout" );
+   leto_mtxUnlock();
+}
+static void LETO_SETLOCKTIMEOUT_impl( void )
 {
    PHB_DYNS pDo = hb_dynsymFind( "RDDINFO" );
 
@@ -1187,7 +1453,15 @@ HB_FUNC( LETO_SETLOCKTIMEOUT )
    }
 }
 
+static void LETO_GETSERVERMODE_impl( void );
 HB_FUNC( LETO_GETSERVERMODE )
+{
+   leto_mtxLock();
+   LETO_GETSERVERMODE_impl();
+   leto_TraceFn( "leto_getservermode" );
+   leto_mtxUnlock();
+}
+static void LETO_GETSERVERMODE_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1197,7 +1471,15 @@ HB_FUNC( LETO_GETSERVERMODE )
       hb_retni( 0 );
 }
 
+static void LETO_GETCLIENTMODE_impl( void );
 HB_FUNC( LETO_GETCLIENTMODE )
+{
+   leto_mtxLock();
+   LETO_GETCLIENTMODE_impl();
+   leto_TraceFn( "leto_getclientmode" );
+   leto_mtxUnlock();
+}
+static void LETO_GETCLIENTMODE_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    char szMode[ HB_PATH_MAX ];
@@ -1232,7 +1514,15 @@ HB_FUNC( LETO_GETCLIENTMODE )
    hb_retc( szMode );
 }
 
+static void LETO_GETSERVERVERSION_impl( void );
 HB_FUNC( LETO_GETSERVERVERSION )
+{
+   leto_mtxLock();
+   LETO_GETSERVERVERSION_impl();
+   leto_TraceFn( "leto_getserverversion" );
+   leto_mtxUnlock();
+}
+static void LETO_GETSERVERVERSION_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1242,17 +1532,41 @@ HB_FUNC( LETO_GETSERVERVERSION )
       hb_retc( "" );
 }
 
+static void LETO_CPUCORES_impl( void );
 HB_FUNC( LETO_CPUCORES )
+{
+   leto_mtxLock();
+   LETO_CPUCORES_impl();
+   leto_TraceFn( "leto_cpucores" );
+   leto_mtxUnlock();
+}
+static void LETO_CPUCORES_impl( void )
 {
    hb_retni( leto_CPUCores() );
 }
 
+static void LETO_CPULOAD_impl( void );
 HB_FUNC( LETO_CPULOAD )
+{
+   leto_mtxLock();
+   LETO_CPULOAD_impl();
+   leto_TraceFn( "leto_cpuload" );
+   leto_mtxUnlock();
+}
+static void LETO_CPULOAD_impl( void )
 {
    hb_retni( leto_CPULoad() );
 }
 
+static void LETO_MILLISEC_impl( void );
 HB_FUNC( LETO_MILLISEC )
+{
+   leto_mtxLock();
+   LETO_MILLISEC_impl();
+   leto_TraceFn( "leto_millisec" );
+   leto_mtxUnlock();
+}
+static void LETO_MILLISEC_impl( void )
 {
    hb_retnll( leto_MilliSec() );
 }
@@ -1262,7 +1576,15 @@ static const char * LetoFindCmdItem( const char * ptr )
    return ptr ? strchr( ptr, ';' ) : NULL;
 }
 
+static void LETO_MGGETINFO_impl( void );
 HB_FUNC( LETO_MGGETINFO )
+{
+   leto_mtxLock();
+   LETO_MGGETINFO_impl();
+   leto_TraceFn( "leto_mggetinfo" );
+   leto_mtxUnlock();
+}
+static void LETO_MGGETINFO_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1298,7 +1620,15 @@ HB_FUNC( LETO_MGGETINFO )
    }
 }
 
+static void LETO_MGSYSINFO_impl( void );
 HB_FUNC( LETO_MGSYSINFO )
+{
+   leto_mtxLock();
+   LETO_MGSYSINFO_impl();
+   leto_TraceFn( "leto_mgsysinfo" );
+   leto_mtxUnlock();
+}
+static void LETO_MGSYSINFO_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1334,7 +1664,15 @@ HB_FUNC( LETO_MGSYSINFO )
    }
 }
 
+static void LETO_MGGETUSERS_impl( void );
 HB_FUNC( LETO_MGGETUSERS )
+{
+   leto_mtxLock();
+   LETO_MGGETUSERS_impl();
+   leto_TraceFn( "leto_mggetusers" );
+   leto_mtxUnlock();
+}
+static void LETO_MGGETUSERS_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1392,7 +1730,15 @@ HB_FUNC( LETO_MGGETUSERS )
    }
 }
 
+static void LETO_MGGETTABLES_impl( void );
 HB_FUNC( LETO_MGGETTABLES )
+{
+   leto_mtxLock();
+   LETO_MGGETTABLES_impl();
+   leto_TraceFn( "leto_mggettables" );
+   leto_mtxUnlock();
+}
+static void LETO_MGGETTABLES_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1453,7 +1799,15 @@ HB_FUNC( LETO_MGGETTABLES )
    }
 }
 
+static void LETO_MGGETINDEX_impl( void );
 HB_FUNC( LETO_MGGETINDEX )
+{
+   leto_mtxLock();
+   LETO_MGGETINDEX_impl();
+   leto_TraceFn( "leto_mggetindex" );
+   leto_mtxUnlock();
+}
+static void LETO_MGGETINDEX_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1518,7 +1872,15 @@ HB_FUNC( LETO_MGGETINDEX )
    }
 }
 
+static void LETO_MGGETLOCKS_impl( void );
 HB_FUNC( LETO_MGGETLOCKS )
+{
+   leto_mtxLock();
+   LETO_MGGETLOCKS_impl();
+   leto_TraceFn( "leto_mggetlocks" );
+   leto_mtxUnlock();
+}
+static void LETO_MGGETLOCKS_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1581,7 +1943,15 @@ HB_FUNC( LETO_MGGETLOCKS )
    }
 }
 
+static void LETO_MGLOG_impl( void );
 HB_FUNC( LETO_MGLOG )
+{
+   leto_mtxLock();
+   LETO_MGLOG_impl();
+   leto_TraceFn( "leto_mglog" );
+   leto_mtxUnlock();
+}
+static void LETO_MGLOG_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1614,7 +1984,15 @@ HB_FUNC( LETO_MGLOG )
    hb_retc_null();
 }
 
+static void LETO_MGID_impl( void );
 HB_FUNC( LETO_MGID )
+{
+   leto_mtxLock();
+   LETO_MGID_impl();
+   leto_TraceFn( "leto_mgid" );
+   leto_mtxUnlock();
+}
+static void LETO_MGID_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
    int iRet = -1;
@@ -1625,7 +2003,15 @@ HB_FUNC( LETO_MGID )
    hb_retni( iRet );
 }
 
+static void LETO_MGKILL_impl( void );
 HB_FUNC( LETO_MGKILL )
+{
+   leto_mtxLock();
+   LETO_MGKILL_impl();
+   leto_TraceFn( "leto_mgkill" );
+   leto_mtxUnlock();
+}
+static void LETO_MGKILL_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    int iRet = -2;
@@ -1649,7 +2035,15 @@ HB_FUNC( LETO_MGKILL )
    hb_retni( iRet );
 }
 
+static void LETO_MGGETTIME_impl( void );
 HB_FUNC( LETO_MGGETTIME )
+{
+   leto_mtxLock();
+   LETO_MGGETTIME_impl();
+   leto_TraceFn( "leto_mggettime" );
+   leto_mtxUnlock();
+}
+static void LETO_MGGETTIME_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1688,7 +2082,15 @@ HB_FUNC( LETO_MGGETTIME )
    }
 }
 
+static void LETO_PING_impl( void );
 HB_FUNC( LETO_PING )
+{
+   leto_mtxLock();
+   LETO_PING_impl();
+   leto_TraceFn( "leto_ping" );
+   leto_mtxUnlock();
+}
+static void LETO_PING_impl( void )
 {
    LETOCONNECTION * pConnection = leto_getConnection( hb_parc( 1 ) );
 
@@ -1700,7 +2102,15 @@ HB_FUNC( LETO_PING )
       hb_retl( HB_FALSE );
 }
 
+static void LETO_USERADD_impl( void );
 HB_FUNC( LETO_USERADD )
+{
+   leto_mtxLock();
+   LETO_USERADD_impl();
+   leto_TraceFn( "leto_useradd" );
+   leto_mtxUnlock();
+}
+static void LETO_USERADD_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
    char             szData[ 128 ];
@@ -1742,7 +2152,15 @@ HB_FUNC( LETO_USERADD )
    hb_retl( HB_FALSE );
 }
 
+static void LETO_USERDELETE_impl( void );
 HB_FUNC( LETO_USERDELETE )
+{
+   leto_mtxLock();
+   LETO_USERDELETE_impl();
+   leto_TraceFn( "leto_userdelete" );
+   leto_mtxUnlock();
+}
+static void LETO_USERDELETE_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
    char szData[ 96 ];
@@ -1763,7 +2181,15 @@ HB_FUNC( LETO_USERDELETE )
    hb_retl( HB_FALSE );
 }
 
+static void LETO_USERPASSWD_impl( void );
 HB_FUNC( LETO_USERPASSWD )
+{
+   leto_mtxLock();
+   LETO_USERPASSWD_impl();
+   leto_TraceFn( "leto_userpasswd" );
+   leto_mtxUnlock();
+}
+static void LETO_USERPASSWD_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
    char     szData[ 128 ];
@@ -1801,7 +2227,15 @@ HB_FUNC( LETO_USERPASSWD )
    hb_retl( HB_FALSE );
 }
 
+static void LETO_USERRIGHTS_impl( void );
 HB_FUNC( LETO_USERRIGHTS )
+{
+   leto_mtxLock();
+   LETO_USERRIGHTS_impl();
+   leto_TraceFn( "leto_userrights" );
+   leto_mtxUnlock();
+}
+static void LETO_USERRIGHTS_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
    char szData[ 96 ];
@@ -1822,7 +2256,15 @@ HB_FUNC( LETO_USERRIGHTS )
    hb_retl( HB_FALSE );
 }
 
+static void LETO_USERFLUSH_impl( void );
 HB_FUNC( LETO_USERFLUSH )
+{
+   leto_mtxLock();
+   LETO_USERFLUSH_impl();
+   leto_TraceFn( "leto_userflush" );
+   leto_mtxUnlock();
+}
+static void LETO_USERFLUSH_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
    char szData[ 24 ];
@@ -1840,7 +2282,15 @@ HB_FUNC( LETO_USERFLUSH )
    hb_retl( HB_FALSE );
 }
 
+static void LETO_USERGETRIGHTS_impl( void );
 HB_FUNC( LETO_USERGETRIGHTS )
+{
+   leto_mtxLock();
+   LETO_USERGETRIGHTS_impl();
+   leto_TraceFn( "leto_usergetrights" );
+   leto_mtxUnlock();
+}
+static void LETO_USERGETRIGHTS_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -1850,7 +2300,15 @@ HB_FUNC( LETO_USERGETRIGHTS )
       hb_retc_null();
 }
 
+static void LETO_LOCKCONN_impl( void );
 HB_FUNC( LETO_LOCKCONN )
+{
+   leto_mtxLock();
+   LETO_LOCKCONN_impl();
+   leto_TraceFn( "leto_lockconn" );
+   leto_mtxUnlock();
+}
+static void LETO_LOCKCONN_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
 
@@ -1870,7 +2328,15 @@ HB_FUNC( LETO_LOCKCONN )
    hb_retl( HB_FALSE );
 }
 
+static void LETO_LOCKLOCK_impl( void );
 HB_FUNC( LETO_LOCKLOCK )
+{
+   leto_mtxLock();
+   LETO_LOCKLOCK_impl();
+   leto_TraceFn( "leto_locklock" );
+   leto_mtxUnlock();
+}
+static void LETO_LOCKLOCK_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
 
@@ -1894,7 +2360,15 @@ HB_FUNC( LETO_LOCKLOCK )
    hb_retl( HB_FALSE );
 }
 
+static void LETO_LOGTOGGLE_impl( void );
 HB_FUNC( LETO_LOGTOGGLE )
+{
+   leto_mtxLock();
+   LETO_LOGTOGGLE_impl();
+   leto_TraceFn( "leto_logtoggle" );
+   leto_mtxUnlock();
+}
+static void LETO_LOGTOGGLE_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
 
@@ -1914,7 +2388,15 @@ HB_FUNC( LETO_LOGTOGGLE )
 }
 
 /* best done as solely user with a locked server -- szActions letters: +*ARMCDIOST */
+static void LETO_LOGREPLAY_impl( void );
 HB_FUNC( LETO_LOGREPLAY )
+{
+   leto_mtxLock();
+   LETO_LOGREPLAY_impl();
+   leto_TraceFn( "leto_logreplay" );
+   leto_mtxUnlock();
+}
+static void LETO_LOGREPLAY_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
 
@@ -1939,7 +2421,15 @@ HB_FUNC( LETO_LOGREPLAY )
    hb_retni( -1 );
 }
 
+static void LETO_LOGREQUEST_impl( void );
 HB_FUNC( LETO_LOGREQUEST )
+{
+   leto_mtxLock();
+   LETO_LOGREQUEST_impl();
+   leto_TraceFn( "leto_logrequest" );
+   leto_mtxUnlock();
+}
+static void LETO_LOGREQUEST_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
 
@@ -1996,7 +2486,15 @@ HB_FUNC( LETO_LOGREQUEST )
    hb_retc_null();
 }
 
+static void LETO_STRTOHEX_impl( void );
 HB_FUNC( LETO_STRTOHEX )
+{
+   leto_mtxLock();
+   LETO_STRTOHEX_impl();
+   leto_TraceFn( "leto_strtohex" );
+   leto_mtxUnlock();
+}
+static void LETO_STRTOHEX_impl( void )
 {
    const char * ptri = hb_parc( 1 );
    int          iLen = hb_parclen( 1 );
@@ -2012,7 +2510,15 @@ HB_FUNC( LETO_STRTOHEX )
       hb_retc_null();
 }
 
+static void LETO_HEXTOSTR_impl( void );
 HB_FUNC( LETO_HEXTOSTR )
+{
+   leto_mtxLock();
+   LETO_HEXTOSTR_impl();
+   leto_TraceFn( "leto_hextostr" );
+   leto_mtxUnlock();
+}
+static void LETO_HEXTOSTR_impl( void )
 {
    const char * ptri = hb_parc( 1 );
    int          iLen = hb_parclen( 1 );
@@ -2028,7 +2534,15 @@ HB_FUNC( LETO_HEXTOSTR )
       hb_retc_null();
 }
 
+static void LETO_ENCRYPT_impl( void );
 HB_FUNC( LETO_ENCRYPT )
+{
+   leto_mtxLock();
+   LETO_ENCRYPT_impl();
+   leto_TraceFn( "leto_encrypt" );
+   leto_mtxUnlock();
+}
+static void LETO_ENCRYPT_impl( void )
 {
    const char * psSrc = hb_parc( 1 );
    HB_ULONG     ulLen = hb_parclen( 1 );
@@ -2061,7 +2575,15 @@ HB_FUNC( LETO_ENCRYPT )
       leto_cryptReset( HB_TRUE );
 }
 
+static void LETO_DECRYPT_impl( void );
 HB_FUNC( LETO_DECRYPT )
+{
+   leto_mtxLock();
+   LETO_DECRYPT_impl();
+   leto_TraceFn( "leto_decrypt" );
+   leto_mtxUnlock();
+}
+static void LETO_DECRYPT_impl( void )
 {
    const char * psSrc = hb_parc( 1 );
    HB_ULONG     ulLen = hb_parclen( 1 );
@@ -2094,7 +2616,15 @@ HB_FUNC( LETO_DECRYPT )
       leto_cryptReset( HB_TRUE );
 }
 
+static void LETO_HASH_impl( void );
 HB_FUNC( LETO_HASH )
+{
+   leto_mtxLock();
+   LETO_HASH_impl();
+   leto_TraceFn( "leto_hash" );
+   leto_mtxUnlock();
+}
+static void LETO_HASH_impl( void )
 {
    if( hb_parclen( 1 ) )
    {
@@ -2110,12 +2640,28 @@ HB_FUNC( LETO_HASH )
       hb_retni( 0 );
 }
 
+static void LETO_CRYPTRESET_impl( void );
 HB_FUNC( LETO_CRYPTRESET )
+{
+   leto_mtxLock();
+   LETO_CRYPTRESET_impl();
+   leto_TraceFn( "leto_cryptreset" );
+   leto_mtxUnlock();
+}
+static void LETO_CRYPTRESET_impl( void )
 {
    leto_cryptReset( HB_TRUE );
 }
 
-HB_FUNC( LETO_TOGGLEZIP )
+static void LETO_TOGGLEZIP_impl( void );
+LETOSPLIT_LETO_TOGGLEZIP
+{
+   leto_mtxLock();
+   LETO_TOGGLEZIP_impl();
+   leto_TraceFn( "leto_togglezip" );
+   leto_mtxUnlock();
+}
+static void LETO_TOGGLEZIP_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
 
@@ -2343,7 +2889,15 @@ static PHB_ITEM Leto_VarGet( LETOCONNECTION * pCurrentConn, const char * szGroup
 /*
  * LETO_VARGET( cGroupName, cVarName ) --> xValue
  */
+static void LETO_VARGET_impl( void );
 HB_FUNC( LETO_VARGET )
+{
+   leto_mtxLock();
+   LETO_VARGET_impl();
+   leto_TraceFn( "leto_varget" );
+   leto_mtxUnlock();
+}
+static void LETO_VARGET_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    PHB_ITEM pValue = NULL;
@@ -2366,21 +2920,45 @@ HB_FUNC( LETO_VARGET )
 #ifndef LETO_NO_MT
 
 /* retrieves THREAD LOCAL last leto_Var[Set|Inc|Dec] *value* */
+static void LETO_VARGETCACHED_impl( void );
 HB_FUNC( LETO_VARGETCACHED )
+{
+   leto_mtxLock();
+   LETO_VARGETCACHED_impl();
+   leto_TraceFn( "leto_vargetcached" );
+   leto_mtxUnlock();
+}
+static void LETO_VARGETCACHED_impl( void )
 {
    /* hb_itemReturn( leto_GetVarCached() ); */
    hb_itemReturn( *( PHB_ITEM * ) hb_stackGetTSD( &s_TSDitem ) );   /* do not ! release */
 }
 #else
 
+static void LETO_VARGETCACHED_impl( void );
 HB_FUNC( LETO_VARGETCACHED )
+{
+   leto_mtxLock();
+   LETO_VARGETCACHED_impl();
+   leto_TraceFn( "leto_vargetcached" );
+   leto_mtxUnlock();
+}
+static void LETO_VARGETCACHED_impl( void )
 {
    hb_itemReturn( s_TSDitem );   /* do not ! release */
 }
 
 #endif
 
+static void LETO_VARGETSAVE_impl( void );
 HB_FUNC( LETO_VARGETSAVE )
+{
+   leto_mtxLock();
+   LETO_VARGETSAVE_impl();
+   leto_TraceFn( "leto_vargetsave" );
+   leto_mtxUnlock();
+}
+static void LETO_VARGETSAVE_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    PHB_ITEM pValue = NULL;
@@ -2405,7 +2983,15 @@ HB_FUNC( LETO_VARGETSAVE )
 /*
  * LETO_VARINCR( cGroupName, cVarName[, nFlags, nIncr ) --> nValue
  */
+static void LETO_VARINCR_impl( void );
 HB_FUNC( LETO_VARINCR )
+{
+   leto_mtxLock();
+   LETO_VARINCR_impl();
+   leto_TraceFn( "leto_varincr" );
+   leto_mtxUnlock();
+}
+static void LETO_VARINCR_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    HB_LONG          lValue;
@@ -2444,7 +3030,15 @@ HB_FUNC( LETO_VARINCR )
 /*
  * LETO_VARDECR( cGroupName, cVarName[, nFlags, nDecrement ) --> nValue
  */
+static void LETO_VARDECR_impl( void );
 HB_FUNC( LETO_VARDECR )
+{
+   leto_mtxLock();
+   LETO_VARDECR_impl();
+   leto_TraceFn( "leto_vardecr" );
+   leto_mtxUnlock();
+}
+static void LETO_VARDECR_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    HB_LONG          lValue;
@@ -2480,7 +3074,117 @@ HB_FUNC( LETO_VARDECR )
    hb_ret();
 }
 
+/* Server-wide named mutexes, shared by all connections of the server */
+
+#define LETO_MUTEX_SLICE  200   /* ms per server request while waiting */
+
+static HB_BOOL leto_MutexName( int iParam )
+{
+   return hb_parclen( iParam ) > 0 && hb_parclen( iParam ) <= 255 && ! strchr( hb_parc( iParam ), ';' );
+}
+
+static void leto_MutexTrace( const char * szName )
+{
+   leto_mtxLock();
+   leto_TraceFn( szName );
+   leto_mtxUnlock();
+}
+
+/* one request under the client lib mutex */
+static int leto_MutexDo( char cSub, const char * szName, unsigned long ulWait )
+{
+   LETOCONNECTION * pCurrentConn;
+   int              iRet = -2;
+
+   leto_mtxLock();
+   pCurrentConn = letoGetCurrConn();
+   if( pCurrentConn )
+      iRet = LetoMutex( pCurrentConn, cSub, szName, ulWait );
+   leto_mtxUnlock();
+
+   return iRet;
+}
+
+/* LETO_MUTEXCREATE( cName ) ==> lOk -- .F. if it already exists */
+HB_FUNC( LETO_MUTEXCREATE )
+{
+   hb_retl( leto_MutexName( 1 ) && leto_MutexDo( LETOSUB_mcreat, hb_parc( 1 ), 0 ) == 1 );
+   leto_MutexTrace( "leto_mutexcreate" );
+}
+
+/* LETO_MUTEXLOCK( cName [, nTimeoutMs ] ) ==> lOk -- 0 or omitted = wait forever.
+   Waits in short server requests, releasing the client lib mutex between them,
+   so other threads of the application keep working meanwhile. */
+HB_FUNC( LETO_MUTEXLOCK )
+{
+   HB_BOOL fRet = HB_FALSE;
+
+   if( leto_MutexName( 1 ) )
+   {
+      char *         szName = hb_strdup( hb_parc( 1 ) );  /* parameter stays valid, but be safe */
+      HB_MAXINT      nTimeOut = hb_parnint( 2 );
+      HB_MAXUINT     nStart = hb_dateMilliSeconds();
+      unsigned long  ulSlice;
+      int            iRes;
+
+      if( nTimeOut < 0 )
+         nTimeOut = 0;
+      for( ;; )
+      {
+         ulSlice = LETO_MUTEX_SLICE;
+         if( nTimeOut )
+         {
+            HB_MAXUINT nElapsed = hb_dateMilliSeconds() - nStart;
+
+            if( nElapsed >= ( HB_MAXUINT ) nTimeOut )
+               ulSlice = 0;  /* last chance: immediate try */
+            else if( ( HB_MAXUINT ) nTimeOut - nElapsed < ulSlice )
+               ulSlice = ( unsigned long ) ( ( HB_MAXUINT ) nTimeOut - nElapsed );
+         }
+         iRes = leto_MutexDo( LETOSUB_mlock, szName, ulSlice );
+         if( iRes != -1 || ( nTimeOut && ulSlice == 0 ) || hb_vmRequestQuery() )
+            break;
+         /* give other threads waiting for the client lib mutex a real chance,
+            an immediate re-lock would starve them */
+         hb_threadReleaseCPU();
+      }
+      fRet = ( iRes == 1 );
+      hb_xfree( szName );
+   }
+   hb_retl( fRet );
+   leto_MutexTrace( "leto_mutexlock" );
+}
+
+/* LETO_MUTEXTRYLOCK( cName ) ==> lLocked -- never waits */
+HB_FUNC( LETO_MUTEXTRYLOCK )
+{
+   hb_retl( leto_MutexName( 1 ) && leto_MutexDo( LETOSUB_mtry, hb_parc( 1 ), 0 ) == 1 );
+   leto_MutexTrace( "leto_mutextrylock" );
+}
+
+/* LETO_MUTEXUNLOCK( cName ) ==> lOk -- only the owner can unlock */
+HB_FUNC( LETO_MUTEXUNLOCK )
+{
+   hb_retl( leto_MutexName( 1 ) && leto_MutexDo( LETOSUB_munlock, hb_parc( 1 ), 0 ) == 1 );
+   leto_MutexTrace( "leto_mutexunlock" );
+}
+
+/* LETO_MUTEXDESTROY( cName ) ==> lOk -- .F. if locked by another connection */
+HB_FUNC( LETO_MUTEXDESTROY )
+{
+   hb_retl( leto_MutexName( 1 ) && leto_MutexDo( LETOSUB_mdestroy, hb_parc( 1 ), 0 ) == 1 );
+   leto_MutexTrace( "leto_mutexdestroy" );
+}
+
+static void LETO_VARDEL_impl( void );
 HB_FUNC( LETO_VARDEL )
+{
+   leto_mtxLock();
+   LETO_VARDEL_impl();
+   leto_TraceFn( "leto_vardel" );
+   leto_mtxUnlock();
+}
+static void LETO_VARDEL_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -2506,7 +3210,15 @@ HB_FUNC( LETO_VARDEL )
    hb_retl( HB_FALSE );
 }
 
+static void LETO_VARGETLIST_impl( void );
 HB_FUNC( LETO_VARGETLIST )
+{
+   leto_mtxLock();
+   LETO_VARGETLIST_impl();
+   leto_TraceFn( "leto_vargetlist" );
+   leto_mtxUnlock();
+}
+static void LETO_VARGETLIST_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    const char * ptr;
@@ -2628,7 +3340,15 @@ HB_FUNC( LETO_VARGETLIST )
 
 #ifndef __XHARBOUR__
 /* hb_socketGetIFaces() need two extern lib in Windows, e.g. iphlpapi and ws2_32  */
+static void LETO_GETLOCALIP_impl( void );
 HB_FUNC( LETO_GETLOCALIP )
+{
+   leto_mtxLock();
+   LETO_GETLOCALIP_impl();
+   leto_TraceFn( "leto_getlocalip" );
+   leto_mtxUnlock();
+}
+static void LETO_GETLOCALIP_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -2674,7 +3394,15 @@ HB_FUNC( LETO_GETLOCALIP )
 }
 #endif
 
+static void LETO_ADDCDPTRANSLATE_impl( void );
 HB_FUNC( LETO_ADDCDPTRANSLATE )
+{
+   leto_mtxLock();
+   LETO_ADDCDPTRANSLATE_impl();
+   leto_TraceFn( "leto_addcdptranslate" );
+   leto_mtxUnlock();
+}
+static void LETO_ADDCDPTRANSLATE_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
 
@@ -2703,7 +3431,15 @@ HB_FUNC( LETO_ADDCDPTRANSLATE )
       hb_retl( HB_FALSE );
 }
 
+static void LETO_UDFEXIST_impl( void );
 HB_FUNC( LETO_UDFEXIST )
+{
+   leto_mtxLock();
+   LETO_UDFEXIST_impl();
+   leto_TraceFn( "leto_udfexist" );
+   leto_mtxUnlock();
+}
+static void LETO_UDFEXIST_impl( void )
 {
    LETOCONNECTION * pConnection = NULL;
    char szFuncName[ HB_PATH_MAX ];
@@ -2844,7 +3580,15 @@ static void leto_udp( HB_BOOL fInThread, PHB_ITEM pArray )
       hb_ret();
 }
 
+static void LETO_RPC_impl( void );
 HB_FUNC( LETO_RPC )
+{
+   leto_mtxLock();
+   LETO_RPC_impl();
+   leto_TraceFn( "leto_rpc" );
+   leto_mtxUnlock();
+}
+static void LETO_RPC_impl( void )
 {
    if( HB_ISCHAR( 1 ) )
       leto_udp( HB_TRUE, NULL );
@@ -2852,7 +3596,15 @@ HB_FUNC( LETO_RPC )
       hb_ret();
 }
 
+static void LETO_UDF_impl( void );
 HB_FUNC( LETO_UDF )
+{
+   leto_mtxLock();
+   LETO_UDF_impl();
+   leto_TraceFn( "leto_udf" );
+   leto_mtxUnlock();
+}
+static void LETO_UDF_impl( void )
 {
    if( HB_ISCHAR( 1 ) )
       leto_udp( HB_FALSE, NULL );
@@ -2860,7 +3612,15 @@ HB_FUNC( LETO_UDF )
       hb_ret();
 }
 
+static void LETO_PROCESSRUN_impl( void );
 HB_FUNC( LETO_PROCESSRUN )
+{
+   leto_mtxLock();
+   LETO_PROCESSRUN_impl();
+   leto_TraceFn( "leto_processrun" );
+   leto_mtxUnlock();
+}
+static void LETO_PROCESSRUN_impl( void )
 {
    LETOCONNECTION * pConnection = letoGetCurrConn();
 
@@ -2915,8 +3675,201 @@ HB_FUNC( LETO_PROCESSRUN )
    }
 }
 
+/*
+ * Server-side archives, as OpenADS OAds_Zip()/ OAds_UnZip() ( needs Allow_UDF = 1 ):
+ * LETOF_ZIP( [ nConnection, ] cSrcDir, acFiles, cZipDir, cZipName [, nLevel [, lOverwrite
+ *            [, cPassword [, acExclude [, lWithPath ] ] ] ] ] ) --> { nFiles, nBytes, nArchiveBytes, cArchive } | NIL
+ * LETOF_UNZIP( [ nConnection, ] cDir, cZip [, cPassword [, lOverwrite [, lWithPath ] ] ] ) --> { nFiles, nBytes, nArchiveBytes } | NIL
+ * LETOF_UNZIP( [ nConnection, ] cZip )   extracts next to the archive
+ * LETOF_ZIPERROR( [ nConnection ] ) --> why the last call failed, "" after success
+ * nConnection is the number leto_Connect() returned; left out, the current connection is used.
+ * The archive stays at the server: empty cZipDir puts it into <DataPath>/backup/ as <name>_YYYYMMDD.zip.
+ * LETOF_ZIPFILECOUNT( [ nConnection, ] cZip ) and LETOF_ZIPFILELIST( [ nConnection, ] cZip [, lVerbose ] ) list an archive.
+ * The LETO_ZIP()/ LETO_UNZIP() names are left to LetoDB's server functions ( leto_UDF( "leto_Zip", ... ) ).
+ */
+static LETOCONNECTION * letoZip_conn( int * piFirst )
+{
+   if( HB_ISNUM( 1 ) )
+   {
+      int iConn = hb_parni( 1 );
+
+      *piFirst = 2;
+      return iConn >= 0 && ( unsigned int ) iConn < letoGetConnCount() ? letoGetConnPool( ( unsigned int ) iConn ) : NULL;
+   }
+   *piFirst = 1;
+   return letoGetCurrConn();
+}
+
+static void letoZip_call( LETOCONNECTION * pConnection, const char * szFunc, PHB_ITEM pParams )
+{
+   if( pConnection && LetoUdf( pConnection, NULL, HB_FALSE, szFunc, &pParams ) && HB_IS_ARRAY( pParams ) )
+      hb_itemReturn( pParams );
+   else
+      hb_ret();
+   hb_itemRelease( pParams );
+}
+
+static void LETOF_ZIP_impl( void );
+HB_FUNC( LETOF_ZIP )
+{
+   leto_mtxLock();
+   LETOF_ZIP_impl();
+   leto_TraceFn( "letof_zip" );
+   leto_mtxUnlock();
+}
+static void LETOF_ZIP_impl( void )
+{
+   int              iFirst, i;
+   LETOCONNECTION * pConnection = letoZip_conn( &iFirst );
+   PHB_ITEM         pParams;
+   int              iLevel = hb_parnidef( iFirst + 4, 6 );
+
+   if( ! HB_ISCHAR( iFirst ) || ! HB_ISARRAY( iFirst + 1 ) || ! HB_ISCHAR( iFirst + 2 ) || ! HB_ISCHAR( iFirst + 3 ) )
+   {
+      hb_ret();
+      return;
+   }
+   if( iLevel < 0 || iLevel > 9 )  /* as OAds_Zip() */
+      iLevel = 6;
+   pParams = hb_itemArrayNew( 9 );
+   for( i = 0; i < 4; i++ )
+      hb_arraySet( pParams, i + 1, hb_param( iFirst + i, HB_IT_ANY ) );
+   hb_arraySetNI( pParams, 5, iLevel );
+   hb_arraySetL( pParams, 6, hb_parl( iFirst + 5 ) );
+   hb_arraySetC( pParams, 7, hb_parc( iFirst + 6 ) );
+   if( HB_ISARRAY( iFirst + 7 ) )
+      hb_arraySet( pParams, 8, hb_param( iFirst + 7, HB_IT_ARRAY ) );
+   else
+      hb_arrayNew( hb_arrayGetItemPtr( pParams, 8 ), 0 );
+   hb_arraySetL( pParams, 9, hb_parl( iFirst + 8 ) );
+   letoZip_call( pConnection, "LETO_ZIPFILES", pParams );
+}
+
+static void LETOF_UNZIP_impl( void );
+HB_FUNC( LETOF_UNZIP )
+{
+   leto_mtxLock();
+   LETOF_UNZIP_impl();
+   leto_TraceFn( "letof_unzip" );
+   leto_mtxUnlock();
+}
+static void LETOF_UNZIP_impl( void )
+{
+   int              iFirst;
+   LETOCONNECTION * pConnection = letoZip_conn( &iFirst );
+   PHB_ITEM         pParams;
+
+   pParams = hb_itemArrayNew( 5 );
+   if( hb_pcount() < iFirst + 1 )  /* only the archive: extract next to it */
+   {
+      hb_arraySetC( pParams, 1, "" );
+      hb_arraySetC( pParams, 2, hb_parc( iFirst ) );
+   }
+   else
+   {
+      hb_arraySetC( pParams, 1, hb_parc( iFirst ) ? hb_parc( iFirst ) : "" );
+      hb_arraySetC( pParams, 2, hb_parc( iFirst + 1 ) );
+   }
+   if( ! hb_arrayGetCLen( pParams, 2 ) )
+   {
+      hb_itemRelease( pParams );
+      hb_ret();
+      return;
+   }
+   hb_arraySetC( pParams, 3, hb_parc( iFirst + 2 ) );
+   hb_arraySetL( pParams, 4, hb_parl( iFirst + 3 ) );
+   hb_arraySetL( pParams, 5, hb_parl( iFirst + 4 ) );
+   letoZip_call( pConnection, "LETO_UNZIPFILES", pParams );
+}
+
+static void LETOF_ZIPERROR_impl( void );
+HB_FUNC( LETOF_ZIPERROR )
+{
+   leto_mtxLock();
+   LETOF_ZIPERROR_impl();
+   leto_TraceFn( "letof_ziperror" );
+   leto_mtxUnlock();
+}
+static void LETOF_ZIPERROR_impl( void )
+{
+   int              iFirst;
+   LETOCONNECTION * pConnection = letoZip_conn( &iFirst );
+   PHB_ITEM         pParams = hb_itemArrayNew( 0 );
+
+   if( pConnection && LetoUdf( pConnection, NULL, HB_FALSE, "LETO_ZIPERROR", &pParams ) && HB_IS_STRING( pParams ) )
+      hb_itemReturn( pParams );
+   else
+      hb_retc_null();
+   hb_itemRelease( pParams );
+}
+
+/* LETOF_ZIPFILELIST( [ nConnection, ] cZip [, lVerbose ] ) --> aFiles, {} on error, as OAds_ZipFileList():
+   names as stored, or with lVerbose rows of
+   { cName, nSize, nMethod, nCompSize, nRatio, dDate, cTime, cCRC, nInternalAttr, lCrypted, cComment } */
+static void letoZip_list( HB_BOOL fCount )
+{
+   int              iFirst;
+   LETOCONNECTION * pConnection = letoZip_conn( &iFirst );
+   PHB_ITEM         pParams;
+
+   if( ! HB_ISCHAR( iFirst ) || ! pConnection )
+   {
+      if( fCount )
+         hb_retni( 0 );
+      else
+         hb_reta( 0 );
+      return;
+   }
+   pParams = hb_itemArrayNew( 2 );
+   hb_arraySetC( pParams, 1, hb_parc( iFirst ) );
+   hb_arraySetL( pParams, 2, fCount ? HB_FALSE : hb_parl( iFirst + 1 ) );
+   if( ! LetoUdf( pConnection, NULL, HB_FALSE, "LETO_ZIPLIST", &pParams ) || ! HB_IS_ARRAY( pParams ) )
+      hb_arrayNew( pParams, 0 );
+   if( fCount )
+      hb_retns( hb_arrayLen( pParams ) );
+   else
+      hb_itemReturn( pParams );
+   hb_itemRelease( pParams );
+}
+
+static void LETOF_ZIPFILELIST_impl( void );
+HB_FUNC( LETOF_ZIPFILELIST )
+{
+   leto_mtxLock();
+   LETOF_ZIPFILELIST_impl();
+   leto_TraceFn( "letof_zipfilelist" );
+   leto_mtxUnlock();
+}
+static void LETOF_ZIPFILELIST_impl( void )
+{
+   letoZip_list( HB_FALSE );
+}
+
+/* LETOF_ZIPFILECOUNT( [ nConnection, ] cZip ) --> nFiles, 0 on error, as OAds_ZipFileCount() */
+static void LETOF_ZIPFILECOUNT_impl( void );
+HB_FUNC( LETOF_ZIPFILECOUNT )
+{
+   leto_mtxLock();
+   LETOF_ZIPFILECOUNT_impl();
+   leto_TraceFn( "letof_zipfilecount" );
+   leto_mtxUnlock();
+}
+static void LETOF_ZIPFILECOUNT_impl( void )
+{
+   letoZip_list( HB_TRUE );
+}
+
+
 /* Leto_FTS( [ cSearch[, lCaseInsensitive, [ lNoMemos ] ] ] ) */
+static void LETO_FTS_impl( void );
 HB_FUNC( LETO_FTS )
+{
+   leto_mtxLock();
+   LETO_FTS_impl();
+   leto_TraceFn( "leto_fts" );
+   leto_mtxUnlock();
+}
+static void LETO_FTS_impl( void )
 {
    LETOAREAP   pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
    LETOTABLE * pTable = leto_IsLetoArea( pArea ) ? pArea->pTable : NULL;
@@ -2999,7 +3952,7 @@ static HB_BOOL leto_isFieldVar( const char * szVar )
 }
 
 /* check for allowed ? MEMVAR and not allowed LOCAL in expression */
-HB_BOOL Leto_VarExprTest( const char * szSrc, HB_BOOL fMemvarAllowed )
+LETOSPLIT_GLOBAL HB_BOOL Leto_VarExprTest( const char * szSrc, HB_BOOL fMemvarAllowed )
 {
    HB_SIZE  nSrcLen = szSrc ? strlen( szSrc ) : 0;
    HB_SIZE  nStart = 0;
@@ -3116,7 +4069,15 @@ HB_BOOL Leto_VarExprTest( const char * szSrc, HB_BOOL fMemvarAllowed )
    return fValid;
 }
 
+static void LETO_VAREXPRTEST_impl( void );
 HB_FUNC( LETO_VAREXPRTEST )
+{
+   leto_mtxLock();
+   LETO_VAREXPRTEST_impl();
+   leto_TraceFn( "leto_varexprtest" );
+   leto_mtxUnlock();
+}
+static void LETO_VAREXPRTEST_impl( void )
 {
    const char * szSrc = hb_parclen( 1 ) ? hb_parc( 1 ) : NULL;
    HB_BOOL      fMemvarAllowed = HB_ISLOG( 2 ) ? hb_parl( 2 ) : HB_TRUE;
@@ -3133,7 +4094,7 @@ HB_FUNC( LETO_VAREXPRTEST )
 }
 
 /* with szDst == NULL test only and break with first valid memvar -- else collect also into optional 3-dim pArr */
-HB_BOOL Leto_VarExprCreate( LETOCONNECTION * pConnection, const char * szSrc, const HB_SIZE nSrcLen, char ** szDst, PHB_ITEM pArr )
+LETOSPLIT_GLOBAL HB_BOOL Leto_VarExprCreate( LETOCONNECTION * pConnection, const char * szSrc, const HB_SIZE nSrcLen, char ** szDst, PHB_ITEM pArr )
 {
    HB_SIZE  nStart = 0, nDst = 0, nDstLen = nSrcLen + 1;
    HB_SIZE  nTmp, nTmpLen;
@@ -3494,7 +4455,7 @@ static void Leto_VarExprClone( PHB_ITEM pDst, PHB_ITEM pSrc )
    }
 }
 
-HB_ERRCODE Leto_VarExprSync( LETOCONNECTION * pConnection, PHB_ITEM pArr, HB_BOOL fReSync )
+LETOSPLIT_GLOBAL HB_ERRCODE Leto_VarExprSync( LETOCONNECTION * pConnection, PHB_ITEM pArr, HB_BOOL fReSync )
 {
    HB_ERRCODE errCode = HB_FAILURE;
 
@@ -3559,7 +4520,7 @@ HB_ERRCODE Leto_VarExprSync( LETOCONNECTION * pConnection, PHB_ITEM pArr, HB_BOO
 }
 
 /* pArr{ { pGroup, pVar, pValue } } */
-HB_ERRCODE Leto_VarExprClear( LETOCONNECTION * pConnection, PHB_ITEM pArr )
+LETOSPLIT_GLOBAL HB_ERRCODE Leto_VarExprClear( LETOCONNECTION * pConnection, PHB_ITEM pArr )
 {
    HB_ERRCODE errCode = HB_SUCCESS;
 
@@ -3589,7 +4550,15 @@ HB_ERRCODE Leto_VarExprClear( LETOCONNECTION * pConnection, PHB_ITEM pArr )
 
 /* search for PRIVATE/ PUBLIC var in expression; unique replace them with Leto_VarGet();
  * call Leto_VarCreate() with LETO_VCREAT | LETO_VOWN flag for them */
+static void LETO_VAREXPRCREATE_impl( void );
 HB_FUNC( LETO_VAREXPRCREATE )
+{
+   leto_mtxLock();
+   LETO_VAREXPRCREATE_impl();
+   leto_TraceFn( "leto_varexprcreate" );
+   leto_mtxUnlock();
+}
+static void LETO_VAREXPRCREATE_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    const char *     szSrc = hb_parclen( 1 ) ? hb_parc( 1 ) : NULL;
@@ -3625,7 +4594,15 @@ HB_FUNC( LETO_VAREXPRCREATE )
 }
 
 /* search for LETO_VARGET in expression and return 2-dim array about them */
+static void LETO_VAREXPRVARS_impl( void );
 HB_FUNC( LETO_VAREXPRVARS )
+{
+   leto_mtxLock();
+   LETO_VAREXPRVARS_impl();
+   leto_TraceFn( "leto_varexprvars" );
+   leto_mtxUnlock();
+}
+static void LETO_VAREXPRVARS_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    const char *     szSrc = hb_parclen( 1 ) ? hb_parc( 1 ) : NULL;
@@ -3639,7 +4616,15 @@ HB_FUNC( LETO_VAREXPRVARS )
 }
 
 /* search for LETO_VARGET in expression and call Leto_VarDel() for them */
+static void LETO_VAREXPRCLEAR_impl( void );
 HB_FUNC( LETO_VAREXPRCLEAR )
+{
+   leto_mtxLock();
+   LETO_VAREXPRCLEAR_impl();
+   leto_TraceFn( "leto_varexprclear" );
+   leto_mtxUnlock();
+}
+static void LETO_VAREXPRCLEAR_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    const char *     szSrc = hb_parclen( 1 ) ? hb_parc( 1 ) : NULL;
@@ -3659,7 +4644,15 @@ HB_FUNC( LETO_VAREXPRCLEAR )
 }
 
 /* two way sync PRIVATE/ PUBLIC variables with Leto_Var's; array collected by LETO_EXPRVARS */
+static void LETO_VAREXPRSYNC_impl( void );
 HB_FUNC( LETO_VAREXPRSYNC )
+{
+   leto_mtxLock();
+   LETO_VAREXPRSYNC_impl();
+   leto_TraceFn( "leto_varexprsync" );
+   leto_mtxUnlock();
+}
+static void LETO_VAREXPRSYNC_impl( void )
 {
    LETOCONNECTION * pCurrentConn = letoGetCurrConn();
    PHB_ITEM         pArr = hb_param( 1, HB_IT_ARRAY );
@@ -3676,7 +4669,15 @@ HB_FUNC( LETO_VAREXPRSYNC )
    HB_BOOL LetoSetExclAddr( const char * szServer, int iPort, LETOCONNECTION * pConnection );
 #endif
 
+static void LETO_SMBSERVER_impl( void );
 HB_FUNC( LETO_SMBSERVER )
+{
+   leto_mtxLock();
+   LETO_SMBSERVER_impl();
+   leto_TraceFn( "leto_smbserver" );
+   leto_mtxUnlock();
+}
+static void LETO_SMBSERVER_impl( void )
 {
 #ifdef LETO_SMBSERVER
    static char s_szSMBServer[ 64 ] = { 0 };
@@ -3707,7 +4708,15 @@ HB_FUNC( LETO_SMBSERVER )
 
 char * LetoSetModName( char * szModule );
 
+static void HB_PROGNAME_impl( void );
 HB_FUNC( HB_PROGNAME )
+{
+   leto_mtxLock();
+   HB_PROGNAME_impl();
+   leto_TraceFn( "hb_progname" );
+   leto_mtxUnlock();
+}
+static void HB_PROGNAME_impl( void )
 {
    char * sFileDefault = LetoSetModName( NULL );
 
