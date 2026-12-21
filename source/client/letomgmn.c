@@ -47,6 +47,13 @@
 
 #include "rddleto.h"
 
+/* Split objects intentionally contain functions used only by other objects. */
+#if defined( __GNUC__ ) || defined( __clang__ )
+   #define LETOSPLIT_UNUSED __attribute__((unused))
+#else
+   #define LETOSPLIT_UNUSED
+#endif
+
 /* link order safety. A program may define some of these Harbour functions
    itself (some applications do). They live in own objects of the library
    (source/client/letosplit_*.c, each one includes this file and keeps only one
@@ -56,19 +63,19 @@
    #define LETOSPLIT_GLOBAL
 #endif
 #ifndef LETOSPLIT_LETO_FCOPY
-   #define LETOSPLIT_LETO_FCOPY static HARBOUR HB_FUN_LETO_FCOPY ( void )
+   #define LETOSPLIT_LETO_FCOPY static LETOSPLIT_UNUSED HARBOUR HB_FUN_LETO_FCOPY ( void )
 #endif
 #ifndef LETOSPLIT_LETO_FCOPYTOSRV
-   #define LETOSPLIT_LETO_FCOPYTOSRV static HARBOUR HB_FUN_LETO_FCOPYTOSRV ( void )
+   #define LETOSPLIT_LETO_FCOPYTOSRV static LETOSPLIT_UNUSED HARBOUR HB_FUN_LETO_FCOPYTOSRV ( void )
 #endif
 #ifndef LETOSPLIT_LETO_FCOPYFROMSRV
-   #define LETOSPLIT_LETO_FCOPYFROMSRV static HARBOUR HB_FUN_LETO_FCOPYFROMSRV ( void )
+   #define LETOSPLIT_LETO_FCOPYFROMSRV static LETOSPLIT_UNUSED HARBOUR HB_FUN_LETO_FCOPYFROMSRV ( void )
 #endif
 #ifndef LETOSPLIT_LETO_DIRMAKE
-   #define LETOSPLIT_LETO_DIRMAKE static HARBOUR HB_FUN_LETO_DIRMAKE ( void )
+   #define LETOSPLIT_LETO_DIRMAKE static LETOSPLIT_UNUSED HARBOUR HB_FUN_LETO_DIRMAKE ( void )
 #endif
 #ifndef LETOSPLIT_LETO_TOGGLEZIP
-   #define LETOSPLIT_LETO_TOGGLEZIP static HARBOUR HB_FUN_LETO_TOGGLEZIP ( void )
+   #define LETOSPLIT_LETO_TOGGLEZIP static LETOSPLIT_UNUSED HARBOUR HB_FUN_LETO_TOGGLEZIP ( void )
 #endif
 #ifdef LETOSPLIT_OBJECT
    #define LETOSPLIT_GLOBAL static
@@ -78,7 +85,7 @@
    #define Leto_VarExprClear  letosplit_VarExprClear
    /* split object: every other function is static */
    #undef HB_FUNC
-   #define HB_FUNC( funcname ) static HARBOUR HB_FUN_##funcname ( void )
+   #define HB_FUNC( funcname ) static LETOSPLIT_UNUSED HARBOUR HB_FUN_##funcname ( void )
 #endif
 
 #ifndef __XHARBOUR__

@@ -3,6 +3,16 @@
 */
 
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  ! source/client/letosqlt.c
+    Serialize complete SQLite API operations, including shared handle state
+    and column access, using the recursive client mutex.
+  + tests/test_sqlite_mt.prg
+    Exercise shared and independent SQLite handles across eight threads.
+  ! source/client/letomgmn.c
+    Mark intentionally unused static functions in split objects to avoid
+    compiler warnings without changing exported symbols.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   + source/phpclient/letocl.php
     Add connection close without waiting for a quit reply and roll back
     pending transactions on close.
