@@ -6465,7 +6465,13 @@ static void leto_LockTransfer( AREAP area, LPDBTRANSINFO info )
 
 static HB_ERRCODE w_letoBof( AREAP area, HB_BOOL * param )
 {
+   LETOAREAP pArea = ( LETOAREAP ) area;
    HB_ERRCODE r;
+   if( ! pArea->lpdbPendingRel && ! leto_mtxHasDelayedError() )
+   {
+      *param = pArea->area.fBof;
+      return HB_SUCCESS;
+   }
    leto_LockArea( area );
    r = letoBof( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoBof", 0, r, NULL );
@@ -6475,7 +6481,15 @@ static HB_ERRCODE w_letoBof( AREAP area, HB_BOOL * param )
 
 static HB_ERRCODE w_letoEof( AREAP area, HB_BOOL * param )
 {
+   LETOAREAP pArea = ( LETOAREAP ) area;
    HB_ERRCODE r;
+   /* EOF can require a server refresh. Only return the local flag while
+      positioned on a record and with no pending relation or error. */
+   if( ! pArea->area.fEof && ! pArea->lpdbPendingRel && ! leto_mtxHasDelayedError() )
+   {
+      *param = HB_FALSE;
+      return HB_SUCCESS;
+   }
    leto_LockArea( area );
    r = letoEof( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoEof", 0, r, NULL );

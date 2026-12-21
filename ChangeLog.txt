@@ -3,6 +3,16 @@
 */
 
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  % source/client/leto1.c
+    Avoid connection locking for local BOF and EOF queries when no
+    relation or delayed error needs processing. Preserve EOF refresh.
+  * source/client/letocl.c
+  * include/letocl.h
+    Add a helper to check for delayed errors before using the fast path.
+    Local DbEval benchmarks reduced median time by about 10% with eight
+    threads across independent connections.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   % source/client/letocl.c
     Use connection-scoped locking in MT builds, retaining exclusive access
     for operations involving shared client state.

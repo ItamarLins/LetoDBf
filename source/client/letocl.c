@@ -354,6 +354,16 @@ static HB_BOOL leto_hasDelayedError( void )
    HB_ERRCODE leto_mtxUnlockArea( void ) { return 0; }
 #endif
 
+/* A read-only work-area query can avoid entering the connection gate when
+   there is no delayed error to deliver. Keep the legacy path for other builds. */
+HB_BOOL leto_mtxHasDelayedError( void )
+{
+#if defined( LETO_CONNECTION_LOCKING )
+   return leto_hasDelayedError();
+#else
+   return HB_TRUE;
+#endif
+}
 
 /* opt-in call trace. Off unless the environment variable LETO_TRACE is set
    (to a file name, or 1 for leto_trace.log). Only logs, changes no behaviour. */
