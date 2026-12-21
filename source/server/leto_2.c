@@ -1073,9 +1073,11 @@ static HB_THREAD_STARTFUNC( udpsvc )
             continue;
          }
          else if( iErr != HB_SOCKET_ERR_INVALIDHANDLE )  /* when closed by server shutdown */
+         {
             leto_writelog( NULL, -1, "ERROR service request stop, %d, error: %d -- %s",
                            iLenRcv, iErr, hb_socketErrorStr( iErr ) );
-         break;
+            break;
+         }
       }
       else if( iLenRcv > 0 )
       {

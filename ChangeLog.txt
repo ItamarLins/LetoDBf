@@ -3,6 +3,18 @@
 */
 
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  ! source/server/leto_2.c
+    Correct UDP service error handling and loop termination.
+  ! source/server/letoacc.c
+    Validate account records before allocating memory, guard the access path
+    and check replay command delimiters.
+  ! source/server/letobm.prg, source/server/letovars.c
+    Pass filter records to bitmap updates, guard missing user contexts and
+    fix variable cache cleanup and group enumeration.
+  ! source/server/server.prg
+    Validate MIXKEY arguments before processing.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   ! source/common/blowfish.c
     Clear and reset the Blowfish state on exit to prevent double free.
   ! source/common/common_c.c

@@ -955,6 +955,11 @@ HB_FUNC( MIXKEY )
    unsigned int iNPart = 0, iZPart = 0;
    unsigned int i, y, z = hb_parclen( 1 );
 
+   if( ! ptr || hb_parni( 2 ) <= 0 || hb_parni( 3 ) <= 0 )
+   {
+      hb_retc_null();
+      return;
+   }
    if( iNLen > 16 )
       iNLen = 16;
    if( iZLen > 16 )
