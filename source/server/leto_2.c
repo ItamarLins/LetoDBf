@@ -194,6 +194,7 @@ static void leto_CommandDescInit( void )
    s_szCmdSetDesc[ LETOCMD_drop    - LETOCMD_OFFSET ] = "drop";
    s_szCmdSetDesc[ LETOCMD_exists  - LETOCMD_OFFSET ] = "exists";
    s_szCmdSetDesc[ LETOCMD_file    - LETOCMD_OFFSET ] = "file";
+   s_szCmdSetDesc[ LETOCMD_vf      - LETOCMD_OFFSET ] = "vfile";
    s_szCmdSetDesc[ LETOCMD_intro   - LETOCMD_OFFSET ] = "intro";
    s_szCmdSetDesc[ LETOCMD_mgmt    - LETOCMD_OFFSET ] = "management";
    s_szCmdSetDesc[ LETOCMD_open    - LETOCMD_OFFSET ] = "open";
@@ -209,6 +210,7 @@ static void leto_CommandDescInit( void )
    s_szCmdSetDesc[ LETOCMD_udf_fun - LETOCMD_OFFSET ] = "udf_function";
    s_szCmdSetDesc[ LETOCMD_udf_rel - LETOCMD_OFFSET ] = "udf_reload";
    s_szCmdSetDesc[ LETOCMD_var     - LETOCMD_OFFSET ] = "variable";
+   s_szCmdSetDesc[ LETOCMD_mutex   - LETOCMD_OFFSET ] = "mutex";
    s_szCmdSetDesc[ LETOCMD_zip     - LETOCMD_OFFSET ] = "togglezip";
 
    /* a - z + more */

@@ -100,6 +100,32 @@
       filter on close (582e5ed), the pre-intro receive limit (b0f0c77)
       and the RdIni() rewrite (3147963).
 
+2026-12-18  Pritpal Bedi
+  + source/server/letomutex.c
+  * include/cmdleto.h
+  * source/server/letofunc.c
+  * source/server/leto_2.c
+  * letodb.hbp
+  * letodbsvc.hbp
+  * letodbaddon.hbp
+  * makefile.vc
+    + Server-wide named mutexes, new command 'G'. A connection owns a locked
+      mutex; on connection end its locks are released and the names it
+      created are destroyed, unless another live connection holds one, which
+      then takes it over. A waiting lock request waits at most 2 s on the
+      server, with the HVM unlocked.
+  * include/letocl.h
+  * source/client/letocl.c
+  * source/client/letomgmn.c
+    + Leto_MutexCreate(), Leto_MutexLock(), Leto_MutexTryLock(),
+      Leto_MutexUnlock(), Leto_MutexDestroy(). Leto_MutexLock() waits in
+      200 ms server requests, releasing the client lib mutex in between, so
+      other threads sharing the connection are not blocked.
+  * Readme.txt
+    + section 7.13 Named mutex functions
+  + tests/test_mutex.prg
+    + multi-process test: semantics, timeouts, wake-up, dead creator/holder
+      cleanup, name hand-over, multi-threaded client
 2026-12-17  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     ! Reserve enough bottom margin in the traffic graph to show the
@@ -179,6 +205,36 @@
       and no extension JavaScript errors.
   * Readme.txt
     + Document the traffic monitor and link to its detailed guide.
+2026-12-19  Pritpal Bedi
+  * include/srvleto.h
+  * source/server/letofunc.c
+    ! leto_DelHandle(): memmove() length was sizeof() * n - ( pos - 1 ) bytes,
+      read past the handle list when not the last handle was closed
+    ! leto_CryptText(): LZ4 branch left the answer prefix out of the buffer size
+    + Leto_FSeek(), Leto_FWrite(), Leto_FReadStr(), Leto_FReadLen(), Leto_FEof()
+      for leto_Udf(): they accept only a handle the connection got from
+      Leto_FOpen()/ Leto_FCreate(), the client and letofile.ch now call these
+      instead of plain FSeek(), FWrite(), FReadStr(), HB_FReadLen(), HB_FEof()
+    + LETOCMD_vf ( 'H' ): server half of the LETOF_VF*() file driver; names stay
+      inside DataPath, ids belong to the connection, own position and lock list
+      per id, all closed and unlocked at disconnect, gated by EnableFileFunc
+  * include/cmdleto.h
+  * include/letocl.h
+  * source/client/leto1.c
+  + source/client/letovf.c
+  * rddleto.hbp, rddletoaddon.hbp, makefile.bc, makefile.gc, makefile.vc
+    + Harbour file driver for "letof:" names, registered with the LETO RDD, so
+      hb_vf*() work on server files: letof:path or letof://host:port/path
+    + LETOF_VF*(): the whole hb_vf*() family, run through Harbour's own HB_VF*()
+      plus LETOF_VFREGISTER(), LETOF_VFPATH(), LETOF_VFTEMPFILESERVER()
+    + LETOF_VF*( [ nConnection, ] ... ) as OADS_F*(): optional connection first,
+      else the current one ( Leto_SetCurrentConnection() ); plain names, also
+      legacy "C:\app\data\x.dbf", are server names there, jailed into DataPath
+    + "letof<n>:" names for connection n; LETOF_VFTEMPFILE() creates at server
+  + tests/test_vf.prg
+  + tests/test_fhandle.prg
+  + tests/test_vfconn.prg
+    ; Linux: test_vf 73/73, test_vfconn 21/21, test_fhandle 12/12, tests/test_file.prg unchanged
 
 2026-12-16  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c

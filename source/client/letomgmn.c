@@ -494,7 +494,7 @@ static void LETO_FSEEK_impl( void )
       {
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "FSeek", 5 );
+         hb_vmPushString( "Leto_FSeek", 10 );
          hb_vmPushNumInt( hb_parnint( 1 ) );
          hb_vmPushNumInt( hb_parnint( 2 ) );
          if( HB_ISNUM( 3 ) )
@@ -529,7 +529,7 @@ static void LETO_FEOF_impl( void )
       {
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "HB_FEOF", 7 );
+         hb_vmPushString( "Leto_FEof", 9 );
          hb_vmPushNumInt( hb_parnint( 1 ) );
          hb_vmDo( 2 );
          return;
@@ -565,7 +565,7 @@ static void LETO_FREAD_impl( void )
 
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "HB_FReadLen", 11 );
+         hb_vmPushString( "Leto_FReadLen", 13 );
          hb_vmPushNumInt( nHandle );
          hb_vmPushNumInt( nLen );
          hb_vmDo( 3 );
@@ -602,7 +602,7 @@ static void LETO_FREADSTR_impl( void )
       {
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "FReadStr", 8 );
+         hb_vmPushString( "Leto_FReadStr", 13 );
          hb_vmPushNumInt( nHandle );
          hb_vmPushNumInt( nLen );
          hb_vmDo( 3 );
@@ -633,7 +633,7 @@ static void LETO_FREADLEN_impl( void )
       {
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "HB_FReadLen", 11 );
+         hb_vmPushString( "Leto_FReadLen", 13 );
          hb_vmPushNumInt( nHandle );
          hb_vmPushNumInt( nLen );
          hb_vmDo( 3 );
@@ -663,7 +663,7 @@ static void LETO_FWRITE_impl( void )
       {
          hb_vmPushDynSym( pDo );
          hb_vmPushNil();
-         hb_vmPushString( "FWrite", 6 );
+         hb_vmPushString( "Leto_FWrite", 11 );
          hb_vmPushNumInt( nHandle );
          hb_vmPushString( hb_parc( 2 ), hb_parclen( 2 ) );
          if( HB_ISNUM( 3 ) )
@@ -3072,6 +3072,108 @@ static void LETO_VARDECR_impl( void )
       }
    }
    hb_ret();
+}
+
+/* Server-wide named mutexes, shared by all connections of the server */
+
+#define LETO_MUTEX_SLICE  200   /* ms per server request while waiting */
+
+static HB_BOOL leto_MutexName( int iParam )
+{
+   return hb_parclen( iParam ) > 0 && hb_parclen( iParam ) <= 255 && ! strchr( hb_parc( iParam ), ';' );
+}
+
+static void leto_MutexTrace( const char * szName )
+{
+   leto_mtxLock();
+   leto_TraceFn( szName );
+   leto_mtxUnlock();
+}
+
+/* one request under the client lib mutex */
+static int leto_MutexDo( char cSub, const char * szName, unsigned long ulWait )
+{
+   LETOCONNECTION * pCurrentConn;
+   int              iRet = -2;
+
+   leto_mtxLock();
+   pCurrentConn = letoGetCurrConn();
+   if( pCurrentConn )
+      iRet = LetoMutex( pCurrentConn, cSub, szName, ulWait );
+   leto_mtxUnlock();
+
+   return iRet;
+}
+
+/* LETO_MUTEXCREATE( cName ) ==> lOk -- .F. if it already exists */
+HB_FUNC( LETO_MUTEXCREATE )
+{
+   hb_retl( leto_MutexName( 1 ) && leto_MutexDo( LETOSUB_mcreat, hb_parc( 1 ), 0 ) == 1 );
+   leto_MutexTrace( "leto_mutexcreate" );
+}
+
+/* LETO_MUTEXLOCK( cName [, nTimeoutMs ] ) ==> lOk -- 0 or omitted = wait forever.
+   Waits in short server requests, releasing the client lib mutex between them,
+   so other threads of the application keep working meanwhile. */
+HB_FUNC( LETO_MUTEXLOCK )
+{
+   HB_BOOL fRet = HB_FALSE;
+
+   if( leto_MutexName( 1 ) )
+   {
+      char *         szName = hb_strdup( hb_parc( 1 ) );  /* parameter stays valid, but be safe */
+      HB_MAXINT      nTimeOut = hb_parnint( 2 );
+      HB_MAXUINT     nStart = hb_dateMilliSeconds();
+      unsigned long  ulSlice;
+      int            iRes;
+
+      if( nTimeOut < 0 )
+         nTimeOut = 0;
+      for( ;; )
+      {
+         ulSlice = LETO_MUTEX_SLICE;
+         if( nTimeOut )
+         {
+            HB_MAXUINT nElapsed = hb_dateMilliSeconds() - nStart;
+
+            if( nElapsed >= ( HB_MAXUINT ) nTimeOut )
+               ulSlice = 0;  /* last chance: immediate try */
+            else if( ( HB_MAXUINT ) nTimeOut - nElapsed < ulSlice )
+               ulSlice = ( unsigned long ) ( ( HB_MAXUINT ) nTimeOut - nElapsed );
+         }
+         iRes = leto_MutexDo( LETOSUB_mlock, szName, ulSlice );
+         if( iRes != -1 || ( nTimeOut && ulSlice == 0 ) || hb_vmRequestQuery() )
+            break;
+         /* give other threads waiting for the client lib mutex a real chance,
+            an immediate re-lock would starve them */
+         hb_threadReleaseCPU();
+      }
+      fRet = ( iRes == 1 );
+      hb_xfree( szName );
+   }
+   hb_retl( fRet );
+   leto_MutexTrace( "leto_mutexlock" );
+}
+
+/* LETO_MUTEXTRYLOCK( cName ) ==> lLocked -- never waits */
+HB_FUNC( LETO_MUTEXTRYLOCK )
+{
+   hb_retl( leto_MutexName( 1 ) && leto_MutexDo( LETOSUB_mtry, hb_parc( 1 ), 0 ) == 1 );
+   leto_MutexTrace( "leto_mutextrylock" );
+}
+
+/* LETO_MUTEXUNLOCK( cName ) ==> lOk -- only the owner can unlock */
+HB_FUNC( LETO_MUTEXUNLOCK )
+{
+   hb_retl( leto_MutexName( 1 ) && leto_MutexDo( LETOSUB_munlock, hb_parc( 1 ), 0 ) == 1 );
+   leto_MutexTrace( "leto_mutexunlock" );
+}
+
+/* LETO_MUTEXDESTROY( cName ) ==> lOk -- .F. if locked by another connection */
+HB_FUNC( LETO_MUTEXDESTROY )
+{
+   hb_retl( leto_MutexName( 1 ) && leto_MutexDo( LETOSUB_mdestroy, hb_parc( 1 ), 0 ) == 1 );
+   leto_MutexTrace( "leto_mutexdestroy" );
 }
 
 static void LETO_VARDEL_impl( void );

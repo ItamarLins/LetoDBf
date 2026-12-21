@@ -312,6 +312,7 @@ typedef struct _LETOCONNECTION_
 extern HB_EXPORT void LetoInit( void );
 extern HB_EXPORT void LetoExit( unsigned int uiFull );
 extern HB_EXPORT void leto_mtxLock( void );
+extern HB_EXPORT void letof_vfRegister( void );  /* LETOF_VF*() file driver for "letof:" names */
 extern HB_EXPORT void leto_TraceFn( const char * szName );  /* opt-in call log, env LETO_TRACE=<file> */
 extern HB_EXPORT void leto_TraceRdd( const char * szName, unsigned int uiIndex, int iResult, PHB_ITEM pItem );
 extern HB_EXPORT void leto_mtxUnlock( void );
@@ -425,6 +426,7 @@ extern HB_EXPORT long LetoVarIncr( LETOCONNECTION * pConnection, const char * sz
 extern HB_EXPORT long LetoVarDecr( LETOCONNECTION * pConnection, const char * szGroup, const char * szVar, unsigned int uiFlags, const char * szDecrement );
 extern HB_EXPORT int LetoVarDel( LETOCONNECTION * pConnection, const char * szGroup, const char * szVar );
 extern HB_EXPORT const char * LetoVarGetList( LETOCONNECTION * pConnection, const char * szGroup, HB_LONG lMaxLen );
+extern HB_EXPORT int LetoMutex( LETOCONNECTION * pConnection, char cSub, const char * szName, unsigned long ulWait );
 
 extern HB_EXPORT HB_BOOL LetoFileExist( LETOCONNECTION * pConnection, const char * szFile, char ** pRetPath );
 extern HB_EXPORT HB_BYTE LetoFileErase( LETOCONNECTION * pConnection, const char * szFile );
