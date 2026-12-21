@@ -312,6 +312,10 @@ typedef struct _LETOCONNECTION_
 extern HB_EXPORT void LetoInit( void );
 extern HB_EXPORT void LetoExit( unsigned int uiFull );
 extern HB_EXPORT void leto_mtxLock( void );
+extern HB_EXPORT void leto_mtxLockConnection( unsigned int uiConnection );
+extern HB_EXPORT void leto_mtxLockCurrent( void );
+extern HB_EXPORT void leto_mtxEnsureExclusive( void );
+extern HB_EXPORT HB_ERRCODE leto_mtxUnlockArea( void );
 extern HB_EXPORT void letof_vfRegister( void );  /* LETOF_VF*() file driver for "letof:" names */
 extern HB_EXPORT void leto_TraceFn( const char * szName );  /* opt-in call log, env LETO_TRACE=<file> */
 extern HB_EXPORT void leto_TraceRdd( const char * szName, unsigned int uiIndex, int iResult, PHB_ITEM pItem );

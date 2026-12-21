@@ -3,6 +3,21 @@
 */
 
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  % source/client/letocl.c
+    Use connection-scoped locking in MT builds, retaining exclusive access
+    for operations involving shared client state.
+  ! source/client/leto1.c
+  ! source/client/letomgmn.c
+  ! source/client/letosqlt.c
+    Protect connection operations and SQLite handle state.
+  * include/letocl.h
+  * rddleto.hbp
+    Expose locking helpers and enable MT compilation by default.
+  + tests/test_connection_callbacks.prg
+  + tests/test_connection_mutexes.prg
+    Cover concurrent connections and application callbacks.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   ! source/client/letosqlt.c
     Serialize complete SQLite API operations, including shared handle state
     and column access, using the recursive client mutex.

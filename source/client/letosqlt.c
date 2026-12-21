@@ -28,9 +28,9 @@ static const HB_GC_FUNCS s_sqltGc = { leto_SqltRelease, hb_gcDummyMark };
    static void name##_impl( void ); \
    HB_FUNC( name ) \
    { \
-      leto_mtxLock(); \
+      leto_mtxLockCurrent(); \
       name##_impl(); \
-      leto_mtxUnlock(); \
+      leto_mtxUnlockArea(); \
    } \
    static void name##_impl( void )
 
@@ -119,9 +119,9 @@ LETO_SQLT_LOCKED( LETO_SQLT_SUPPORTED ) { hb_retl( leto_SqltSupported( letoGetCu
 /* LETO_SQLT_CREATE is also an open-mode macro, so keep its export direct. */
 HB_FUNC( LETO_SQLT_CREATE )
 {
-   leto_mtxLock();
+   leto_mtxLockCurrent();
    leto_SqltOpen( LETO_SQLT_READWRITE | LETO_SQLT_CREATE );
-   leto_mtxUnlock();
+   leto_mtxUnlockArea();
 }
 LETO_SQLT_LOCKED( LETO_SQLT_OPEN ) { leto_SqltOpen( hb_parni( 2 ) ); }
 
