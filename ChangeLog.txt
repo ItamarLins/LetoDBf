@@ -4,6 +4,23 @@
 
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
+    Release each DBEVAL JOIN block during cleanup, check the WHILE
+    argument in DBLOCATE and release a pending DBJOIN block on error.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  ! source/server/letofunc.c, source/client/leto1.c
+    Fix DBUPDATE block generation, key lifetime and buffer sizing.
+  ! source/server/server.prg
+    Register LETO_DBUPDATE for server UDF calls.
+  ! source/server/letofunc.c
+    Release the translated alias and restore missing error log arguments.
+  * source/server/leto_2.c
+    Remove the unused work-area variable.
+  + tests/test_dbupdate.prg
+    Cover DBUPDATE with a long key expression on a disposable server.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  ! source/server/letofunc.c
     Fix the invalid-value log format and pass the fields argument to
     DBTOTAL. Release the temporary tag list after reopening orders.
   ! source/server/leto_2.c

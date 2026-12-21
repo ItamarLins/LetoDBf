@@ -951,7 +951,7 @@ static HB_BOOL leto_DetachArea( PAREASTRU pAStru )
          if( ulAreaID )
             pArea = ( AREAP ) hb_rddGetWorkAreaPointer( ( int ) ulAreaID );
          else
-            leto_writelog( NULL, -1, "ERROR leto_DetachArea! hb_rddGetAliasNumber! %s[&s:%lu]",
+            leto_writelog( NULL, -1, "ERROR leto_DetachArea! hb_rddGetAliasNumber! %s[%s:%lu]",
                            pAStru->szAlias, pAStru->pTStru->szLetoAlias, ulAreaID );
       }
 
@@ -10889,8 +10889,10 @@ static void leto_Dbeval( PUSERSTRU pUStru, char * szData )
       nPos = 0;
       while( ++nPos <= hb_arrayLen( pEvalInfo.dbsci.lpstrFor ) )
       {
-         if( hb_arrayGetType( pEvalInfo.dbsci.lpstrFor, 3 ) & HB_IT_BLOCK )
-            hb_vmDestroyBlockOrMacro( hb_arrayGetItemPtr( pEvalInfo.dbsci.lpstrFor, 3 ) );
+         PHB_ITEM pJoin = hb_arrayGetItemPtr( pEvalInfo.dbsci.lpstrFor, nPos );
+
+         if( hb_arrayGetType( pJoin, 3 ) & HB_IT_BLOCK )
+            hb_vmDestroyBlockOrMacro( hb_arrayGetItemPtr( pJoin, 3 ) );
       }
       hb_itemRelease( pEvalInfo.dbsci.lpstrFor );
    }
@@ -11036,7 +11038,7 @@ HB_FUNC( LETO_DBLOCATE )
          dbScopeInfo.itmCobFor   = hb_param( 1, HB_IT_BLOCK );
          dbScopeInfo.lpstrFor    = hb_param( 1, HB_IT_STRING );
       }
-      if( hb_parinfa( 1, 0 ) == 2 )
+      if( hb_parinfa( 2, 0 ) == 2 )
       {
          if( ( hb_itemType( hb_arrayGetItemPtr( hb_stackItemFromBase( 2 ), 1 ) ) & HB_IT_BLOCK ) )
             dbScopeInfo.itmCobWhile = hb_arrayGetItemPtr( hb_stackItemFromBase( 2 ), 1 );
@@ -11228,12 +11230,14 @@ HB_FUNC( LETO_DBUPDATE )
          char *   szAliasTranslate;
          HB_ULONG ulLen;
 
-         SELF_ALIAS( pSArea, szAlias );
+         SELF_ALIAS( pMArea, szAlias );
          ulLen = strlen( szAlias );
          strcpy( szAlias + ulLen, "->" );
          ulLen += 2;
          szAliasTranslate = leto_AliasTranslate( pUStru, szAlias, &ulLen );
+         szAliasTranslate[ ulLen - 2 ] = '\0';  /* strip the trailing arrow */
          hb_strncpy( szAlias, szAliasTranslate, HB_RDD_MAX_ALIAS_LEN );
+         hb_xfree( szAliasTranslate );
 
          strcpy( szBlock, "{||" );
          iPos = 3;
@@ -11247,6 +11251,7 @@ HB_FUNC( LETO_DBUPDATE )
                                                                     iSArea, hb_arrayGetCPtr( pExpres, n ) );
             iPos += iLen;
          }
+         iPos -= 2;  /* remove the final comma and space */
          strcpy( szBlock + iPos++, "}" );
 
          hb_xvmSeqBegin();
@@ -11255,8 +11260,11 @@ HB_FUNC( LETO_DBUPDATE )
 
          nNeedSize = hb_parclen( 2 ) + 6;
          if( nNeedSize > nBlockSize )
+         {
+            nBlockSize = nNeedSize;
             szBlock = ( char * ) hb_xrealloc( szBlock, nBlockSize );
-         iLen = eprintf( szBlock, "{||%s}", iSArea, hb_parc( 2 ) );
+         }
+         iLen = eprintf( szBlock, "{||%s}", hb_parc( 2 ) );
          pKey = leto_mkCodeBlock( pUStru, szBlock, iLen, HB_FALSE );
 
          hb_xvmSeqEnd();
@@ -11292,7 +11300,7 @@ HB_FUNC( LETO_DBUPDATE )
       while( ! fEof && bValid )
       {
          hb_rddSelectWorkAreaNumber( iSArea );
-         pKeyValue = hb_vmEvalBlock( pKey );  /* in slave ! */
+         pKeyValue = hb_itemNew( hb_vmEvalBlock( pKey ) );  /* preserve across evaluations */
          hb_rddSelectWorkAreaNumber( iMArea );
          if( bRandom && fFirst)  /* check type */
          {
@@ -11302,7 +11310,10 @@ HB_FUNC( LETO_DBUPDATE )
             bValid = hb_itemCompare( pOrderInfo.itmResult, pKeyValue, HB_TRUE, &iResult );
             hb_itemRelease( pOrderInfo.itmResult );
             if( ! bValid )
+            {
+               hb_itemRelease( pKeyValue );
                continue;  /* -> break of different type */
+            }
          }
          if( bRandom )
          {
@@ -11332,6 +11343,7 @@ HB_FUNC( LETO_DBUPDATE )
             }
          }
 
+         hb_itemRelease( pKeyValue );
          SELF_SKIP( pSArea, 1 );
          SELF_EOF( pSArea, &fEof );
       }
@@ -11466,6 +11478,8 @@ HB_FUNC( LETO_DBJOIN )  /* ( cSlaveAlias, cDestAlias, aFields(*) , cFor ) - (*) 
                   leto_wUsLog( pUStru, -1, "ERROR LETO_DBJOIN fail to create block %u: %s", ui, szExpr );
                hb_itemRelease( pFields );
                pFields = NULL;
+               if( pBlock )
+                  hb_itemRelease( pBlock );
                if( szExpr )
                   hb_xfree( szExpr );
             }
@@ -15908,7 +15922,7 @@ static HB_THREAD_STARTFUNC( threadX )
       if( ! pUStru->iHbError && s_iDebugMode > 1 )
          leto_writelog( NULL, -1, "INFO: task %s() SUCCESSFUL", ( const char * ) pUStru->szLastRequest );
       else if( pUStru->iHbError )
-         leto_writelog( NULL, -1, "ERROR task %s() ended with ERROR: ", ( const char * ) pUStru->szLastRequest,
+         leto_writelog( NULL, -1, "ERROR task %s() ended with ERROR: %s", ( const char * ) pUStru->szLastRequest,
                         pUStru->szHbError ? pUStru->szHbError : "??" );
       pUStru->bBeQuiet = HB_FALSE;
       break;

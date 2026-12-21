@@ -9625,6 +9625,7 @@ HB_FUNC( LETO_DBUPDATE )  /* candidate for RDDI_AUTOLOCK ;-) */
                                                                     pSArea.iArea, hb_arrayGetCPtr( pExpres, n ) );
             iPos += iLen;
          }
+         iPos -= 2;  /* remove the final comma and space */
          strcpy( szBlock + iPos++, "}" );
          pBlocks = leto_mkCodeBlock( szBlock, iPos );
 
@@ -9632,8 +9633,11 @@ HB_FUNC( LETO_DBUPDATE )  /* candidate for RDDI_AUTOLOCK ;-) */
          {
             nNeedSize = hb_itemGetCLen( leto_param( 2, 2, HB_IT_STRING ) ) + 6;
             if( nNeedSize > nBlockSize )
+            {
+               nBlockSize = nNeedSize;
                szBlock = ( char * ) hb_xrealloc( szBlock, nBlockSize );
-            iLen = eprintf( szBlock, "{||%s}", pSArea.iArea, hb_itemGetCPtr( leto_param( 2, 2, HB_IT_STRING ) ) );
+            }
+            iLen = eprintf( szBlock, "{||%s}", hb_itemGetCPtr( leto_param( 2, 2, HB_IT_STRING ) ) );
 
             pKeyBlock = leto_mkCodeBlock( szBlock, iLen );
             pKey = pKeyBlock;
@@ -9697,7 +9701,7 @@ HB_FUNC( LETO_DBUPDATE )  /* candidate for RDDI_AUTOLOCK ;-) */
       while( ! fEof && fValid )
       {
          hb_rddSelectWorkAreaNumber( pSArea.iArea );
-         pKeyValue = hb_vmEvalBlock( pKey );  /* in slave */
+         pKeyValue = hb_itemNew( hb_vmEvalBlock( pKey ) );  /* preserve across evaluations */
          hb_rddSelectWorkAreaNumber( pMArea.iArea );
          if( fRandom && fFirst )  /* check type */
          {
@@ -9707,7 +9711,10 @@ HB_FUNC( LETO_DBUPDATE )  /* candidate for RDDI_AUTOLOCK ;-) */
             fValid = hb_itemCompare( pOrderInfo.itmResult, pKeyValue, HB_TRUE, &iResult );
             hb_itemRelease( pOrderInfo.itmResult );
             if( ! fValid )
+            {
+               hb_itemRelease( pKeyValue );
                continue;  /* -> break of different type */
+            }
          }
          if( fRandom )
          {
@@ -9735,6 +9742,7 @@ HB_FUNC( LETO_DBUPDATE )  /* candidate for RDDI_AUTOLOCK ;-) */
                hb_vmEvalBlock( pBlocks );
          }
 
+         hb_itemRelease( pKeyValue );
          SELF_SKIP( pSArea.pArea, 1 );
          SELF_EOF( pSArea.pArea, &fEof );
       }

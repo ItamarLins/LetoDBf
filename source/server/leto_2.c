@@ -271,7 +271,7 @@ HB_BOOL leto_errServerCrash( HB_ULONG ulIntCode )
  * area close would raise 9104 again: reset them (the file locks end with the file close) */
 static void leto_errResetCdxLocks( void )
 {
-   int iArea, iMax = hb_rddGetCurrentWorkAreaNumber(), iSave = hb_rddGetCurrentWorkAreaNumber();
+   int iArea, iSave = hb_rddGetCurrentWorkAreaNumber();
 
    for( iArea = 1; iArea <= 512; iArea++ )
    {
@@ -290,7 +290,6 @@ static void leto_errResetCdxLocks( void )
          pIdx->WrLck = pIdx->RdLck = HB_FALSE;
       }
    }
-   HB_SYMBOL_UNUSED( iMax );
    hb_rddSelectWorkAreaNumber( iSave );
 }
 
