@@ -2410,7 +2410,7 @@ static void LETO_LOGREPLAY_impl( void )
       int          iEx = ( HB_ISNUM( 5 ) && hb_parni( 5 ) > 0 ) ? hb_parni( 5 ) : -1;
 
       hb_rddCloseAll();
-      hb_snprintf( szData, 36, "%c;replay;%s;%s;%lu;%lu;%d;", LETOCMD_admin, szFile, szActions, ulUp, ulTo, iEx );
+      hb_snprintf( szData, sizeof( szData ), "%c;replay;%s;%s;%lu;%lu;%d;", LETOCMD_admin, szFile, szActions, ulUp, ulTo, iEx );
       if( leto_DataSendRecv( pConnection, szData, 0 ) )
       {
          hb_retnd( atof( pConnection->szBuffer ) );
@@ -2569,7 +2569,10 @@ static void LETO_ENCRYPT_impl( void )
       hb_xfree( szKey );
    }
    else
+   {
+      hb_xfree( psRet );
       hb_retc( "" );
+   }
 
    if( fGlobal )
       leto_cryptReset( HB_TRUE );
@@ -2610,7 +2613,10 @@ static void LETO_DECRYPT_impl( void )
       hb_xfree( szKey );
    }
    else
+   {
+      hb_xfree( psRet );
       hb_retc( "null" );
+   }
 
    if( fGlobal )
       leto_cryptReset( HB_TRUE );
@@ -3368,6 +3374,7 @@ static void LETO_GETLOCALIP_impl( void )
 
             if( ! pAddrGroupEnd )
             {
+               hb_itemRelease( pIFaces );
                hb_retc( "" );
                return;
             }
@@ -3415,7 +3422,7 @@ static void LETO_ADDCDPTRANSLATE_impl( void )
          pCdps = pCurrentConn->pCdpTable;
          while( pCdps->pNext )
             pCdps = pCdps->pNext;
-         pCdps = ( PCDPSTRU ) hb_xgrab( sizeof( CDPSTRU ) );
+         pCdps = pCdps->pNext = ( PCDPSTRU ) hb_xgrab( sizeof( CDPSTRU ) );
       }
       else
          pCdps = pCurrentConn->pCdpTable = ( PCDPSTRU ) hb_xgrab( sizeof( CDPSTRU ) );
@@ -3569,7 +3576,7 @@ static void leto_udp( HB_BOOL fInThread, PHB_ITEM pArray )
          hb_arraySize( pArray, uLen - 1 );
       }
       else if( ! pArray )
-         hb_arrayNew( pArray, 0 );
+         pArray = hb_itemArrayNew( 0 );
 
       ptr = ( szFuncName[ 0 ] == '/' ) ? szFuncName + 1 : szFuncName;
       LetoUdf( pConnection, fLetoArea ? pArea->pTable : NULL, fInThread, ptr, &pArray );

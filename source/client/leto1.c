@@ -2840,11 +2840,12 @@ static HB_ERRCODE letoInfo( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pItem )
       case DBI_DECRYPT:  /* hb_dbfTableEncrypt( pArea, pPasswd, HB_FALSE ) */
          if( pConnection && HB_IS_STRING( pItem ) && hb_itemGetCLen( pItem ) > 0 )
          {
-            char     szData[ 96 ];
+            char *   szData;
             char *   szPass;
             char *   szBuf;
             char *   szKey = leto_localKey( pConnection->cDopcode, LETO_DOPCODE_LEN );
             char *   ptr;
+            HB_BOOL  fSent;
             HB_ULONG ulLen = ( HB_ULONG ) hb_itemGetCLen( pItem );
 
             szBuf = ( char * ) hb_xgrab( ulLen + 9 );
@@ -2856,10 +2857,15 @@ static HB_ERRCODE letoInfo( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pItem )
             hb_xfree( szBuf );
             szPass[ ulLen * 2 ] = '\0';
 
+            szData = ( char * ) hb_xgrab( ( HB_SIZE ) ulLen * 2 + 64 );
             eprintf( szData, "%c;%lu;%d;%s;", LETOCMD_dbi, pTable->hTable, uiIndex, szPass );
-            hb_xfree( szPass );
-            if( ! leto_SendRecv( pConnection, pArea, szData, 0, 1021 ) )
+            fSent = leto_SendRecv( pConnection, pArea, szData, 0, 1021 );
+            hb_xfree( szData );
+            if( ! fSent )
+            {
+               hb_xfree( szPass );
                return HB_FAILURE;
+            }
 
             ptr = leto_firstchar( pConnection );
             if( *( ptr - 1 ) == '+' )
@@ -2872,8 +2878,10 @@ static HB_ERRCODE letoInfo( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pItem )
                memset( szPass, ' ', hb_itemGetCLen( pItem ) );
                szPass[ hb_itemGetCLen( pItem ) ] = '\0';
                hb_itemPutC( pItem, szPass );
+               hb_xfree( szPass );
                return HB_FAILURE;
             }
+            hb_xfree( szPass );
          }
          break;
 
@@ -9468,7 +9476,7 @@ static void LETO_DBTOTAL_impl( void )
       for( i = 2; i <= iLen; i++ )
       {
          if( i == 2 || i == 4 || i == 5 )
-            hb_vmPush( leto_param( i, 2, HB_IT_ANY ) );
+            hb_arraySet( pParam, i, leto_param( i, 2, HB_IT_ANY ) );
          else
             hb_arraySet( pParam, i, hb_param( i, HB_IT_ANY ) );
       }
@@ -9509,7 +9517,15 @@ static void LETO_DBTOTAL_impl( void )
 }
 
 /* __dbUpdate( cnAlias, cbKey, lRandom, aAssign, aFields ) */
+static void LETO_DBUPDATE_impl( void );
 HB_FUNC( LETO_DBUPDATE )  /* candidate for RDDI_AUTOLOCK ;-) */
+{
+   leto_mtxLock();
+   LETO_DBUPDATE_impl();
+   leto_TraceFn( "leto_dbupdate" );
+   leto_mtxUnlock();
+}
+static void LETO_DBUPDATE_impl( void )
 {
    LETOCONNECTION * pConnection = NULL;
    LETOTABLE * pTable = NULL;
@@ -10288,7 +10304,15 @@ static void LETO_RECLOCK_impl( void )
    hb_retl( fRet );
 }
 
+static void LETO_RECUNLOCK_impl( void );
 HB_FUNC( LETO_RECUNLOCK )  /* mimic server-side with DbRunlock() */
+{
+   leto_mtxLock();
+   LETO_RECUNLOCK_impl();
+   leto_TraceFn( "leto_recunlock" );
+   leto_mtxUnlock();
+}
+static void LETO_RECUNLOCK_impl( void )
 {
    LETOAREAP pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
    HB_ULONG  ulRecNo = ( HB_ULONG ) hb_parnldef( 1, 0 );

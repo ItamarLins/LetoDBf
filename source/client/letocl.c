@@ -844,7 +844,7 @@ static HB_ERRCODE leto_BackupStart( HB_BOOL fClose, int iDelay, PHB_ITEM pMsgLin
       const char *   ptrStart = ( pMsgLines && hb_arrayLen( pMsgLines ) ) ? hb_arrayGetCPtr( pMsgLines, 1 ) : NULL;
       const char *   ptrEnd;
 
-      while( *ptrStart )
+      while( ptrStart && *ptrStart )
       {
          ptrEnd = strchr( ptrStart, ',' );
          if( ! ptrEnd )

@@ -3,6 +3,17 @@
 */
 
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  ! source/client/letosqlt.c
+    Serialize SQLite capability probes and requests on the shared connection.
+  ! source/client/leto1.c
+    Allocate encryption request buffers dynamically and release password data
+    after the response. Fix DBTOTAL argument handling and serialize DBUPDATE
+    and RECUNLOCK.
+  ! source/client/letocl.c, source/client/letomgmn.c
+    Guard empty backup messages, correct replay buffer sizing, release temporary
+    encryption and interface data, link codepage entries and fix UDP array creation.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
     Release each DBEVAL JOIN block during cleanup, check the WHILE
     argument in DBLOCATE and release a pending DBJOIN block on error.

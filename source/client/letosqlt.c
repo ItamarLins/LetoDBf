@@ -30,10 +30,17 @@ static LETOSQLTHANDLE * leto_SqltHandle( void )
 
 static HB_BOOL leto_SqltSupported( LETOCONNECTION * connection )
 {
-   return connection &&
-          leto_DataSendRecv( connection, LETO_SQLT_PROBE, sizeof( LETO_SQLT_PROBE ) - 1 ) ==
-             sizeof( LETO_SQLT_REPLY ) - 1 &&
-          ! memcmp( connection->szBuffer, LETO_SQLT_REPLY, sizeof( LETO_SQLT_REPLY ) - 1 );
+   HB_BOOL fSupported = HB_FALSE;
+
+   if( connection )
+   {
+      leto_mtxLock();
+      fSupported = leto_DataSendRecv( connection, LETO_SQLT_PROBE, sizeof( LETO_SQLT_PROBE ) - 1 ) ==
+                      sizeof( LETO_SQLT_REPLY ) - 1 &&
+                   ! memcmp( connection->szBuffer, LETO_SQLT_REPLY, sizeof( LETO_SQLT_REPLY ) - 1 );
+      leto_mtxUnlock();
+   }
+   return fSupported;
 }
 
 static PHB_ITEM leto_SqltRequest( LETOCONNECTION * connection, char action, int mode,
@@ -41,6 +48,7 @@ static PHB_ITEM leto_SqltRequest( LETOCONNECTION * connection, char action, int 
 {
    char * request;
    long received;
+   PHB_ITEM result = NULL;
 
    if( size > LETO_SQLT_LIMIT )
       return NULL;
@@ -54,6 +62,7 @@ static PHB_ITEM leto_SqltRequest( LETOCONNECTION * connection, char action, int 
    if( size )
       memcpy( request + LETO_SQLT_HEADER, value, size );
 
+   leto_mtxLock();
    received = leto_DataSendRecv( connection, request, ( HB_ULONG ) ( LETO_SQLT_HEADER + size ) );
    hb_xfree( request );
    if( received > 1 && received <= LETO_SQLT_LIMIT + 32768 &&
@@ -61,9 +70,10 @@ static PHB_ITEM leto_SqltRequest( LETOCONNECTION * connection, char action, int 
    {
       const char * response = connection->szBuffer + 1;
       HB_SIZE length = ( HB_SIZE ) received - 1;
-      return hb_itemDeserialize( &response, &length );
+      result = hb_itemDeserialize( &response, &length );
    }
-   return NULL;
+   leto_mtxUnlock();
+   return result;
 }
 
 static void leto_SqltOpen( int mode )
