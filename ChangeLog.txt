@@ -2,6 +2,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-21  LetoDBf maintenance
+  ! source/server/letofunc.c
+    Reject symbolic links and Windows reparse points below DataPath during
+    path validation, including dangling links and RDD default filenames.
+    Refuse remote symbolic link creation. Path checks do not protect against
+    concurrent local filesystem changes between validation and use.
+  + tests/test_jail.prg
+    Add regression checks using disposable outside-root fixtures.
+  * tests/test_vf.prg
+    Expect remote symbolic link creation to be refused.
+
 2026-12-21  Pritpal Bedi
   ; Summary entry for the multi-threaded client, WAN, security and archive
     work merged from github.com/bedipritpal/letodbf (2026-12-14..21).

@@ -48,6 +48,12 @@
 
 #include <setjmp.h>
 #include "srvleto.h"
+#if defined( HB_OS_UNIX )
+#include <sys/stat.h>
+#include <errno.h>
+#elif defined( HB_OS_WIN )
+#include <windows.h>
+#endif
 #if defined( LETO_SQLITE )
 #include "letosqlt.h"
 extern HB_BOOL leto_SqltEnabled( PUSERSTRU user );
@@ -1474,6 +1480,125 @@ static void leto_StrTran( char * szText, char cSearch, char cReplace, HB_SIZE nL
    }
 }
 
+/* Reject links and reparse points anywhere below the configured data root.
+ * Check existing ancestors as well as the leaf, including dangling links.
+ * This is a path check, not an atomic OS-level sandbox against concurrent
+ * filesystem changes by another local process.
+ */
+static HB_BOOL leto_PathHasNoLinks( const char * szRelative )
+{
+   char szFull[ HB_PATH_MAX ];
+   HB_SIZE nRoot, nRel, i;
+
+   if( ! s_pDataPath || ! *s_pDataPath || ! *szRelative )
+      return HB_TRUE;
+
+   nRoot = strlen( s_pDataPath );
+   nRel = strlen( szRelative );
+   if( nRoot + nRel + 2 >= sizeof( szFull ) )
+      return HB_FALSE;
+
+   memcpy( szFull, s_pDataPath, nRoot );
+   if( nRoot && szFull[ nRoot - 1 ] != DEF_SEP )
+      szFull[ nRoot++ ] = DEF_SEP;
+   memcpy( szFull + nRoot, szRelative, nRel + 1 );
+   if( s_bLowerPath )
+      hb_strLower( szFull + nRoot, nRel );
+
+   for( i = 0; i <= nRel; ++i )
+   {
+      char c = szFull[ nRoot + i ];
+      if( c != DEF_SEP && c != '\0' )
+         continue;
+      szFull[ nRoot + i ] = '\0';
+#if defined( HB_OS_UNIX )
+      {
+         struct stat st;
+         if( lstat( szFull, &st ) == 0 )
+         {
+            if( S_ISLNK( st.st_mode ) )
+               return HB_FALSE;
+         }
+         else if( errno != ENOENT )
+            return HB_FALSE;
+      }
+#elif defined( HB_OS_WIN )
+      {
+         HB_WCHAR * szWide = hb_fsNameConvU16( szFull );
+         DWORD attr, err;
+         if( ! szWide )
+            return HB_FALSE;
+         attr = GetFileAttributesW( ( LPCWSTR ) szWide );
+         err = attr == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+         hb_xfree( szWide );
+         if( attr == INVALID_FILE_ATTRIBUTES )
+         {
+            if( err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND )
+               return HB_FALSE;
+         }
+         else if( attr & FILE_ATTRIBUTE_REPARSE_POINT )
+            return HB_FALSE;
+      }
+#else
+      return HB_FALSE;
+#endif
+      szFull[ nRoot + i ] = c;
+      if( c == '\0' )
+         break;
+   }
+   return HB_TRUE;
+}
+
+/* Check the final name too, after RDD default extensions and paths have
+ * been added. A configured data root is trusted; client names are not. */
+static HB_BOOL leto_ResolvedPathOk( const char * szFull )
+{
+   HB_SIZE nRoot;
+
+   if( ! s_pDataPath || ! *s_pDataPath )
+      return HB_FALSE;
+   nRoot = strlen( s_pDataPath );
+   while( nRoot > 1 && s_pDataPath[ nRoot - 1 ] == DEF_SEP )
+      --nRoot;
+#if defined( HB_OS_WIN )
+   if( hb_strnicmp( szFull, s_pDataPath, nRoot ) != 0 )
+#else
+   if( strncmp( szFull, s_pDataPath, nRoot ) != 0 )
+#endif
+      return HB_FALSE;
+   szFull += nRoot;
+   if( nRoot != 1 && *szFull && *szFull != DEF_SEP )
+      return HB_FALSE;
+   while( *szFull == DEF_SEP )
+      ++szFull;
+   return leto_PathHasNoLinks( szFull );
+}
+
+/* DBF drivers may open companion memo and production index files. */
+static HB_BOOL leto_TablePathOk( const char * szFull )
+{
+   static const char * const extensions[] = { ".cdx", ".ntx", ".nsx", ".idx", ".fpt", ".dbt", NULL };
+   char szCompanion[ HB_PATH_MAX ];
+   const char * pDot = strrchr( szFull, '.' );
+   const char * pSep = strrchr( szFull, DEF_SEP );
+   int i;
+
+   if( ! leto_ResolvedPathOk( szFull ) )
+      return HB_FALSE;
+   if( ! pDot || ( pSep && pDot < pSep ) )
+      return HB_TRUE;
+   if( ( HB_SIZE ) ( pDot - szFull ) + 5 >= sizeof( szCompanion ) )
+      return HB_FALSE;
+   memcpy( szCompanion, szFull, pDot - szFull );
+   for( i = 0; extensions[ i ]; ++i )
+   {
+      strcpy( szCompanion + ( pDot - szFull ), extensions[ i ] );
+      if( ! leto_ResolvedPathOk( szCompanion ) )
+         return HB_FALSE;
+   }
+   return HB_TRUE;
+}
+
 /* Data jail: rewrites a client path in place to a clean path below DataPath.
    - "mem:" names are left alone (HbMemIO, no disk access)
    - a drive letter ("C:") and leading separators are dropped
@@ -1571,6 +1696,8 @@ static HB_BOOL leto_PathJail( char * szPath )
          src++;
    }
    szOut[ nOut ] = '\0';
+   if( ! leto_PathHasNoLinks( szOut ) )
+      return HB_FALSE;
 
    if( fAbs )
    {
@@ -6285,8 +6412,10 @@ static void leto_VfFunc( PUSERSTRU pUStru, char * szData )
          nRes = hb_fileLink( szPath1, szPath2 );
          break;
 
-      case LETOVF_LINKSYM:  /* target, new: the target is the jailed full path */
-         nRes = hb_fileLinkSym( szPath1, szPath2 );
+      case LETOVF_LINKSYM:
+         /* Links are not usable through the jailed file API. */
+         uiErr = 5;
+         nRes = 0;
          break;
 
       case LETOVF_LINKREAD:
@@ -16790,7 +16919,7 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
          }
       }
 
-      if( ! szFileName[ 0 ] )
+      if( ! szFileName[ 0 ] || ( ! bMemIO && ! leto_TablePathOk( szFileName ) ) )
       {
          pData = szErr1;
          errcode = HB_FAILURE;
@@ -17535,7 +17664,8 @@ static void leto_CreateTable( PUSERSTRU pUStru, char * szRawData )
       if( ulRecordSize >= 0xFFFF || uiFieldCount > 2047 )  /* no errcode, let Harbour even try it ;-) */
          leto_wUsLog( pUStru, -1, "ERROR leto_CreateTable DBF %s oversized: record size %lu, fields %lu",
                                   szFile, ulRecordSize, uiFieldCount );
-      if( ! uiFieldCount || ! szFileName[ 0 ] || ( ( s_bNoSaveWA && ! bMemIO ) && ! ulSelectID ) )
+      if( ! uiFieldCount || ! szFileName[ 0 ] || ( ! bMemIO && ! leto_TablePathOk( szFileName ) ) ||
+          ( ( s_bNoSaveWA && ! bMemIO ) && ! ulSelectID ) )
          errcode = HB_FAILURE;
 
       HB_GC_LOCKT();
@@ -18065,7 +18195,7 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
       }
 
       pArea = leto_SelectArea( pUStru, ulAreaID );
-      if( ! pArea )
+      if( ! pArea || ( ! bMemIO && ! leto_ResolvedPathOk( szFileName ) ) )
          errcode = HB_FAILURE;  /* ups, call Houston ... */
 
       // HB_GC_LOCKT();
@@ -18461,7 +18591,8 @@ static void leto_CreateIndex( PUSERSTRU pUStru, char * szRawData )
          }
       }
 
-      if( ! szFileName[ 0 ] && ! szTagName[ 0 ] )
+      if( ( ! szFileName[ 0 ] && ! szTagName[ 0 ] ) ||
+          ( ! bMemIO && szFileName[ 0 ] && ! leto_ResolvedPathOk( szFileName ) ) )
          errcode = HB_FAILURE;
 
       if( errcode != HB_SUCCESS )
