@@ -3,6 +3,11 @@
 */
 
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  ! source/client/letovf.c
+    Build the FXO_COPYNAME result in a temporary buffer and check its size
+    before copying it to the caller's writable filename buffer.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   ! source/client/letosqlt.c
     Serialize SQLite capability probes and requests on the shared connection.
   ! source/client/leto1.c
