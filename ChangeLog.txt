@@ -3,6 +3,14 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + tests/test_external_lock_compat.prg
+  + tests/run_external_lock_compat.py
+    Probe DBFCDX and LETO record and file locks in both directions
+    with disposable tables and lock schemes 3, 4 and 5.
+  * docs/transaction-recovery-design.md
+    Record Linux and Windows results and external access limitations.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   + source/server/letotxjournal_win.c
   * source/server/letotxjournal.c
   * source/server/leto_2.c

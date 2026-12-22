@@ -131,3 +131,24 @@ sobre o mesmo DataPath temporário. Após compilar `rddleto.hbp`, execute
 No Windows, execute `python tests/run_transaction_crash_windows.py`
 em NTFS local após compilar `rddleto.hbp`. O teste também verifica
 interrupção da recuperação e concorrência entre clientes.
+
+## Acesso direto por aplicações externas
+
+Com `Share_Tables=1`, o servidor utiliza os bloqueios do RDD. O esquema
+configurado em `LOCK_SCHEME` precisa corresponder ao usado pela aplicação
+que abre os arquivos diretamente. Consulte `dbInfo(DBI_LOCKSCHEME)` na
+área local e confira o esquema efetivo no servidor. O protocolo também deve
+ser validado para o RDD e sistema operacional utilizados.
+
+O teste `python3 tests/run_external_lock_compat.py` usa arquivos temporários
+e compara os esquemas DBFCDX 3, 4 e 5 nos dois sentidos, com bloqueios de
+registro e arquivo. No Linux e no Windows 10, esquemas iguais bloquearam
+o mesmo registro e o arquivo conforme esperado. Esquemas diferentes
+permitiram bloqueios simultâneos sobre o mesmo registro. O teste exige
+`hbmk2`, o servidor compilado e a biblioteca `rddleto`.
+
+Esses resultados não garantem isolamento ou recuperação transacional
+com escritores externos. A recuperação física exige `Share_Tables=0`,
+`No_Save_WA=1` e uso exclusivo pelo servidor. Para validar outra aplicação,
+é necessário identificar seu RDD, esquema de bloqueio e acesso aos arquivos
+DBF, memo e índices, além de testar suas operações reais.
