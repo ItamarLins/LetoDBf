@@ -3,6 +3,13 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + tests/test_transaction_undo_append.prg
+    Verify that a failed batch marks an appended record as deleted
+    without affecting existing records.
+  * tests/run_transaction_undo.py
+    Run both update and append undo regressions.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   + tests/run_transaction_undo.py
     Build a disposable server with a simulated write failure and run the
     transaction undo regression on Linux.

@@ -41,11 +41,12 @@ def main():
         project = project.replace("source/server/letofunc.c", "fault.c")
         (directory / "fault.hbp").write_text(project)
         subprocess.run(["hbmk2", str(directory / "fault.hbp")], cwd=ROOT, check=True)
-        subprocess.run(
-            ["hbmk2", str(ROOT / "tests/test_transaction_undo.prg"),
-             "-L" + str(ROOT / "lib"), "-lrddleto", "-mt", "-o" + str(directory / "test")],
-            cwd=ROOT, check=True,
-        )
+        for test in ("test_transaction_undo", "test_transaction_undo_append"):
+            subprocess.run(
+                ["hbmk2", str(ROOT / "tests" / (test + ".prg")),
+                 "-L" + str(ROOT / "lib"), "-lrddleto", "-mt", "-o" + str(directory / test)],
+                cwd=ROOT, check=True,
+            )
         data = directory / "data"
         data.mkdir()
         with socket.socket() as sock:
@@ -65,8 +66,9 @@ def main():
             else:
                 raise RuntimeError("Disposable server did not start.")
             time.sleep(1)
-            subprocess.run([str(directory / "test"), str(port), "--disposable"],
-                           cwd=directory, check=True, timeout=60)
+            for test in ("test_transaction_undo", "test_transaction_undo_append"):
+                subprocess.run([str(directory / test), str(port), "--disposable"],
+                               cwd=directory, check=True, timeout=60)
         finally:
             for sig in (signal.SIGTERM, signal.SIGKILL):
                 for pid in server_pids(executable, directory):
