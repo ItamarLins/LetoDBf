@@ -49,6 +49,26 @@ Não habilitar o novo comportamento em produção antes dos testes abaixo.
    Executar fluxos representativos do Sciweb sem mudar seu código Harbour.
    Validar Linux e Windows antes da liberação.
 
+## Primeira etapa implementada
+
+O servidor fornece uma identidade opaca para cada globo de tabela aberto.
+O cliente consulta a capacidade antes de pedir a identidade. Servidores
+antigos retornam NIL sem receber o comando privado. A função de diagnóstico
+`leto_TableIdentity()` usa a área selecionada. A identidade é válida
+somente enquanto o globo permanecer aberto no mesmo servidor. Não deve
+ser persistida nem comparada entre servidores.
+
+Esta etapa identifica globos segundo as regras de compartilhamento do
+servidor. Ainda é necessário validar caminhos alternativos e links físicos
+antes de tratar a identidade como identidade universal do arquivo.
+O buffer transacional e a navegação permanecem inalterados. A identidade
+ainda não fornece visibilidade de alterações entre áreas nem de inserções.
+
+O teste `tests/test_table_identity.prg` verifica duas áreas da mesma
+tabela e uma tabela distinta. Com `--legacy`, verifica o fallback
+para NIL e a continuidade das operações RDD com um servidor antigo.
+Execute com a porta e `--disposable` em um servidor local descartável.
+
 ## Teste de caracterização
 
 Compile com `hbmk2 tests/test_transaction_visibility.prg -mt -iinclude -Llib -lrddleto`.

@@ -3,6 +3,19 @@
 */
 
 2026-07-31  Itamar Lins (itamarlins @ gmail.com)
+  + include/letotxid.h
+  * include/srvleto.h
+  * source/server/letofunc.c
+  * source/client/leto1.c
+    Add an optional server table identity capability and
+    leto_TableIdentity() for the selected LETO area. Probe support
+    before requesting the identity from the server.
+  + tests/test_table_identity.prg
+  * docs/transaction-visibility.md
+    Test shared and distinct table identities and legacy server fallback.
+    Document identity lifetime and remaining transaction visibility work.
+
+2026-07-31  Itamar Lins (itamarlins @ gmail.com)
   + source/client/leto_sql.prg
     Add parameterized INSERT, UPDATE and DELETE over LETO. Use the
     current connection by default and join an existing transaction.

@@ -51,6 +51,7 @@
 #endif
 #include <setjmp.h>
 #include "srvleto.h"
+#include "letotxid.h"
 #if defined( __linux__ )
 #include <unistd.h>
 #include <fcntl.h>
@@ -100,6 +101,7 @@ static HB_UINT    s_uiTablesAlloc = 999;  /* Number of allocated table structure
 static HB_UINT    s_uiTablesMax = 0;      /* Highest index of table structure, which was busy */
 static HB_UINT    s_uiTablesCurr = 0;     /* Current number of opened tables */
 static HB_UINT    s_uiTablesFree = 0;     /* first free table structure */
+static HB_U64 s_ullTableIdentity = 0;     /* protected by the table lock */
 static PGLOBESTRU s_globes = NULL;        /* global values for s_tables, n to 1 relation for s_bNoSaveWA */
 static HB_UINT    s_uiGlobesCurr = 0;     /* used with s_bNoSaveWA: current number of active globes */
 static HB_UINT    s_uiIndexMax = 0;       /* Higher index of index structure, which was busy */
@@ -3538,6 +3540,8 @@ static PGLOBESTRU leto_InitGlobe( const char * szTable, HB_U32 uiCrc, HB_UINT ui
 
    if( pGStru->ulAreas == 1 )
    {
+      /* Assigned under HB_GC_LOCKT; never expose an address to clients. */
+      pGStru->ullTableIdentity = ++s_ullTableIdentity;
       pGStru->szTable = ( HB_BYTE * ) hb_xgrab( uiLen + 1 );
       memcpy( pGStru->szTable, szTable, uiLen );
       pGStru->szTable[ uiLen ] = '\0';
@@ -16231,6 +16235,25 @@ static void leto_Info( PUSERSTRU pUStru, char * szData )
 
       switch( uiCommand )
       {
+         case LETO_TXID_DBI:
+         {
+            HB_U64 id;
+            char reply[ 32 ];
+            int len;
+            if( ! pUStru->pCurAStru || ! pUStru->pCurAStru->pTStru ||
+                ! pUStru->pCurAStru->pTStru->pGlobe )
+            {
+               leto_SendAnswer( pUStru, szErr4, 4 );
+               break;
+            }
+            id = pUStru->pCurAStru->pTStru->pGlobe->ullTableIdentity;
+            len = sprintf( reply, "+%08lx%08lx;",
+                               ( unsigned long ) ( id >> 32 ),
+                               ( unsigned long ) ( id & 0xffffffffUL ) );
+            leto_SendAnswer( pUStru, reply, len );
+            break;
+         }
+
          case DBI_ISENCRYPTED:
          {
             PHB_ITEM pItem = hb_itemNew( NULL );
@@ -20332,6 +20355,13 @@ void leto_CommandSetInit( void )
 HB_BOOL leto_ParseCommand( PUSERSTRU pUStru )
 {
    const unsigned int iCmd = *pUStru->pBuffer - LETOCMD_OFFSET;
+   if( iCmd == LETOCMD_rddinfo - LETOCMD_OFFSET &&
+       pUStru->ulDataLen == sizeof( LETO_TXID_PROBE ) - 1 &&
+       ! memcmp( pUStru->pBuffer, LETO_TXID_PROBE, sizeof( LETO_TXID_PROBE ) - 1 ) )
+   {
+      leto_SendAnswer( pUStru, LETO_TXID_REPLY, sizeof( LETO_TXID_REPLY ) - 1 );
+      return HB_TRUE;
+   }
 #if defined( LETO_SQLITE )
    if( iCmd == LETOCMD_rddinfo - LETOCMD_OFFSET &&
        pUStru->ulDataLen == sizeof( LETO_SQLT_PROBE ) - 1 &&

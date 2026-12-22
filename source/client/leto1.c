@@ -45,6 +45,7 @@
  *
  */
 
+#include "letotxid.h"
 #include "rddleto.h"
 
 #define SUPERTABLE   ( &s_letoSuper )
@@ -7822,6 +7823,41 @@ static void LETO_INTRANSACTION_impl( void )
    LETOAREAP pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
 
    hb_retl( leto_CheckTrans( pArea, HB_TRUE ) );
+}
+
+/* Diagnostic identity, valid only while the server table remains open.
+   Probe first so older servers never receive the private DBI request. */
+HB_FUNC( LETO_TABLEIDENTITY )
+{
+   LETOAREAP pArea;
+   LETOCONNECTION * pConnection;
+   leto_mtxLock();
+   pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
+   if( leto_CheckArea( pArea ) && pArea->pTable )
+   {
+      pConnection = letoGetConnPool( pArea->pTable->uiConnection );
+      if( pConnection &&
+          leto_DataSendRecv( pConnection, LETO_TXID_PROBE, sizeof( LETO_TXID_PROBE ) - 1 ) == sizeof( LETO_TXID_REPLY ) - 1 &&
+          ! memcmp( pConnection->szBuffer, LETO_TXID_REPLY, sizeof( LETO_TXID_REPLY ) - 1 ) )
+      {
+         char request[ 64 ];
+         int len = sprintf( request, "%c;%lu;%d;", LETOCMD_dbi, pArea->pTable->hTable, LETO_TXID_DBI );
+         if( leto_DataSendRecv( pConnection, request, len ) == 18 &&
+             pConnection->szBuffer[ 0 ] == '+' && pConnection->szBuffer[ 17 ] == ';' )
+         {
+            int i;
+            for( i = 1; i <= 16; ++i )
+            {
+               char c = pConnection->szBuffer[ i ];
+               if( ! ( ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ) ) )
+                  break;
+            }
+            if( i == 17 )
+               hb_retclen( pConnection->szBuffer + 1, 16 );
+         }
+      }
+   }
+   leto_mtxUnlock();
 }
 
 /* Unlike LETO_INTRANSACTION, this does not require a selected LETO area. */
