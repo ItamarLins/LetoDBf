@@ -8,6 +8,7 @@ from pathlib import Path
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -27,6 +28,8 @@ def server_pids(executable, directory):
 
 
 def main():
+    if sys.argv[1:] not in ([], ["--vm-break"]):
+        raise SystemExit("Usage: run_transaction_undo.py [--vm-break]")
     with tempfile.TemporaryDirectory(prefix="letodb-undo-") as temporary:
         directory = Path(temporary).resolve()
         for name in ("source", "include"):
@@ -35,7 +38,11 @@ def main():
         original = "if( SELF_PUTVALUE( pArea, pTA[ i ].puiIndex[ i1 ], pTA[ i ].pItems[ i1 ] ) != HB_SUCCESS )"
         if source.count(original) != 1:
             raise RuntimeError("Transaction write site changed; update the fault injection.")
-        (directory / "fault.c").write_text(source.replace(original, "if( i == 1 || " + original[4:]))
+        if sys.argv[1:]:
+            replacement = "if( i == 1 ? ( hb_vmRequestBreak( NULL ), 1 ) : " + original[4:-2] + " )"
+        else:
+            replacement = "if( i == 1 || " + original[4:]
+        (directory / "fault.c").write_text(source.replace(original, replacement))
         project = (ROOT / "letodb.hbp").read_text()
         project = project.replace("-obin/letodb", "-o" + str(directory / "letodb"))
         project = project.replace("source/server/letofunc.c", "fault.c")

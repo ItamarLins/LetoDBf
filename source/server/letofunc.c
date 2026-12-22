@@ -14527,7 +14527,7 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                   }
                }
             }
-            if( bApplyFailed || pUStru->iHbError )
+            if( bApplyFailed || pUStru->iHbError || hb_vmRequestQuery() )
             {
                bApplyFailed = HB_TRUE;
                break;
@@ -14542,7 +14542,7 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
 
          /* Flush while locks are still held. A failed flush also requires
             undo of the commands already applied. */
-         if( ! bApplyFailed && ! pUStru->iHbError )
+         if( ! bApplyFailed && ! pUStru->iHbError && ! hb_vmRequestQuery() )
          {
             for( i = 0; i < iApplied; ++i )
             {
@@ -14553,7 +14553,15 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                }
             }
          }
-         if( bApplyFailed || pUStru->iHbError )
+         /* Close the apply sequence before attempting undo. A pending VM
+            break must be recovered before issuing further RDD calls. */
+         if( hb_xvmSeqEndTest() )
+         {
+            bApplyFailed = HB_TRUE;
+            if( ! hb_xvmSeqRecover() )
+               hb_stackPop();  /* discard the recovered error item */
+         }
+         if( bApplyFailed || pUStru->iHbError || hb_vmRequestQuery() )
          {
             if( ! leto_TxUndo( pUndo, iUndo ) )
                leto_wUsLog( pUStru, -1, "ERROR leto_Transaction: undo failed; manual recovery required" );
@@ -14632,7 +14640,6 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
             pListItem = pListItem->pNext;
          }
 
-         hb_xvmSeqEnd();
          if( pUStru->iHbError || bApplyFailed )
             pData = szErr101;
          else

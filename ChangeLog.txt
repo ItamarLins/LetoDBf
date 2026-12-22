@@ -3,6 +3,12 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  ! source/server/letofunc.c
+    Recover pending VM breaks before attempting batch undo.
+  * tests/run_transaction_undo.py
+    Add a VM break injection mode and verify update and append undo.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   + tests/test_transaction_undo_append.prg
     Verify that a failed batch marks an appended record as deleted
     without affecting existing records.
