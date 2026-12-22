@@ -817,64 +817,103 @@ static HB_BOOL leto_HasTransRecord( LETOTABLE * pTable, HB_ULONG ulRec )
    return HB_FALSE;
 }
 
-/* Accept expressions whose result can be reproduced with the local
-   workarea and codepage. Reject arbitrary functions and aliases. */
+/* Only evaluate expressions made of fields, literals, operators and
+   deterministic Harbour functions. Reject macros, aliases and UDFs. */
 static HB_BOOL leto_TransFieldExpression( LETOAREAP pArea, LETOTAGINFO * pTag )
 {
+   static const char * const functions[] = {
+      "UPPER", "LOWER", "DTOS", "STOD", "LEFT", "RIGHT", "SUBSTR",
+      "PADL", "PADR", "ALLTRIM", "LTRIM", "RTRIM", "LEN", "ABS",
+      "INT", "ROUND", "YEAR", "MONTH", "DAY", "IIF", NULL
+   };
    const char * p;
-   int nTerms = 0;
-   if( pTag->cKeyType != 'C' || ! pTag->KeyExpr || ! pTag->pExtra ||
+   if( ! pTag->KeyExpr || ! pTag->pExtra ||
        !( ( LETOTAGEXTRAINFO * ) pTag->pExtra )->pKeyItem )
       return HB_FALSE;
    p = pTag->KeyExpr;
    while( *p )
    {
-      char name[ HB_SYMBOL_NAME_LEN + 1 ];
-      HB_SIZE n = 0;
-      HB_USHORT field;
-      int iFunction = 0;
-      while( *p == ' ' || *p == '\t' ) ++p;
-      while( ( *p >= 'A' && *p <= 'Z' ) || ( *p >= 'a' && *p <= 'z' ) ||
-             ( *p >= '0' && *p <= '9' ) || *p == '_' )
-      {
-         if( n >= sizeof( name ) - 1 ) return HB_FALSE;
-         name[ n++ ] = *p++;
-      }
-      if( ! n ) return HB_FALSE;
-      name[ n ] = 0;
-      while( *p == ' ' || *p == '\t' ) ++p;
-      if( *p == '(' )
-      {
-         if( ! hb_stricmp( name, "UPPER" ) || ! hb_stricmp( name, "LOWER" ) )
-            iFunction = 1;
-         else if( ! hb_stricmp( name, "DTOS" ) )
-            iFunction = 2;
-         else
-            return HB_FALSE;
+      if( *p == ' ' || *p == '\t' )
          ++p;
-         while( *p == ' ' || *p == '\t' ) ++p;
-         n = 0;
+      else if( ( *p >= 'A' && *p <= 'Z' ) || ( *p >= 'a' && *p <= 'z' ) || *p == '_' )
+      {
+         char name[ HB_SYMBOL_NAME_LEN + 1 ];
+         HB_SIZE n = 0, i;
+         HB_USHORT field;
          while( ( *p >= 'A' && *p <= 'Z' ) || ( *p >= 'a' && *p <= 'z' ) ||
                 ( *p >= '0' && *p <= '9' ) || *p == '_' )
          {
             if( n >= sizeof( name ) - 1 ) return HB_FALSE;
             name[ n++ ] = *p++;
          }
-         if( ! n ) return HB_FALSE;
          name[ n ] = 0;
          while( *p == ' ' || *p == '\t' ) ++p;
-         if( *p++ != ')' ) return HB_FALSE;
+         if( *p == '(' )
+         {
+            for( i = 0; functions[ i ] && hb_stricmp( name, functions[ i ] ); ++i ) {}
+            if( ! functions[ i ] ) return HB_FALSE;
+         }
+         else
+         {
+            field = hb_rddFieldExpIndex( ( AREAP ) pArea, name );
+            if( ! field )
+               return HB_FALSE;
+            switch( pArea->area.lpFields[ field - 1 ].uiType )
+            {
+               case HB_FT_STRING:
+               case HB_FT_INTEGER:
+               case HB_FT_LONG:
+               case HB_FT_DOUBLE:
+               case HB_FT_DATE:
+               case HB_FT_LOGICAL:
+                  break;
+               default:
+                  return HB_FALSE;
+            }
+         }
       }
-      field = hb_rddFieldExpIndex( ( AREAP ) pArea, name );
-      if( ! field || ( iFunction == 2 ? pArea->area.lpFields[ field - 1 ].uiType != HB_FT_DATE :
-                                       pArea->area.lpFields[ field - 1 ].uiType != HB_FT_STRING ) )
+      else if( *p >= '0' && *p <= '9' )
+      {
+         while( *p >= '0' && *p <= '9' ) ++p;
+         if( *p == '.' && p[ 1 ] >= '0' && p[ 1 ] <= '9' )
+         {
+            ++p;
+            while( *p >= '0' && *p <= '9' ) ++p;
+         }
+      }
+      else if( *p == 39 || *p == '"' )
+      {
+         char quote = *p++;
+         while( *p && *p != quote ) ++p;
+         if( ! *p ) return HB_FALSE;
+         ++p;
+      }
+      else if( *p == '.' )
+      {
+         static const char * const logical[] = { ".AND.", ".OR.", ".NOT.", ".T.", ".F.", NULL };
+         HB_SIZE i;
+         for( i = 0; logical[ i ] && hb_strnicmp( p, logical[ i ], strlen( logical[ i ] ) ); ++i ) {}
+         if( ! logical[ i ] ) return HB_FALSE;
+         p += strlen( logical[ i ] );
+      }
+      else if( strchr( "()+*/,", *p ) )
+      {
+         if( ( *p == '+' && p[ 1 ] == '+' ) || ( *p == '*' && p[ 1 ] == '*' ) )
+            return HB_FALSE;
+         ++p;
+      }
+      else if( *p == '-' && p[ 1 ] != '-' && p[ 1 ] != '>' )
+         ++p;
+      else if( ( *p == '=' && p[ 1 ] == '=' ) ||
+               ( *p == '<' && ( p[ 1 ] == '=' || p[ 1 ] == '>' ) ) ||
+               ( *p == '>' && p[ 1 ] == '=' ) || ( *p == '!' && p[ 1 ] == '=' ) )
+         p += 2;
+      else if( *p == '<' || *p == '>' )
+         ++p;
+      else
          return HB_FALSE;
-      ++nTerms;
-      while( *p == ' ' || *p == '\t' ) ++p;
-      if( ! *p ) break;
-      if( *p++ != '+' || ! *p ) return HB_FALSE;
    }
-   return nTerms > 1 || strchr( pTag->KeyExpr, '(' ) != NULL;
+   return HB_TRUE;
 }
 
 static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea )
@@ -883,15 +922,15 @@ static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea )
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    HB_BOOL fText = HB_FALSE;
 #if ! defined( __XHARBOUR__ )
-   /* The client and index must use the same codepage. Multicharacter
-      collation needs separate handling at prefix boundaries. */
+   /* Compare with the same codepage as the index. UTF-8 and custom
+      comparators need separate key encoding validation. */
    fText = pTag && pTag->cKeyType == 'C' && pArea->area.cdPage &&
            pArea->area.cdPage == HB_CDP_PAGE() &&
-           ( HB_CDP_ISBINSORT( pArea->area.cdPage ) ||
-             ( pArea->area.cdPage->nMulti == 0 && pArea->area.cdPage->nACSort == 0 ) );
+           ! HB_CDP_ISUTF8( pArea->area.cdPage ) &&
+           pTag->uiKeySize < LETO_MAX_KEY;
 #endif
    return pTag && ( pTag->cKeyType == 'N' || pTag->cKeyType == 'D' || pTag->cKeyType == 'L' || fText ) &&
-          ( pTag->uiFieldTag || ( fText && leto_TransFieldExpression( pArea, pTag ) ) ) &&
+          ( pTag->uiFieldTag || leto_TransFieldExpression( pArea, pTag ) ) &&
           ! pTag->ForExpr && ! pTag->WhileExpr && ! pTag->fUniqueKey &&
           ! pTag->fCustom &&
           ( pArea->area.dbfi.fOptimized ? pArea->pTransFilter != NULL :
@@ -899,45 +938,73 @@ static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea )
           leto_HasIndexedTransUpdates( pTable );
 }
 
-/* Match the codepage comparison used by DBFCDX and DBFNTX. */
-static int leto_TransTextCompare( LETOAREAP pArea, const char * a, const char * b, HB_SIZE n )
+/* CDX uses the sort table when available. NTX and complex CDX
+   collations use the Harbour codepage comparator with prefix semantics. */
+static int leto_TransTextCompare( LETOAREAP pArea, const char * a, HB_SIZE nA,
+                                  const char * b, HB_SIZE nB )
 {
 #if ! defined( __XHARBOUR__ )
-   if( pArea->area.cdPage && ! HB_CDP_ISBINSORT( pArea->area.cdPage ) )
-      return -hb_cdpcmp( b, n, a, n, pArea->area.cdPage, HB_FALSE );
+   PHB_CODEPAGE cdp = pArea->area.cdPage;
+   if( cdp && ! HB_CDP_ISBINSORT( cdp ) )
+   {
+      const HB_UCHAR * sort = pArea->pTable->uiDriver == 0 ? hb_cdpGetSortTab( cdp ) : NULL;
+      if( ! sort )
+         return hb_cdpcmp( a, nA, b, nB, cdp, HB_FALSE );
+      else
+      {
+         HB_SIZE i, n = nA < nB ? nA : nB;
+         for( i = 0; i < n; ++i )
+         {
+            int cmp = ( int ) sort[ ( HB_UCHAR ) a[ i ] ] - ( int ) sort[ ( HB_UCHAR ) b[ i ] ];
+            if( cmp ) return cmp;
+         }
+         return nA < nB ? -1 : 0;
+      }
+   }
 #else
    ( void ) pArea;
 #endif
-   return memcmp( a, b, n );
+   {
+      HB_SIZE n = nA < nB ? nA : nB;
+      int cmp = memcmp( a, b, n );
+      return cmp ? cmp : nA < nB ? -1 : 0;
+   }
 }
 
-/* An index seek matches the supplied prefix of a fixed-width character key. */
+/* Index expressions may return a variable-length string. DBF indexes
+   store character keys at the tag's fixed width, padded with spaces. */
+static void leto_TransTextKey( char * dest, HB_USHORT width, PHB_ITEM value )
+{
+   HB_SIZE n = hb_itemGetCLen( value );
+   if( n > width ) n = width;
+   memcpy( dest, hb_itemGetCPtr( value ), n );
+   memset( dest + n, ' ', width - n );
+}
+
 static int leto_TransSeekCompare( LETOAREAP pArea, LETOTAGINFO * pTag, PHB_ITEM pValue, PHB_ITEM pKey )
 {
    if( pTag->cKeyType == 'C' && HB_IS_STRING( pValue ) && HB_IS_STRING( pKey ) )
    {
-      HB_SIZE nValue = hb_itemGetCLen( pValue ), nKey = hb_itemGetCLen( pKey );
-      int iCmp;
-      if( nKey > pTag->uiKeySize ) nKey = pTag->uiKeySize;
-      if( nValue > pTag->uiKeySize ) nValue = pTag->uiKeySize;
-      iCmp = leto_TransTextCompare( pArea, hb_itemGetCPtr( pValue ), hb_itemGetCPtr( pKey ), nValue < nKey ? nValue : nKey );
-      return iCmp ? iCmp : nValue < nKey ? -1 : 0;
+      char key[ LETO_MAX_KEY ];
+      HB_SIZE n = hb_itemGetCLen( pKey );
+      if( n > pTag->uiKeySize ) n = pTag->uiKeySize;
+      leto_TransTextKey( key, pTag->uiKeySize, pValue );
+      return leto_TransTextCompare( pArea, key, pTag->uiKeySize, hb_itemGetCPtr( pKey ), n );
    }
    return leto_ItmCompare( pValue, pKey, HB_TRUE );
 }
 
-/* Compare regular field keys, using the record number to order duplicates. */
+/* Compare complete keys, using record number to order duplicates. */
 static int leto_TransFieldCompare( LETOAREAP pArea, LETOTAGINFO * pTag, PHB_ITEM pLeft, HB_ULONG ulLeft,
                                      PHB_ITEM pRight, HB_ULONG ulRight )
 {
    int iCmp;
    if( pTag->cKeyType == 'C' && HB_IS_STRING( pLeft ) && HB_IS_STRING( pRight ) )
    {
-      HB_SIZE nLeft = hb_itemGetCLen( pLeft ), nRight = hb_itemGetCLen( pRight );
-      if( nLeft > pTag->uiKeySize ) nLeft = pTag->uiKeySize;
-      if( nRight > pTag->uiKeySize ) nRight = pTag->uiKeySize;
-      iCmp = leto_TransTextCompare( pArea, hb_itemGetCPtr( pLeft ), hb_itemGetCPtr( pRight ), nLeft < nRight ? nLeft : nRight );
-      if( ! iCmp && nLeft != nRight ) iCmp = nLeft < nRight ? -1 : 1;
+      char left[ LETO_MAX_KEY ], right[ LETO_MAX_KEY ];
+      leto_TransTextKey( left, pTag->uiKeySize, pLeft );
+      leto_TransTextKey( right, pTag->uiKeySize, pRight );
+      iCmp = leto_TransTextCompare( pArea, left, pTag->uiKeySize, right, pTag->uiKeySize );
    }
    else
       iCmp = leto_ItmCompare( pLeft, pRight, HB_TRUE );

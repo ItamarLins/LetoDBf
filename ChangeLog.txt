@@ -4,6 +4,19 @@
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
+    Use Harbour codepage comparisons for complex single-byte collations.
+    Evaluate supported deterministic field expressions in transactional
+    navigation, including nested numeric expressions.
+  * tests/test_transaction_appends.prg
+  + tests/test_transaction_collation.prg
+  * tests/run_transaction_crash.py
+  * tests/run_transaction_crash_windows.py
+  * docs/transaction-recovery-design.md
+    Validate Czech digraph ordering, prefixes, scopes and changed keys
+    with CDX and NTX. Document expression and codepage restrictions.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * source/client/leto1.c
   * include/letocl.h
   * include/rddleto.h
   * source/client/letocl.c
