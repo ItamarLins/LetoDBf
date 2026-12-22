@@ -72,8 +72,8 @@ static HB_USHORT s_uiRddIdLETO = ( HB_USHORT ) -1;
 static RDDFUNCS  s_letoSuper;
 static HB_BYTE   s_bTableType = DB_DBF_STD;
 
-static HB_BOOL leto_UseTransNumericOrder( LETOAREAP pArea );
-static HB_ERRCODE leto_MoveTransNumericOrder( LETOAREAP pArea, int iDirection, HB_BOOL fBoundary );
+static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea );
+static HB_ERRCODE leto_MoveTransFieldOrder( LETOAREAP pArea, int iDirection, HB_BOOL fBoundary );
 
 #ifndef LETO_NO_THREAD
    HB_ERRCODE delayedError( void );
@@ -517,8 +517,8 @@ static HB_ERRCODE letoGoBottom( LETOAREAP pArea )
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
 
-   if( ( leto_UseTransNumericOrder( pArea ) ?
-         leto_MoveTransNumericOrder( pArea, -1, HB_TRUE ) : LetoDbGoBottom( pTable ) ) != HB_SUCCESS )
+   if( ( leto_UseTransFieldOrder( pArea ) ?
+         leto_MoveTransFieldOrder( pArea, -1, HB_TRUE ) : LetoDbGoBottom( pTable ) ) != HB_SUCCESS )
       return HB_FAILURE;
    else
    {
@@ -580,8 +580,8 @@ static HB_ERRCODE letoGoTop( LETOAREAP pArea )
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
 
-   if( ( leto_UseTransNumericOrder( pArea ) ?
-         leto_MoveTransNumericOrder( pArea, 1, HB_TRUE ) : LetoDbGoTop( pTable ) ) != HB_SUCCESS )
+   if( ( leto_UseTransFieldOrder( pArea ) ?
+         leto_MoveTransFieldOrder( pArea, 1, HB_TRUE ) : LetoDbGoTop( pTable ) ) != HB_SUCCESS )
       return HB_FAILURE;
    else
    {
@@ -748,7 +748,7 @@ static PHB_ITEM leto_KeyEval( LETOAREAP pArea, LETOTAGINFO * pTagInfo )
 }
 
 /* A server CDX cannot yet contain keys buffered by this connection. For
-   ordinary numeric field tags, resolve an exact seek against the visible
+   ordinary numeric, date and logical field tags, resolve an exact seek against the visible
    records when the table has buffered updates. Other tag types still require
    a transaction-aware index implementation. */
 static HB_BOOL leto_HasIndexedTransUpdates( LETOTABLE * pTable )
@@ -783,11 +783,11 @@ static HB_BOOL leto_HasTransRecord( LETOTABLE * pTable, HB_ULONG ulRec )
    return HB_FALSE;
 }
 
-static HB_BOOL leto_UseTransNumericOrder( LETOAREAP pArea )
+static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
    LETOTAGINFO * pTag = pTable->pTagCurrent;
-   return pTag && pTag->cKeyType == 'N' && pTag->uiFieldTag &&
+   return pTag && ( pTag->cKeyType == 'N' || pTag->cKeyType == 'D' || pTag->cKeyType == 'L' ) && pTag->uiFieldTag &&
           ! pTag->ForExpr && ! pTag->WhileExpr && ! pTag->fUniqueKey &&
           ! pTag->fCustom && ! pTag->pTopScopeAsString && ! pTag->pBottomScopeAsString &&
           ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText &&
@@ -795,7 +795,7 @@ static HB_BOOL leto_UseTransNumericOrder( LETOAREAP pArea )
 }
 
 /* Compare regular CDX keys, using the record number to order duplicates. */
-static int leto_TransNumericCompare( LETOTAGINFO * pTag, PHB_ITEM pLeft, HB_ULONG ulLeft,
+static int leto_TransFieldCompare( LETOTAGINFO * pTag, PHB_ITEM pLeft, HB_ULONG ulLeft,
                                      PHB_ITEM pRight, HB_ULONG ulRight )
 {
    int iCmp = leto_ItmCompare( pLeft, pRight, HB_TRUE );
@@ -806,7 +806,7 @@ static int leto_TransNumericCompare( LETOTAGINFO * pTag, PHB_ITEM pLeft, HB_ULON
 
 /* Merge the server's ordered records with this connection's buffered rows.
    A boundary move starts at the first/last index entry. */
-static HB_ERRCODE leto_MoveTransNumericOrder( LETOAREAP pArea, int iDirection, HB_BOOL fBoundary )
+static HB_ERRCODE leto_MoveTransFieldOrder( LETOAREAP pArea, int iDirection, HB_BOOL fBoundary )
 {
    LETOTABLE * pTable = pArea->pTable;
    LETOTAGINFO * pTag = pTable->pTagCurrent;
@@ -832,7 +832,7 @@ static HB_ERRCODE leto_MoveTransNumericOrder( LETOAREAP pArea, int iDirection, H
       char szKey[ LETO_MAX_KEY ];
       HB_USHORT uiKeyLen;
       pCurrent = hb_itemNew( leto_KeyEval( pArea, pTag ) );
-      uiKeyLen = leto_KeyToStr( pArea, szKey, 'N', pCurrent, pTag->uiKeySize );
+      uiKeyLen = leto_KeyToStr( pArea, szKey, pTag->cKeyType, pCurrent, pTag->uiKeySize );
       err = LetoDbSeek( pTable, szKey, uiKeyLen, HB_TRUE, iDirection < 0 );
       if( err == HB_SUCCESS && iDirection < 0 && ! pTable->fFound )
          err = pTable->fEof ? LetoDbGoBottom( pTable ) : LetoDbSkip( pTable, -1 );
@@ -843,7 +843,7 @@ static HB_ERRCODE leto_MoveTransNumericOrder( LETOAREAP pArea, int iDirection, H
           !( hb_setGetDeleted() && pTable->fDeleted ) )
       {
          PHB_ITEM pValue = leto_KeyEval( pArea, pTag );
-         if( fBoundary || iDirection * leto_TransNumericCompare( pTag, pValue, pTable->ulRecNo, pCurrent, ulCurrent ) > 0 )
+         if( fBoundary || iDirection * leto_TransFieldCompare( pTag, pValue, pTable->ulRecNo, pCurrent, ulCurrent ) > 0 )
          {
             ulBest = pTable->ulRecNo;
             hb_itemCopy( pBest, pValue );
@@ -863,9 +863,9 @@ static HB_ERRCODE leto_MoveTransNumericOrder( LETOAREAP pArea, int iDirection, H
          if( err != HB_SUCCESS || ( hb_setGetDeleted() && pTable->fDeleted ) )
             continue;
          pValue = leto_KeyEval( pArea, pTag );
-         if( ! fBoundary && iDirection * leto_TransNumericCompare( pTag, pValue, pEntry->ulRecNo, pCurrent, ulCurrent ) <= 0 )
+         if( ! fBoundary && iDirection * leto_TransFieldCompare( pTag, pValue, pEntry->ulRecNo, pCurrent, ulCurrent ) <= 0 )
             continue;
-         if( ! ulBest || iDirection * leto_TransNumericCompare( pTag, pValue, pEntry->ulRecNo, pBest, ulBest ) < 0 )
+         if( ! ulBest || iDirection * leto_TransFieldCompare( pTag, pValue, pEntry->ulRecNo, pBest, ulBest ) < 0 )
          {
             ulBest = pEntry->ulRecNo;
             hb_itemCopy( pBest, pValue );
@@ -878,7 +878,7 @@ static HB_ERRCODE leto_MoveTransNumericOrder( LETOAREAP pArea, int iDirection, H
          err = LetoDbGoTo( pTable, ulBest );
       else if( ! fBoundary && iDirection < 0 )
       {
-         err = leto_MoveTransNumericOrder( pArea, 1, HB_TRUE );
+         err = leto_MoveTransFieldOrder( pArea, 1, HB_TRUE );
          if( err == HB_SUCCESS )
             pTable->fBof = HB_TRUE;
       }
@@ -895,14 +895,14 @@ static HB_ERRCODE leto_MoveTransNumericOrder( LETOAREAP pArea, int iDirection, H
    return err;
 }
 
-static HB_ERRCODE leto_SeekTransNumericField( LETOAREAP pArea, PHB_ITEM pKey, HB_BOOL fFindLast )
+static HB_ERRCODE leto_SeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey, HB_BOOL fFindLast )
 {
    LETOTABLE * pTable = pArea->pTable;
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
    HB_ULONG i, ulMatch = 0;
    char szKey[ LETO_MAX_KEY ];
-   HB_USHORT uiKeyLen = leto_KeyToStr( pArea, szKey, 'N', pKey, pTag->uiKeySize );
+   HB_USHORT uiKeyLen = leto_KeyToStr( pArea, szKey, pTag->cKeyType, pKey, pTag->uiKeySize );
    HB_BOOL fLowest = pTag->fUsrAscend != fFindLast;
 
    /* Start with the server index. If its candidate was changed away from
@@ -950,7 +950,7 @@ static HB_ERRCODE leto_SeekTransNumericField( LETOAREAP pArea, PHB_ITEM pKey, HB
 }
 
 /* Find the next key in order when an exact transactional seek has no match. */
-static HB_ERRCODE leto_SoftSeekTransNumericField( LETOAREAP pArea, PHB_ITEM pKey )
+static HB_ERRCODE leto_SoftSeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey )
 {
    LETOTABLE * pTable = pArea->pTable;
    LETOTAGINFO * pTag = pTable->pTagCurrent;
@@ -958,7 +958,7 @@ static HB_ERRCODE leto_SoftSeekTransNumericField( LETOAREAP pArea, PHB_ITEM pKey
    PHB_ITEM pBest = hb_itemNew( NULL );
    HB_ULONG ulBest = 0, i;
    char szKey[ LETO_MAX_KEY ];
-   HB_USHORT uiKeyLen = leto_KeyToStr( pArea, szKey, 'N', pKey, pTag->uiKeySize );
+   HB_USHORT uiKeyLen = leto_KeyToStr( pArea, szKey, pTag->cKeyType, pKey, pTag->uiKeySize );
    HB_ERRCODE err = LetoDbSeek( pTable, szKey, uiKeyLen, HB_TRUE, HB_FALSE );
 
    while( err == HB_SUCCESS && ! pTable->fEof && ! pTable->fBof )
@@ -991,7 +991,7 @@ static HB_ERRCODE leto_SoftSeekTransNumericField( LETOAREAP pArea, PHB_ITEM pKey
          pValue = leto_KeyEval( pArea, pTag );
          iCmp = leto_ItmCompare( pValue, pKey, HB_TRUE );
          if( ( pTag->fUsrAscend ? iCmp > 0 : iCmp < 0 ) &&
-             ( ! ulBest || leto_TransNumericCompare( pTag, pValue, pEntry->ulRecNo, pBest, ulBest ) < 0 ) )
+             ( ! ulBest || leto_TransFieldCompare( pTag, pValue, pEntry->ulRecNo, pBest, ulBest ) < 0 ) )
          {
             ulBest = pEntry->ulRecNo;
             hb_itemCopy( pBest, pValue );
@@ -1029,12 +1029,12 @@ static HB_ERRCODE letoSeek( LETOAREAP pArea, HB_BOOL fSoftSeek, PHB_ITEM pKey, H
    cType = leto_ItemType( pKey );
    if( cType != pTagInfo->cKeyType )
       return SELF_GOTO( ( AREAP ) pArea, 0 );
-   else if( leto_UseTransNumericOrder( pArea ) )
+   else if( leto_UseTransFieldOrder( pArea ) )
    {
-      if( leto_SeekTransNumericField( pArea, pKey, fFindLast ) != HB_SUCCESS )
+      if( leto_SeekTransFieldField( pArea, pKey, fFindLast ) != HB_SUCCESS )
          return HB_FAILURE;
       if( fSoftSeek && ! pTable->fFound &&
-          leto_SoftSeekTransNumericField( pArea, pKey ) != HB_SUCCESS )
+          leto_SoftSeekTransFieldField( pArea, pKey ) != HB_SUCCESS )
          return HB_FAILURE;
    }
    else
@@ -1089,7 +1089,7 @@ static HB_ERRCODE letoSkipRaw( LETOAREAP pArea, HB_LONG lToSkip )
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
 
-   if( lToSkip && leto_UseTransNumericOrder( pArea ) )
+   if( lToSkip && leto_UseTransFieldOrder( pArea ) )
    {
       HB_ERRCODE err = HB_SUCCESS;
       int iDirection = lToSkip > 0 ? 1 : -1;
@@ -1098,7 +1098,7 @@ static HB_ERRCODE letoSkipRaw( LETOAREAP pArea, HB_LONG lToSkip )
          if( ( iDirection > 0 && pTable->fEof ) ||
              ( iDirection < 0 && pTable->fBof && ! pTable->fEof ) )
             break;
-         err = leto_MoveTransNumericOrder( pArea, iDirection, HB_FALSE );
+         err = leto_MoveTransFieldOrder( pArea, iDirection, HB_FALSE );
          lToSkip -= iDirection;
       }
       if( err == HB_SUCCESS )

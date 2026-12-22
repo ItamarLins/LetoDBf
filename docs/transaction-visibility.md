@@ -78,7 +78,7 @@ posicionadas em tabelas alteradas são invalidados para nova leitura.
 O SQL evita buscas por CDX durante transações, pois as chaves pendentes
 ainda não estão no índice do servidor.
 
-Para tags CDX numéricas de campo simples, sem condição, escopo, filtro,
+Para tags CDX de campo numérico, data ou lógico, sem condição, escopo, filtro,
 unicidade ou modo customizado, buscas exatas e aproximadas, `dbSkip()`, `dbGoTop()`
 e `dbGoBottom()` consideram as chaves de registros existentes alteradas
 na transação. A navegação combina o índice do servidor com os registros
@@ -92,7 +92,8 @@ incompletos. Esta etapa não oferece isolamento Read Committed completo.
 
 O teste `tests/test_transaction_aliases.prg` cobre leitura de aliases já
 posicionados, SQL, alteração de chave, commit, rollback e a proteção para
-inserções pendentes. Verifica também buscas exatas e aproximadas numéricas, duplicatas,
+inserções pendentes. Verifica também buscas exatas e aproximadas numéricas,
+tags de data e lógico, duplicatas,
 navegação bidirecional, limites e ordem descendente. Execute apenas em servidor descartável, com a porta
 e `--disposable`.
 

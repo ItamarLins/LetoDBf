@@ -16,19 +16,26 @@ PROCEDURE Main(cPort,cFlag)
       ErrorLevel(2)
       RETURN
    ENDIF
-   dbCreate(addr+"txalias_test.dbf",{{"ID","N",6,0},{"VAL","N",8,0},{"OTHER","N",8,0},{"NOTE","M",10,0}},"LETO")
+   dbCreate(addr+"txalias_test.dbf",{{"ID","N",6,0},{"VAL","N",8,0},{"OTHER","N",8,0},{"NOTE","M",10,0},{"DVAL","D",8,0},{"FLAG","L",1,0}},"LETO")
    dbUseArea(.T.,"LETO",addr+"txalias_test.dbf","A1",.T.,.F.)
    INDEX ON ID TAG ID
+   INDEX ON DVAL TAG DVAL
+   INDEX ON FLAG TAG FLAG
+   OrdSetFocus("ID")
    dbAppend(.F.)
    FieldPut(1,1)
    FieldPut(2,10)
    FieldPut(3,100)
    FieldPut(4,"original")
+   FieldPut(5,StoD("20260101"))
+   FieldPut(6,.F.)
    dbCommit()
    dbAppend(.F.)
    FieldPut(1,2)
    FieldPut(2,11)
    FieldPut(3,101)
+   FieldPut(5,StoD("20260102"))
+   FieldPut(6,.F.)
    dbCommit()
    dbUseArea(.T.,"LETO",addr+"txalias_test.dbf","A2",.T.,.F.)
    dbUseArea(.T.,"LETO",addr+"txalias_test.dbf","A3",.T.,.F.)
@@ -216,6 +223,37 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Cached aliases after commit incorrect"+Chr(10))
       ok:=.F.
    ENDIF
+   A1->(dbGoTo(1))
+   A1->(leto_BeginTransaction())
+   IF A1->(RLock())
+      A1->DVAL:=StoD("20260103")
+      A1->FLAG:=.T.
+      A1->(dbCommit())
+      A2->(OrdSetFocus("DVAL"))
+      IF ! A2->(dbSeek(StoD("20260103"))) .OR. A2->(RecNo())!=1
+         OutStd("Date CDX seek incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbGoTop())
+      IF A2->(RecNo())!=2
+         OutStd("Date CDX order incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(OrdSetFocus("FLAG"))
+      IF ! A2->(dbSeek(.T.)) .OR. A2->(RecNo())!=1
+         OutStd("Logical CDX seek incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbGoTop())
+      IF A2->(RecNo())!=2
+         OutStd("Logical CDX order incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+   ELSE
+      ok:=.F.
+   ENDIF
+   A1->(leto_Rollback(.F.))
+   A2->(OrdSetFocus("ID"))
    A1->(leto_BeginTransaction())
    A1->(dbAppend(.F.))
    IF NetErr()
