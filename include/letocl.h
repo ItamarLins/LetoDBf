@@ -125,6 +125,8 @@ typedef struct _LETOTAGEXTRAINFO
    PHB_ITEM   pKeyItem;
    PHB_ITEM   pTopScope;
    PHB_ITEM   pBottomScope;
+   PHB_ITEM   pTopScopeValue;
+   PHB_ITEM   pBottomScopeValue;
    HB_USHORT  uiFCount;                /* index fields count */
    HB_USHORT * puiFields;               /* index fields array */
 

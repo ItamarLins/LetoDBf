@@ -4,6 +4,20 @@
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
+  * include/letocl.h
+  * include/rddleto.h
+  * source/client/letocl.c
+    Support transactional navigation with compatible linguistic
+    codepages, field concatenation and selected field functions.
+    Apply local and optimized filters and index scopes to pending rows.
+  * tests/test_transaction_appends.prg
+  * tests/run_transaction_crash.py
+  * tests/run_transaction_crash_windows.py
+  * docs/transaction-recovery-design.md
+    Add NTX/CDX coverage for expressions, filters, scopes and PTISO.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * source/client/leto1.c
     Merge pending character field keys for binary sorting with matching
     codepages. Correct reverse navigation and select matching prefix
     keys in index order.

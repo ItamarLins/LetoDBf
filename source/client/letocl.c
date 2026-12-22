@@ -3047,6 +3047,10 @@ static void LetoDbFreeTagExtra( LETOTAGINFO * pTagInfo )
       hb_itemRelease( pExtra->pTopScope );
    if( pExtra->pBottomScope )
       hb_itemRelease( pExtra->pBottomScope );
+   if( pExtra->pTopScopeValue )
+      hb_itemRelease( pExtra->pTopScopeValue );
+   if( pExtra->pBottomScopeValue )
+      hb_itemRelease( pExtra->pBottomScopeValue );
    if( pExtra->puiFields )
       hb_xfree( pExtra->puiFields );
    hb_xfree( pTagInfo->pExtra );

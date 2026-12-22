@@ -2,8 +2,21 @@
  * Usage: <port> --disposable
  */
 REQUEST LETO
+#include "set.ch"
+#ifdef TEST_PT
+REQUEST HB_CODEPAGE_PTISO
+#endif
 PROCEDURE Main(cPort,cFlag)
-   LOCAL addr, ok:=.T., nFirst, nSecond, owned:=.F.
+   LOCAL addr, ok:=.T., nFirst, nSecond, owned:=.F., nScope:=2
+   LOCAL cFirst:="Alpha", cPrefix:="Al", cSecond:="Alpine"
+   ErrorBlock({|e| AppendTestError(e)})
+#ifdef TEST_PT
+   hb_cdpSelect("PTISO")
+   Set(_SET_DBCODEPAGE,"PTISO")
+   cFirst:=Chr(193)+"lpha"
+   cPrefix:=Chr(193)+"l"
+   cSecond:=Chr(193)+"lpine"
+#endif
    IF Val(cPort)<20000 .OR. Val(cPort)>65534 .OR. cFlag!="--disposable"
       ErrorLevel(2)
       RETURN
@@ -18,13 +31,14 @@ PROCEDURE Main(cPort,cFlag)
 #endif
    IF leto_File(addr+"txappend_test.dbf") .OR. leto_File(addr+"txappend_test.cdx") .OR. ;
       leto_File(addr+"txappend_test.ntx") .OR. leto_File(addr+"txappend_date.ntx") .OR. ;
-      leto_File(addr+"txappend_flag.ntx") .OR. leto_File(addr+"txappend_name.ntx")
+      leto_File(addr+"txappend_flag.ntx") .OR. leto_File(addr+"txappend_name.ntx") .OR. ;
+      leto_File(addr+"txappend_expr.ntx") .OR. leto_File(addr+"txappend_u.ntx")
       leto_Disconnect()
       ErrorLevel(2)
       RETURN
    ENDIF
    dbCreate(addr+"txappend_test.dbf",{{"ID","N",6,0},{"VAL","N",8,0},{"NOTE","M",10,0},;
-      {"DVAL","D",8,0},{"FLAG","L",1,0},{"CNAME","C",8,0}},"LETO")
+      {"DVAL","D",8,0},{"FLAG","L",1,0},{"CNAME","C",8,0},{"CEND","C",2,0}},"LETO")
    owned:=.T.
    dbUseArea(.T.,"LETO",addr+"txappend_test.dbf","WA",.T.,.F.)
 #ifdef TEST_NTX
@@ -32,12 +46,17 @@ PROCEDURE Main(cPort,cFlag)
    INDEX ON DVAL TO (addr+"txappend_date.ntx") ADDITIVE
    INDEX ON FLAG TO (addr+"txappend_flag.ntx") ADDITIVE
    INDEX ON CNAME TO (addr+"txappend_name.ntx") ADDITIVE
+   INDEX ON CNAME+CEND TO (addr+"txappend_expr.ntx") ADDITIVE
+   INDEX ON Upper(CNAME) TO (addr+"txappend_u.ntx") ADDITIVE
+   OrdSetFocus(5)
    OrdSetFocus(1)
 #else
    INDEX ON ID TAG ID
    INDEX ON DVAL TAG DVAL
    INDEX ON FLAG TAG FLAG
    INDEX ON CNAME TAG CNAME
+   INDEX ON CNAME+CEND TAG EXPR
+   INDEX ON Upper(CNAME) TAG UPPERNAME
    OrdSetFocus("ID")
 #endif
    dbAppend(.F.)
@@ -51,6 +70,9 @@ PROCEDURE Main(cPort,cFlag)
    SET INDEX TO (addr+"txappend_date.ntx") ADDITIVE
    SET INDEX TO (addr+"txappend_flag.ntx") ADDITIVE
    SET INDEX TO (addr+"txappend_name.ntx") ADDITIVE
+   SET INDEX TO (addr+"txappend_expr.ntx") ADDITIVE
+   SET INDEX TO (addr+"txappend_u.ntx") ADDITIVE
+   OrdSetFocus(5)
    OrdSetFocus(1)
 #else
    OrdSetFocus("ID")
@@ -67,7 +89,8 @@ PROCEDURE Main(cPort,cFlag)
       WA->NOTE:="first"
          WA->DVAL:=StoD("20260102")
          WA->FLAG:=.T.
-         WA->CNAME:="Alpha"
+         WA->CNAME:=cFirst
+         WA->CEND:="Q"
       WA->(dbCommit())
       nFirst:=WA->(RecNo())
       WA->(dbAppend(.F.))
@@ -79,6 +102,34 @@ PROCEDURE Main(cPort,cFlag)
          WA->VAL:=30
          WA->CNAME:="Charlie"
          WA->(dbCommit())
+#ifdef TEST_NTX
+         WB->(OrdSetFocus("TXAPPEND_U"))
+#else
+         WB->(OrdSetFocus("UPPERNAME"))
+#endif
+         IF !WB->(dbSeek(Upper(cPrefix))) .OR. WB->ID!=2
+            OutStd("Upper expression missed pending key"+Chr(10))
+            ok:=.F.
+         ENDIF
+#ifdef TEST_NTX
+         WB->(OrdSetFocus("TXAPPEND_E"))
+#else
+         WB->(OrdSetFocus("EXPR"))
+#endif
+         IF !WB->(dbSeek(cPrefix)) .OR. WB->ID!=2
+            OutStd("Expression index missed pending key"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(dbGoTop())
+         IF WB->ID!=2
+            OutStd("Expression index top incorrect"+Chr(10))
+            ok:=.F.
+         ENDIF
+#ifdef TEST_NTX
+         WB->(OrdSetFocus("TXAPPEND_T"))
+#else
+         WB->(OrdSetFocus("ID"))
+#endif
          nSecond:=WA->(RecNo())
          IF nFirst!=2 .OR. nSecond!=3
             OutStd("Pending record numbers are unavailable"+Chr(10))
@@ -138,25 +189,98 @@ PROCEDURE Main(cPort,cFlag)
             ok:=.F.
          ENDIF
          WB->(OrdDescend(,,.F.))
-         WB->(OrdSetFocus(2))
+         Set(_SET_OPTIMIZE,.F.)
+         WB->(dbSetFilter({|| ID>=2},"ID>=2"))
+         WB->(dbGoTop())
+         IF WB->ID!=2
+            OutStd("Filter top missed pending key"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(dbSkip())
+         IF WB->ID!=3
+            OutStd("Filter skip missed pending key"+Chr(10))
+            ok:=.F.
+         ENDIF
+         IF WB->(dbSeek(1)) .OR. !WB->(dbSeek(2))
+            OutStd("Filter seek returned an invisible key"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(dbClearFilter())
+         Set(_SET_OPTIMIZE,.T.)
+         WB->(dbSetFilter({|| ID>=2},"ID>=2"))
+         WB->(dbGoTop())
+         IF WB->ID!=2 .OR. WB->(dbSeek(1)) .OR. !WB->(dbSeek(2))
+            OutStd("Optimized filter missed transaction image"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(dbClearFilter())
+         WB->(OrdScope(0,{|| nScope}))
+         WB->(OrdScope(1,2))
+         nScope:=3
+         WB->(dbGoTop())
+         IF WB->ID!=2
+            OutStd("Scoped top missed pending key"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(dbSkip())
+         IF !WB->(Eof()) .OR. WB->(dbSeek(3))
+            OutStd("Scope included an out-of-range key"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(OrdScope(0,NIL))
+         WB->(OrdScope(1,NIL))
+         WB->(OrdDescend(,,.T.))
+         WB->(OrdScope(0,3))
+         WB->(OrdScope(1,2))
+         WB->(dbGoTop())
+         IF WB->ID!=3
+            OutStd("Descending scope top incorrect"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(dbSkip())
+         IF WB->ID!=2
+            OutStd("Descending scope skip incorrect"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(dbSkip())
+         IF !WB->(Eof())
+            OutStd("Descending scope exceeded bottom"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(OrdScope(0,NIL))
+         WB->(OrdScope(1,NIL))
+         WB->(OrdDescend(,,.F.))
+#ifdef TEST_NTX
+         WB->(OrdSetFocus("TXAPPEND_D"))
+#else
+         WB->(OrdSetFocus("DVAL"))
+#endif
          IF !WB->(dbSeek(StoD("20260102"))) .OR. WB->ID!=2
             OutStd("Date index missed pending key"+Chr(10))
             ok:=.F.
          ENDIF
-         WB->(OrdSetFocus(3))
+#ifdef TEST_NTX
+         WB->(OrdSetFocus("TXAPPEND_F"))
+#else
+         WB->(OrdSetFocus("FLAG"))
+#endif
          IF !WB->(dbSeek(.T.)) .OR. WB->ID!=2
             OutStd("Logical index missed pending key"+Chr(10))
             ok:=.F.
          ENDIF
-         WB->(OrdSetFocus(4))
-         IF !WB->(dbSeek("Al")) .OR. WB->ID!=2
+#ifdef TEST_NTX
+         WB->(OrdSetFocus("TXAPPEND_N"))
+#else
+         WB->(OrdSetFocus("CNAME"))
+#endif
+         IF !WB->(dbSeek(cPrefix)) .OR. WB->ID!=2
             OutStd("Text prefix seek missed pending key"+Chr(10))
             ok:=.F.
          ENDIF
          WA->(dbGoTo(nSecond))
-         WA->CNAME:="Alpine"
+         WA->CNAME:=cSecond
          WA->(dbCommit())
-         IF !WB->(dbSeek("Al",.F.,.T.)) .OR. WB->ID!=3
+         IF !WB->(dbSeek(cPrefix,.F.,.T.)) .OR. WB->ID!=3
             OutStd("Text last prefix seek missed pending key"+Chr(10))
             ok:=.F.
          ENDIF
@@ -186,11 +310,15 @@ PROCEDURE Main(cPort,cFlag)
          WA->(dbGoTo(nFirst))
          WA->CNAME:="Delta"
          WA->(dbCommit())
-         IF WB->(dbSeek("Alpha")) .OR. !WB->(dbSeek("Delta"))
+         IF WB->(dbSeek(cFirst)) .OR. !WB->(dbSeek("Delta"))
             OutStd("Text index retained old key"+Chr(10))
             ok:=.F.
          ENDIF
-         WB->(OrdSetFocus(1))
+#ifdef TEST_NTX
+         WB->(OrdSetFocus("TXAPPEND_T"))
+#else
+         WB->(OrdSetFocus("ID"))
+#endif
          WA->(dbGoTo(nFirst))
          WA->ID:=5
          WA->(dbCommit())
@@ -257,6 +385,8 @@ PROCEDURE Main(cPort,cFlag)
       leto_FErase(addr+"txappend_date.ntx")
       leto_FErase(addr+"txappend_flag.ntx")
       leto_FErase(addr+"txappend_name.ntx")
+      leto_FErase(addr+"txappend_expr.ntx")
+      leto_FErase(addr+"txappend_u.ntx")
       leto_FErase(addr+"txappend_test.fpt")
       leto_FErase(addr+"txappend_test.dbt")
       leto_FErase(addr+"txappend_test.dbf")
@@ -265,3 +395,10 @@ PROCEDURE Main(cPort,cFlag)
    OutStd("Pending appends "+iif(ok,"OK","FAIL")+Chr(10))
    ErrorLevel(iif(ok,0,1))
    RETURN
+
+STATIC FUNCTION AppendTestError(e)
+   OutStd("Append test error "+e:Description+" "+e:Operation+" at "+ ;
+      ProcName(2)+":"+LTrim(Str(ProcLine(2)))+Chr(10))
+   ErrorLevel(3)
+   QUIT
+   RETURN NIL

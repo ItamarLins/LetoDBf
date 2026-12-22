@@ -80,11 +80,24 @@ Para DBFNTX, abra todos os índices usados com `SET INDEX TO` em cada área.
 Os testes de inserções pendentes validam chaves de campo numéricas, de data
 e lógicas em NTX e CDX. Para chaves numéricas, cobrem busca exata e
 aproximada, navegação nos dois sentidos, alteração de chave, commit e
-rollback. Chaves de texto de campo são suportadas quando a página de
-código do cliente e da área é a mesma e usa ordenação binária. A busca
-considera prefixos e a navegação combina registros confirmados e pendentes.
-Outras regras de ordenação, ordens por expressões, filtros e escopos exigem
-implementação e validação específicas.
+rollback. Chaves de texto são suportadas quando a página de código do cliente e da
+área é a mesma e usa ordenação binária ou uma tabela sem ordenação
+multicaractere ou tabela de acentos separada. A busca considera prefixos e
+a navegação combina registros confirmados e pendentes. A comparação foi
+validada também com PTISO.
+
+Ordens por concatenação de campos de caracteres e pelas funções `UPPER`,
+`LOWER` e `DTOS` sobre campos compatíveis podem ser avaliadas localmente.
+Filtros locais e otimizados com avaliador local são aplicados às imagens
+pendentes. Escopos inclusivos, inclusive valores obtidos por bloco e
+ordenação descendente, participam da navegação. Os testes cobrem
+concatenação, `UPPER`, filtros e escopos em CDX e NTX.
+
+Expressões arbitrárias, ordens condicionais, únicas ou customizadas e
+collations complexas ainda exigem implementação específica. Não se deve
+presumir isolamento completo nesses casos. Para repetir os testes PTISO
+no Linux ou Windows, defina `LETO_TEST_PT=1` antes de executar o respectivo
+runner. Use também `LETO_TEST_NTX=1` para testar NTX.
 
 A proteção de manutenção registrada no servidor impede os comandos de
 manutenção suportados enquanto clientes atualizados mantêm transações

@@ -1,5 +1,6 @@
 """Windows/NTFS acceptance test. Requires hbmk2 and a built rddleto.hbp."""
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import shutil
 import socket
@@ -11,12 +12,29 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 
 
+@contextmanager
+def disposable_directory():
+    directory = Path(tempfile.mkdtemp(prefix="txwin-", dir=ROOT))
+    try:
+        yield directory
+    finally:
+        # Windows can briefly retain executable handles after process exit.
+        for attempt in range(40):
+            try:
+                shutil.rmtree(directory)
+                break
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(.5)
+
+
 def main():
     if os.name != "nt":
         raise SystemExit("This test requires Windows and local NTFS storage.")
     ntx = os.environ.get("LETO_TEST_NTX") == "1"
-    with tempfile.TemporaryDirectory(prefix="txwin-", dir=ROOT) as tmp:
-        work = Path(tmp)
+    pt = os.environ.get("LETO_TEST_PT") == "1"
+    with disposable_directory() as work:
         project = ROOT / (work.name + ".hbp")
         server = None
         try:
@@ -43,6 +61,11 @@ def main():
             hbp = hbp.replace("-obin/letodb", "-o" + work.name + "/letodb_fault")
             hbp = hbp.replace("source/server/letofunc.c", work.name + "/fault.c")
             hbp = hbp.replace("source/server/letotxjournal_win.c", work.name + "/faultjournal.c")
+            if pt:
+                server = (ROOT / "source/server/server.prg").read_text(encoding="utf-8")
+                (work / "ptserver.prg").write_text(
+                    server + "\nREQUEST HB_CODEPAGE_PTISO\n", encoding="utf-8")
+                hbp = hbp.replace("source/server/server.prg", work.name + "/ptserver.prg")
             project.write_text(hbp, encoding="utf-8")
             subprocess.run(["hbmk2", str(project)], cwd=ROOT, check=True)
             subprocess.run([
@@ -55,6 +78,7 @@ def main():
                 subprocess.run([
                     "hbmk2", str(ROOT / "tests" / (test + ".prg")),
                     *(["-dTEST_NTX"] if ntx and test == "test_transaction_appends" else []),
+                    *(["-dTEST_PT"] if pt and test == "test_transaction_appends" else []),
                     "-L" + str(ROOT / "lib"), "-lrddleto", "-mt",
                     "-o" + str(work / (test + ".exe")),
                 ], cwd=ROOT, check=True)

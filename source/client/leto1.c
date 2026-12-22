@@ -516,7 +516,8 @@ static HB_BOOL leto_UnsupportedLockedNavigation( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
    if( leto_HasLockedAppends( pTable ) &&
-       ( pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ||
+       ( ( ( pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ) &&
+           ( ! pTable->pTagCurrent || ! leto_UseTransFieldOrder( pArea ) ) ) ||
          ( pTable->pTagCurrent && ! leto_UseTransFieldOrder( pArea ) ) ) )
    {
       commonError( pArea, EG_UNSUPPORTED, 1000, 0, NULL, 0, NULL );
@@ -771,8 +772,11 @@ static PHB_ITEM leto_KeyEval( LETOAREAP pArea, LETOTAGINFO * pTagInfo )
    }
    else
    {
+      int iArea = hb_rddGetCurrentWorkAreaNumber();
       leto_mtxEnsureExclusive();
+      hb_rddSelectWorkAreaNumber( pArea->area.uiArea );
       pItem = hb_vmEvalBlockOrMacro( ( ( LETOTAGEXTRAINFO * ) pTagInfo->pExtra )->pKeyItem );
+      hb_rddSelectWorkAreaNumber( iArea );
    }
    return pItem;
 }
@@ -813,26 +817,102 @@ static HB_BOOL leto_HasTransRecord( LETOTABLE * pTable, HB_ULONG ulRec )
    return HB_FALSE;
 }
 
+/* Accept expressions whose result can be reproduced with the local
+   workarea and codepage. Reject arbitrary functions and aliases. */
+static HB_BOOL leto_TransFieldExpression( LETOAREAP pArea, LETOTAGINFO * pTag )
+{
+   const char * p;
+   int nTerms = 0;
+   if( pTag->cKeyType != 'C' || ! pTag->KeyExpr || ! pTag->pExtra ||
+       !( ( LETOTAGEXTRAINFO * ) pTag->pExtra )->pKeyItem )
+      return HB_FALSE;
+   p = pTag->KeyExpr;
+   while( *p )
+   {
+      char name[ HB_SYMBOL_NAME_LEN + 1 ];
+      HB_SIZE n = 0;
+      HB_USHORT field;
+      int iFunction = 0;
+      while( *p == ' ' || *p == '\t' ) ++p;
+      while( ( *p >= 'A' && *p <= 'Z' ) || ( *p >= 'a' && *p <= 'z' ) ||
+             ( *p >= '0' && *p <= '9' ) || *p == '_' )
+      {
+         if( n >= sizeof( name ) - 1 ) return HB_FALSE;
+         name[ n++ ] = *p++;
+      }
+      if( ! n ) return HB_FALSE;
+      name[ n ] = 0;
+      while( *p == ' ' || *p == '\t' ) ++p;
+      if( *p == '(' )
+      {
+         if( ! hb_stricmp( name, "UPPER" ) || ! hb_stricmp( name, "LOWER" ) )
+            iFunction = 1;
+         else if( ! hb_stricmp( name, "DTOS" ) )
+            iFunction = 2;
+         else
+            return HB_FALSE;
+         ++p;
+         while( *p == ' ' || *p == '\t' ) ++p;
+         n = 0;
+         while( ( *p >= 'A' && *p <= 'Z' ) || ( *p >= 'a' && *p <= 'z' ) ||
+                ( *p >= '0' && *p <= '9' ) || *p == '_' )
+         {
+            if( n >= sizeof( name ) - 1 ) return HB_FALSE;
+            name[ n++ ] = *p++;
+         }
+         if( ! n ) return HB_FALSE;
+         name[ n ] = 0;
+         while( *p == ' ' || *p == '\t' ) ++p;
+         if( *p++ != ')' ) return HB_FALSE;
+      }
+      field = hb_rddFieldExpIndex( ( AREAP ) pArea, name );
+      if( ! field || ( iFunction == 2 ? pArea->area.lpFields[ field - 1 ].uiType != HB_FT_DATE :
+                                       pArea->area.lpFields[ field - 1 ].uiType != HB_FT_STRING ) )
+         return HB_FALSE;
+      ++nTerms;
+      while( *p == ' ' || *p == '\t' ) ++p;
+      if( ! *p ) break;
+      if( *p++ != '+' || ! *p ) return HB_FALSE;
+   }
+   return nTerms > 1 || strchr( pTag->KeyExpr, '(' ) != NULL;
+}
+
 static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    HB_BOOL fText = HB_FALSE;
 #if ! defined( __XHARBOUR__ )
-   /* Text keys can be merged only when their bytes have the same ordering
-      on both sides. Other codepages may use a different index collation. */
+   /* The client and index must use the same codepage. Multicharacter
+      collation needs separate handling at prefix boundaries. */
    fText = pTag && pTag->cKeyType == 'C' && pArea->area.cdPage &&
-           pArea->area.cdPage == HB_CDP_PAGE() && HB_CDP_ISBINSORT( pArea->area.cdPage );
+           pArea->area.cdPage == HB_CDP_PAGE() &&
+           ( HB_CDP_ISBINSORT( pArea->area.cdPage ) ||
+             ( pArea->area.cdPage->nMulti == 0 && pArea->area.cdPage->nACSort == 0 ) );
 #endif
-   return pTag && ( pTag->cKeyType == 'N' || pTag->cKeyType == 'D' || pTag->cKeyType == 'L' || fText ) && pTag->uiFieldTag &&
+   return pTag && ( pTag->cKeyType == 'N' || pTag->cKeyType == 'D' || pTag->cKeyType == 'L' || fText ) &&
+          ( pTag->uiFieldTag || ( fText && leto_TransFieldExpression( pArea, pTag ) ) ) &&
           ! pTag->ForExpr && ! pTag->WhileExpr && ! pTag->fUniqueKey &&
-          ! pTag->fCustom && ! pTag->pTopScopeAsString && ! pTag->pBottomScopeAsString &&
-          ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText &&
+          ! pTag->fCustom &&
+          ( pArea->area.dbfi.fOptimized ? pArea->pTransFilter != NULL :
+            ( pArea->area.dbfi.itmCobExpr || ! pArea->area.dbfi.abFilterText ) ) &&
           leto_HasIndexedTransUpdates( pTable );
 }
 
+/* Match the codepage comparison used by DBFCDX and DBFNTX. */
+static int leto_TransTextCompare( LETOAREAP pArea, const char * a, const char * b, HB_SIZE n )
+{
+#if ! defined( __XHARBOUR__ )
+   if( pArea->area.cdPage && ! HB_CDP_ISBINSORT( pArea->area.cdPage ) )
+      return -hb_cdpcmp( b, n, a, n, pArea->area.cdPage, HB_FALSE );
+#else
+   ( void ) pArea;
+#endif
+   return memcmp( a, b, n );
+}
+
 /* An index seek matches the supplied prefix of a fixed-width character key. */
-static int leto_TransSeekCompare( LETOTAGINFO * pTag, PHB_ITEM pValue, PHB_ITEM pKey )
+static int leto_TransSeekCompare( LETOAREAP pArea, LETOTAGINFO * pTag, PHB_ITEM pValue, PHB_ITEM pKey )
 {
    if( pTag->cKeyType == 'C' && HB_IS_STRING( pValue ) && HB_IS_STRING( pKey ) )
    {
@@ -840,14 +920,14 @@ static int leto_TransSeekCompare( LETOTAGINFO * pTag, PHB_ITEM pValue, PHB_ITEM 
       int iCmp;
       if( nKey > pTag->uiKeySize ) nKey = pTag->uiKeySize;
       if( nValue > pTag->uiKeySize ) nValue = pTag->uiKeySize;
-      iCmp = memcmp( hb_itemGetCPtr( pValue ), hb_itemGetCPtr( pKey ), nValue < nKey ? nValue : nKey );
+      iCmp = leto_TransTextCompare( pArea, hb_itemGetCPtr( pValue ), hb_itemGetCPtr( pKey ), nValue < nKey ? nValue : nKey );
       return iCmp ? iCmp : nValue < nKey ? -1 : 0;
    }
    return leto_ItmCompare( pValue, pKey, HB_TRUE );
 }
 
 /* Compare regular field keys, using the record number to order duplicates. */
-static int leto_TransFieldCompare( LETOTAGINFO * pTag, PHB_ITEM pLeft, HB_ULONG ulLeft,
+static int leto_TransFieldCompare( LETOAREAP pArea, LETOTAGINFO * pTag, PHB_ITEM pLeft, HB_ULONG ulLeft,
                                      PHB_ITEM pRight, HB_ULONG ulRight )
 {
    int iCmp;
@@ -856,7 +936,7 @@ static int leto_TransFieldCompare( LETOTAGINFO * pTag, PHB_ITEM pLeft, HB_ULONG 
       HB_SIZE nLeft = hb_itemGetCLen( pLeft ), nRight = hb_itemGetCLen( pRight );
       if( nLeft > pTag->uiKeySize ) nLeft = pTag->uiKeySize;
       if( nRight > pTag->uiKeySize ) nRight = pTag->uiKeySize;
-      iCmp = memcmp( hb_itemGetCPtr( pLeft ), hb_itemGetCPtr( pRight ), nLeft < nRight ? nLeft : nRight );
+      iCmp = leto_TransTextCompare( pArea, hb_itemGetCPtr( pLeft ), hb_itemGetCPtr( pRight ), nLeft < nRight ? nLeft : nRight );
       if( ! iCmp && nLeft != nRight ) iCmp = nLeft < nRight ? -1 : 1;
    }
    else
@@ -864,6 +944,47 @@ static int leto_TransFieldCompare( LETOTAGINFO * pTag, PHB_ITEM pLeft, HB_ULONG 
    if( ! iCmp )
       iCmp = ulLeft < ulRight ? -1 : ulLeft > ulRight ? 1 : 0;
    return pTag->fUsrAscend ? iCmp : -iCmp;
+}
+
+/* Scope values are captured when the scope is set, including block scopes. */
+static HB_BOOL leto_TransInScope( LETOAREAP pArea, LETOTAGINFO * pTag, PHB_ITEM pValue )
+{
+   LETOTAGEXTRAINFO * pExtra = ( LETOTAGEXTRAINFO * ) pTag->pExtra;
+   int iCmp;
+   if( ! pExtra )
+      return HB_TRUE;
+   if( pTag->pTopScopeAsString && pExtra->pTopScopeValue )
+   {
+      iCmp = leto_TransSeekCompare( pArea, pTag, pValue, pExtra->pTopScopeValue );
+      if( pTag->fUsrAscend ? iCmp < 0 : iCmp > 0 )
+         return HB_FALSE;
+   }
+   if( pTag->pBottomScopeAsString && pExtra->pBottomScopeValue )
+   {
+      iCmp = leto_TransSeekCompare( pArea, pTag, pValue, pExtra->pBottomScopeValue );
+      if( pTag->fUsrAscend ? iCmp > 0 : iCmp < 0 )
+         return HB_FALSE;
+   }
+   return HB_TRUE;
+}
+
+/* Evaluate a client filter against the positioned transaction image. */
+static HB_BOOL leto_TransFilter( LETOAREAP pArea )
+{
+   PHB_ITEM pBlock = pArea->area.dbfi.fOptimized ? pArea->pTransFilter : pArea->area.dbfi.itmCobExpr;
+   if( pBlock )
+   {
+      int iArea = hb_rddGetCurrentWorkAreaNumber();
+      PHB_ITEM pResult;
+      HB_BOOL fVisible;
+      leto_mtxEnsureExclusive();
+      hb_rddSelectWorkAreaNumber( pArea->area.uiArea );
+      pResult = hb_vmEvalBlockOrMacro( pBlock );
+      fVisible = hb_itemGetL( pResult );
+      hb_rddSelectWorkAreaNumber( iArea );
+      return fVisible;
+   }
+   return HB_TRUE;
 }
 
 /* Merge the server's ordered records with this connection's buffered rows.
@@ -900,7 +1021,7 @@ static HB_ERRCODE leto_MoveTransFieldOrder( LETOAREAP pArea, int iDirection, HB_
       {
          if( pTable->fEof )
             err = LetoDbGoBottom( pTable );
-         else if( leto_TransFieldCompare( pTag, leto_KeyEval( pArea, pTag ), pTable->ulRecNo,
+         else if( leto_TransFieldCompare( pArea, pTag, leto_KeyEval( pArea, pTag ), pTable->ulRecNo,
                                           pCurrent, ulCurrent ) >= 0 )
             err = LetoDbSkip( pTable, -1 );
       }
@@ -908,10 +1029,10 @@ static HB_ERRCODE leto_MoveTransFieldOrder( LETOAREAP pArea, int iDirection, HB_
    while( err == HB_SUCCESS && ! pTable->fEof && ! pTable->fBof )
    {
       if( ! leto_HasTransRecord( pTable, pTable->ulRecNo ) &&
-          !( hb_setGetDeleted() && pTable->fDeleted ) )
+          !( hb_setGetDeleted() && pTable->fDeleted ) && leto_TransFilter( pArea ) )
       {
          PHB_ITEM pValue = leto_KeyEval( pArea, pTag );
-         if( fBoundary || iDirection * leto_TransFieldCompare( pTag, pValue, pTable->ulRecNo, pCurrent, ulCurrent ) > 0 )
+         if( fBoundary || iDirection * leto_TransFieldCompare( pArea, pTag, pValue, pTable->ulRecNo, pCurrent, ulCurrent ) > 0 )
          {
             ulBest = pTable->ulRecNo;
             hb_itemCopy( pBest, pValue );
@@ -928,12 +1049,14 @@ static HB_ERRCODE leto_MoveTransFieldOrder( LETOAREAP pArea, int iDirection, HB_
       {
          PHB_ITEM pValue;
          err = LetoDbGoTo( pTable, pEntry->ulRecNo );
-         if( err != HB_SUCCESS || ( hb_setGetDeleted() && pTable->fDeleted ) )
+         if( err != HB_SUCCESS || ( hb_setGetDeleted() && pTable->fDeleted ) || ! leto_TransFilter( pArea ) )
             continue;
          pValue = leto_KeyEval( pArea, pTag );
-         if( ! fBoundary && iDirection * leto_TransFieldCompare( pTag, pValue, pEntry->ulRecNo, pCurrent, ulCurrent ) <= 0 )
+         if( ! leto_TransInScope( pArea, pTag, pValue ) )
             continue;
-         if( ! ulBest || iDirection * leto_TransFieldCompare( pTag, pValue, pEntry->ulRecNo, pBest, ulBest ) < 0 )
+         if( ! fBoundary && iDirection * leto_TransFieldCompare( pArea, pTag, pValue, pEntry->ulRecNo, pCurrent, ulCurrent ) <= 0 )
+            continue;
+         if( ! ulBest || iDirection * leto_TransFieldCompare( pArea, pTag, pValue, pEntry->ulRecNo, pBest, ulBest ) < 0 )
          {
             ulBest = pEntry->ulRecNo;
             hb_itemCopy( pBest, pValue );
@@ -983,8 +1106,9 @@ static HB_ERRCODE leto_SeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey, HB_B
       while( ! pTable->fEof && ! pTable->fBof )
       {
          if( ! leto_HasTransRecord( pTable, pTable->ulRecNo ) &&
-             !( hb_setGetDeleted() && pTable->fDeleted ) &&
-             leto_TransSeekCompare( pTag, leto_KeyEval( pArea, pTag ), pKey ) == 0 )
+             !( hb_setGetDeleted() && pTable->fDeleted ) && leto_TransFilter( pArea ) &&
+             leto_TransInScope( pArea, pTag, leto_KeyEval( pArea, pTag ) ) &&
+             leto_TransSeekCompare( pArea, pTag, leto_KeyEval( pArea, pTag ), pKey ) == 0 )
          {
             ulMatch = pTable->ulRecNo;
             hb_itemCopy( pMatchKey, leto_KeyEval( pArea, pTag ) );
@@ -1013,11 +1137,12 @@ static HB_ERRCODE leto_SeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey, HB_B
             hb_itemRelease( pMatchKey );
             return HB_FAILURE;
          }
-         if( !( hb_setGetDeleted() && pTable->fDeleted ) &&
-             leto_TransSeekCompare( pTag, leto_KeyEval( pArea, pTag ), pKey ) == 0 )
+         if( !( hb_setGetDeleted() && pTable->fDeleted ) && leto_TransFilter( pArea ) &&
+             leto_TransInScope( pArea, pTag, leto_KeyEval( pArea, pTag ) ) &&
+             leto_TransSeekCompare( pArea, pTag, leto_KeyEval( pArea, pTag ), pKey ) == 0 )
          {
             PHB_ITEM pValue = leto_KeyEval( pArea, pTag );
-            int iCmp = ulMatch ? leto_TransFieldCompare( pTag, pValue, ulRec, pMatchKey, ulMatch ) : 0;
+            int iCmp = ulMatch ? leto_TransFieldCompare( pArea, pTag, pValue, ulRec, pMatchKey, ulMatch ) : 0;
             if( ! ulMatch || ( fFindLast ? iCmp > 0 : iCmp < 0 ) )
             {
                ulMatch = ulRec;
@@ -1049,10 +1174,10 @@ static HB_ERRCODE leto_SoftSeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey )
    while( err == HB_SUCCESS && ! pTable->fEof && ! pTable->fBof )
    {
       if( ! leto_HasTransRecord( pTable, pTable->ulRecNo ) &&
-          !( hb_setGetDeleted() && pTable->fDeleted ) )
+          !( hb_setGetDeleted() && pTable->fDeleted ) && leto_TransFilter( pArea ) )
       {
          PHB_ITEM pValue = leto_KeyEval( pArea, pTag );
-         int iCmp = leto_TransSeekCompare( pTag, pValue, pKey );
+         int iCmp = leto_TransSeekCompare( pArea, pTag, pValue, pKey );
          if( pTag->fUsrAscend ? iCmp > 0 : iCmp < 0 )
          {
             ulBest = pTable->ulRecNo;
@@ -1071,12 +1196,14 @@ static HB_ERRCODE leto_SoftSeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey )
          PHB_ITEM pValue;
          int iCmp;
          err = LetoDbGoTo( pTable, pEntry->ulRecNo );
-         if( err != HB_SUCCESS || ( hb_setGetDeleted() && pTable->fDeleted ) )
+         if( err != HB_SUCCESS || ( hb_setGetDeleted() && pTable->fDeleted ) || ! leto_TransFilter( pArea ) )
             continue;
          pValue = leto_KeyEval( pArea, pTag );
-         iCmp = leto_TransSeekCompare( pTag, pValue, pKey );
+         if( ! leto_TransInScope( pArea, pTag, pValue ) )
+            continue;
+         iCmp = leto_TransSeekCompare( pArea, pTag, pValue, pKey );
          if( ( pTag->fUsrAscend ? iCmp > 0 : iCmp < 0 ) &&
-             ( ! ulBest || leto_TransFieldCompare( pTag, pValue, pEntry->ulRecNo, pBest, ulBest ) < 0 ) )
+             ( ! ulBest || leto_TransFieldCompare( pArea, pTag, pValue, pEntry->ulRecNo, pBest, ulBest ) < 0 ) )
          {
             ulBest = pEntry->ulRecNo;
             hb_itemCopy( pBest, pValue );
@@ -2553,6 +2680,11 @@ static HB_ERRCODE letoClose( LETOAREAP pArea )
    {
       hb_xfree( pArea->szDataFileName );
       pArea->szDataFileName = NULL;
+   }
+   if( pArea->pTransFilter )
+   {
+      hb_itemRelease( pArea->pTransFilter );
+      pArea->pTransFilter = NULL;
    }
    if( pArea->abFilterText )
    {
@@ -5049,6 +5181,7 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
                char *    pData;
                HB_BOOL   fUpdateTop = HB_FALSE;
                HB_BOOL   fUpdateBottom = HB_FALSE;
+               PHB_ITEM  pScopeVal = NULL;
 
                if( fClearTop || fClearBottom )
                {
@@ -5058,7 +5191,6 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
                else
                {
                   /* like DBFCDX: a codeblock scope is evaluated once, its value is the scope, the block itself is kept for read back */
-                  PHB_ITEM pScopeVal;
                   if( HB_IS_BLOCK( pOrderInfo->itmNewVal ) )
                   {
                      leto_mtxEnsureExclusive();
@@ -5133,6 +5265,11 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
                         }
                         memcpy( pTagInfo->pTopScopeAsString, szKey, uiKeyLen + 1 );
                         hb_itemCopy( ( ( LETOTAGEXTRAINFO * ) pTagInfo->pExtra )->pTopScope, pOrderInfo->itmNewVal );
+                        {
+                           LETOTAGEXTRAINFO * pExtra = ( LETOTAGEXTRAINFO * ) pTagInfo->pExtra;
+                           if( ! pExtra->pTopScopeValue ) pExtra->pTopScopeValue = hb_itemNew( NULL );
+                           hb_itemCopy( pExtra->pTopScopeValue, pScopeVal );
+                        }
                      }
                   }
                   if( fSetBottom )
@@ -5161,6 +5298,11 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
                         }
                         memcpy( pTagInfo->pBottomScopeAsString, szKey, uiKeyLen + 1 );
                         hb_itemCopy( ( ( LETOTAGEXTRAINFO * ) ( pTagInfo->pExtra ) )->pBottomScope, pOrderInfo->itmNewVal );
+                        {
+                           LETOTAGEXTRAINFO * pExtra = ( LETOTAGEXTRAINFO * ) pTagInfo->pExtra;
+                           if( ! pExtra->pBottomScopeValue ) pExtra->pBottomScopeValue = hb_itemNew( NULL );
+                           hb_itemCopy( pExtra->pBottomScopeValue, pScopeVal );
+                        }
                      }
                   }
                }
@@ -5397,6 +5539,9 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
                      {
                         pExtra->pTopScope = pExtra->pBottomScope;
                         pExtra->pBottomScope = pItm;
+                        pItm = pExtra->pTopScopeValue;
+                        pExtra->pTopScopeValue = pExtra->pBottomScopeValue;
+                        pExtra->pBottomScopeValue = pItm;
                      }
                   }
                   pTagInfo->fUsrAscend = ! fNew;
@@ -5682,6 +5827,11 @@ static HB_ERRCODE letoClearFilter( LETOAREAP pArea )
 
    HB_TRACE( HB_TR_DEBUG, ( "letoClearFilter(%p)", pArea ) );
 
+   if( pArea->pTransFilter )
+   {
+      hb_itemRelease( pArea->pTransFilter );
+      pArea->pTransFilter = NULL;
+   }
    if( pArea->area.dbfi.itmCobExpr )
    {
       hb_vmDestroyBlockOrMacro( pArea->area.dbfi.itmCobExpr );
@@ -5780,6 +5930,12 @@ static HB_ERRCODE letoSetFilter( LETOAREAP pArea, LPDBFILTERINFO pFilterInfo )
 
          if( fCanOptimize && ! LetoDbSetFilter( pTable, hb_itemGetCPtr( pFilterInfo->abFilterText ), hb_setGetForceOpt() ) )
          {
+            /* Keep a local evaluator for records buffered by the transaction. */
+            if( pFilterInfo->itmCobExpr )
+               pArea->pTransFilter = hb_itemNew( pFilterInfo->itmCobExpr );
+            else if( pArea->abFilterText )
+               pArea->pTransFilter = leto_mkCodeBlock( hb_itemGetCPtr( pArea->abFilterText ),
+                                                       hb_itemGetCLen( pArea->abFilterText ) );
             /* server can evaluate expression -> optimized */
             if( pFilterInfo->itmCobExpr )  /* remove a given codeblock */
                pFilterInfo->itmCobExpr = NULL;

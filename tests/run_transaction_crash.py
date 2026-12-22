@@ -41,6 +41,11 @@ def main():
         project = project.replace("-obin/letodb", "-o" + str(directory / "letodb"))
         project = project.replace("source/server/letofunc.c", "fault.c")
         project = project.replace("source/server/letotxjournal.c", "faultjournal.c")
+        pt = os.environ.get("LETO_TEST_PT") == "1"
+        if pt:
+            server = (ROOT / "source/server/server.prg").read_text()
+            (directory / "ptserver.prg").write_text(server + "\nREQUEST HB_CODEPAGE_PTISO\n")
+            project = project.replace("source/server/server.prg", str(directory / "ptserver.prg"))
         (directory / "fault.hbp").write_text(project)
         subprocess.run(["hbmk2", str(directory / "fault.hbp")], cwd=ROOT, check=True)
         ntx = os.environ.get("LETO_TEST_NTX") == "1"
@@ -53,6 +58,7 @@ def main():
         subprocess.run(
             ["hbmk2", str(ROOT / "tests/test_transaction_appends.prg"),
              *(["-dTEST_NTX"] if ntx else []),
+             *(["-dTEST_PT"] if pt else []),
              "-L" + str(ROOT / "lib"), "-lrddleto", "-mt",
              "-o" + str(directory / "test-appends")],
             cwd=ROOT, check=True,
