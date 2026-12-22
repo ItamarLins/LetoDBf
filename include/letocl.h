@@ -232,6 +232,14 @@ typedef struct
    HB_ULONG          ulRecNo;
 } TRANSACTWA;
 
+typedef struct _LETOSQLAREA
+{
+   HB_USHORT uiArea;
+   LETOTABLE * pTable;
+   char * szKey;
+   struct _LETOSQLAREA * pNext;
+} LETOSQLAREA;
+
 typedef struct _LETOCONNECTION_
 {
    unsigned int      iConnection;          /* ID of connection */
@@ -258,6 +266,9 @@ typedef struct _LETOCONNECTION_
    PCDPSTRU          pCdpTable;
    HB_USHORT         uiBackupActive;       /* backup mode 2=active 1=wait 0=off*/
    HB_BOOL           fTransActive;         /* transaction active */
+   void *            pTransOwner;          /* Harbour stack that began the transaction */
+   LETOSQLAREA *     pSqlAreas;            /* temporary areas retained by SQL */
+   HB_BOOL           fSqlRollbackOnly;
    HB_BOOL           fTransForce;          /* to ignore un!locks during transaction */
    HB_BYTE *         szTransBuffer;        /* buffered transaction data */
    HB_ULONG          ulTransBuffLen;       /* allocated len */
@@ -313,6 +324,7 @@ extern HB_EXPORT void LetoInit( void );
 extern HB_EXPORT void LetoExit( unsigned int uiFull );
 extern HB_EXPORT void leto_mtxLock( void );
 extern HB_EXPORT void leto_mtxLockConnection( unsigned int uiConnection );
+void leto_SqlForgetAreas( LETOCONNECTION * pConnection );
 extern HB_EXPORT void leto_mtxLockCurrent( void );
 extern HB_EXPORT void leto_mtxEnsureExclusive( void );
 extern HB_EXPORT HB_ERRCODE leto_mtxUnlockArea( void );

@@ -8,7 +8,7 @@ REQUEST DBFCDX
 FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
    LOCAL s := { {}, 1 }, aTables := {}, aSelect := {}, aJoins := {}, aWhere := {}, aOrder := {}
    LOCAL aRows := {}, aOpen := {}, nOld := Select(), bOld := ErrorBlock( {|e| Break(e)} )
-   LOCAL xError, lOk := .F., n
+   LOCAL xError, lOk := .F., n, lJoined, aUsed:={}
    LOCAL aExecution := {0,0,0} /* seeks, full scans, visited records */
    cError := ""
    aStats := aExecution
@@ -16,10 +16,21 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
       IF ! HB_ISSTRING(cSql) .OR. Len(cSql) > 65536
          Break("Invalid SQL text")
       ENDIF
+      /* Use the current LETO connection when no source is specified.
+         Without an active connection, resolve names through local DBFCDX. */
+      IF aSources==NIL
+         aSources:=leto_GetCurrentConnection()
+      ENDIF
+      lJoined:=leto_ConnectionInTransaction()
+      IF lJoined
+         IF ! leto_SQLCanJoin() .OR. ValType(aSources)!="C" .OR. aSources!=leto_GetCurrentConnection()
+            Break("SQL requires the owning LETO transaction and its current connection")
+         ENDIF
+      ENDIF
       s[1] := LQTokens(cSql)
       LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder)
       FOR n:=1 TO Len(aTables)
-         LQOpen(aTables[n],aSources,aOpen)
+         LQOpen(aTables[n],aSources,aOpen,.F.,lJoined,aUsed)
       NEXT
       aSelect := LQResolveSelect(aSelect,aTables)
       LQResolveConditions(aJoins,aWhere,aTables)
@@ -52,8 +63,8 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
    NEXT
    RETURN aRows
 
-STATIC FUNCTION LQTokens(c)
-   LOCAL a := {}, i:=1, j, ch, q, v, n:=Len(c), closed
+STATIC FUNCTION LQTokens(c,params)
+   LOCAL a := {}, i:=1, j, ch, q, v, n:=Len(c), closed, nParam:=0
    DO WHILE i<=n
       ch := SubStr(c,i,1)
       DO CASE
@@ -122,8 +133,19 @@ STATIC FUNCTION LQTokens(c)
             AAdd(a,{"P",ch})
             i++
          ENDIF
-      CASE ch $ "*,;"
+      CASE ch $ "*,;()"
          AAdd(a,{"P",ch})
+         i++
+      CASE ch=="?"
+         nParam++
+         IF ValType(params)!="A" .OR. nParam>Len(params)
+            Break("Missing SQL parameter")
+         ENDIF
+         v:=params[nParam]
+         IF !(ValType(v) $ "CNDLTMU")
+            Break("Unsupported SQL parameter type")
+         ENDIF
+         AAdd(a,{"L",v})
          i++
       OTHERWISE
          Break("Unexpected SQL character: "+ch)
@@ -132,6 +154,9 @@ STATIC FUNCTION LQTokens(c)
          Break("Too many SQL tokens")
       ENDIF
    ENDDO
+   IF ValType(params)=="A" .AND. nParam!=Len(params)
+      Break("Unused SQL parameters")
+   ENDIF
    RETURN a
 
 STATIC FUNCTION LQPeek(s)
@@ -281,9 +306,19 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder)
    ENDIF
    RETURN NIL
 
-STATIC FUNCTION LQOpen(t,aSources,aOpen)
-   LOCAL file:=Lower(t[1])+".dbf", driver:="DBFCDX", i, alias, k:=1, found:=.F.
-   IF ValType(aSources)=="A"
+STATIC FUNCTION LQOpen(t,aSources,aOpen,lWritable,lRetain,aUsed,lInsert)
+   LOCAL file:=Lower(t[1])+".dbf", driver:="DBFCDX", i, alias, k:=1, found:=.F., nArea
+   IF ValType(aSources)=="C"
+      IF Left(aSources,2)=="//"
+         driver:="LETO"
+      ENDIF
+      IF ! Empty(aSources)
+         IF !(Right(aSources,1)=="/" .OR. Right(aSources,1)==Chr(92))
+            aSources+=Chr(47)
+         ENDIF
+         file:=aSources+file
+      ENDIF
+   ELSEIF ValType(aSources)=="A"
       FOR i:=1 TO Len(aSources)
          IF ValType(aSources[i])=="A" .AND. Len(aSources[i])>=2 .AND. Upper(aSources[i][1])==t[1]
             found:=.T.
@@ -301,6 +336,22 @@ STATIC FUNCTION LQOpen(t,aSources,aOpen)
          Break("No source mapping for "+t[1])
       ENDIF
    ENDIF
+   IF lRetain==.T.
+      IF lInsert!=.T. .AND. leto_SQLHasAppends(file)
+         Break("Pending LETO appends are visible only after commit")
+      ENDIF
+      IF driver!="LETO"
+         Break("A LETO source is required for the active transaction")
+      ENDIF
+      nArea:=leto_SQLFindArea(file, lWritable==.T., aUsed)
+      IF nArea>0
+         t[3]:=nArea
+         AAdd(aUsed,nArea)
+         dbSelectArea(nArea)
+         OrdSetFocus(0)
+         RETURN NIL
+      ENDIF
+   ENDIF
    DO WHILE .T.
       alias:="LQ"+StrZero(k,6)
       IF Select(alias)==0
@@ -308,12 +359,19 @@ STATIC FUNCTION LQOpen(t,aSources,aOpen)
       ENDIF
       k++
    ENDDO
-   dbUseArea(.T.,driver,file,alias,.T.,.T.)
+   dbUseArea(.T.,driver,file,alias,.T.,!(lWritable==.T.))
    IF Select(alias)==0
       Break("Cannot open DBFCDX table "+file)
    ENDIF
    t[3]:=Select(alias)
    AAdd(aOpen,t[3])
+   IF lRetain==.T.
+      IF ! leto_SQLRetainArea(file)
+         Break("Cannot retain SQL work area for the active transaction")
+      ENDIF
+      ASize(aOpen,Len(aOpen)-1)
+      AAdd(aUsed,t[3])
+   ENDIF
    /* A conditional or unique default tag must not hide physical records. */
    OrdSetFocus(0)
    RETURN NIL
@@ -533,3 +591,276 @@ STATIC FUNCTION LQLess(a,b,orders)
       ENDIF
    NEXT
    RETURN .F.
+
+/* SQL writes use a transaction on the current LETO connection. The connection
+ * may already have a transaction. In that case the SQL areas are retained
+ * until the caller commits or rolls back, and a failed write makes the
+ * transaction rollback-only.
+ *
+ * Returns the affected count or NIL on error. Parameters are positional
+ * values, never SQL text. On a commit communication error the outcome may
+ * be unknown and nAffected is NIL.
+ */
+FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected)
+   LOCAL s:={ {},1 }, tables:={}, assignments:={}, wheres:={}, opened:={}
+   LOCAL name, op, fields:={}, vals:={}, t, i, j, field, value, row, rec
+   LOCAL oldArea:=Select(), oldError:=ErrorBlock({|e| Break(e)})
+   LOCAL address, err, own:=.F., joined:=.F., started:=.F.
+   LOCAL committing:=.F., success:=.F., count:=0, used:={}
+   cError:=""
+   nAffected:=0
+   BEGIN SEQUENCE
+      IF ! HB_ISSTRING(cSql) .OR. Len(cSql)>65536
+         Break("Invalid SQL text")
+      ENDIF
+      address:=leto_GetCurrentConnection()
+      IF Empty(address)
+         Break("An active LETO connection is required for SQL writes")
+      ENDIF
+      joined:=leto_ConnectionInTransaction()
+      IF joined .AND. ! leto_SQLCanJoin()
+         Break("The active LETO transaction cannot accept SQL")
+      ENDIF
+      s[1]:=LQTokens(cSql,aParams)
+      op:=LQWord(s)
+      DO CASE
+      CASE op=="UPDATE"
+         name:=LQWord(s)
+         LQNeed(s,"SET")
+         DO WHILE .T.
+            AAdd(fields,LQWord(s))
+            LQNeed(s,"=")
+            AAdd(vals,LQOperand(s))
+            IF LQPeek(s)!=","
+               EXIT
+            ENDIF
+            s[2]++
+         ENDDO
+      CASE op=="INSERT"
+         LQNeed(s,"INTO")
+         name:=LQWord(s)
+         LQNeed(s,"(")
+         DO WHILE .T.
+            AAdd(fields,LQWord(s))
+            IF LQPeek(s)!=","
+               EXIT
+            ENDIF
+            s[2]++
+         ENDDO
+         LQNeed(s,")")
+         LQNeed(s,"VALUES")
+         LQNeed(s,"(")
+         DO WHILE .T.
+            AAdd(vals,LQOperand(s))
+            IF LQPeek(s)!=","
+               EXIT
+            ENDIF
+            s[2]++
+         ENDDO
+         LQNeed(s,")")
+         IF Len(fields)!=Len(vals)
+            Break("INSERT field and value counts differ")
+         ENDIF
+      CASE op=="DELETE"
+         LQNeed(s,"FROM")
+         name:=LQWord(s)
+      OTHERWISE
+         Break("Only UPDATE, INSERT and DELETE are supported")
+      ENDCASE
+      IF "." $ name
+         Break("Expected a simple table name")
+      ENDIF
+      IF op!="INSERT" .AND. LQPeek(s)=="WHERE"
+         s[2]++
+         DO WHILE .T.
+            row:=LQOperand(s)
+            value:=LQTake(s)
+            IF value[1]!="P" .OR. ! (value[2]=="=" .OR. value[2]=="<>" .OR. ;
+               value[2]=="!=" .OR. value[2]=="<" .OR. value[2]==">" .OR. ;
+               value[2]=="<=" .OR. value[2]==">=")
+               Break("Unsupported WHERE operator")
+            ENDIF
+            AAdd(wheres,{row,value[2],LQOperand(s)})
+            IF LQPeek(s)!="AND"
+               EXIT
+            ENDIF
+            s[2]++
+         ENDDO
+      ENDIF
+      IF LQPeek(s)==";"
+         s[2]++
+      ENDIF
+      IF ! Empty(LQPeek(s))
+         Break("Unsupported SQL near "+LQPeek(s))
+      ENDIF
+      t:={name,name,0,0,0,NIL}
+      AAdd(tables,t)
+      LQOpen(t,address,opened,.T.,joined,used,op=="INSERT")
+      dbSelectArea(t[3])
+      FOR i:=1 TO Len(fields)
+         field:=FieldPos(fields[i])
+         IF field==0
+            Break("Unknown field "+fields[i])
+         ENDIF
+         FOR j:=1 TO Len(assignments)
+            IF assignments[j][1]==field
+               Break("Duplicate field "+fields[i])
+            ENDIF
+         NEXT
+         value:=LQResolve(vals[i],tables)
+         IF op=="INSERT" .AND. value[1]!="L"
+            Break("INSERT values must be literals or parameters")
+         ENDIF
+         IF value[1]=="L"
+            LQCheckValue(field,value[2])
+         ENDIF
+         AAdd(assignments,{field,value})
+      NEXT
+      LQResolveConditions({},wheres,tables)
+      dbSelectArea(t[3])
+      IF ! joined
+         leto_BeginTransaction()
+         own:=leto_InTransaction()
+         IF ! own
+            Break("Cannot begin LETO transaction")
+         ENDIF
+      ENDIF
+      started:=.T.
+      IF op=="INSERT"
+         NetErr(.F.)
+         dbAppend(.F.)
+         IF NetErr()
+            Break("Append failed")
+         ENDIF
+         FOR i:=1 TO Len(assignments)
+            FieldPut(assignments[i][1],assignments[i][2][2])
+         NEXT
+         dbCommit()
+         IF NetErr()
+            Break("Append failed")
+         ENDIF
+         count++
+      ELSE
+         dbGoTop()
+         DO WHILE ! Eof()
+            dbSelectArea(t[3])
+            IF ! Deleted() .AND. LQMatches(wheres,tables)
+               dbSelectArea(t[3])
+               rec:=RecNo()
+               IF ! RLock()
+                  Break("Record lock failed at "+hb_ntos(rec))
+               ENDIF
+               dbGoTo(rec)
+               IF ! Deleted() .AND. LQMatches(wheres,tables)
+                  row:={}
+                  FOR i:=1 TO Len(assignments)
+                     value:=LQValue(assignments[i][2],tables)
+                     dbSelectArea(t[3])
+                     LQCheckValue(assignments[i][1],value)
+                     AAdd(row,value)
+                  NEXT
+                  dbSelectArea(t[3])
+                  IF op=="DELETE"
+                     dbDelete()
+                  ELSE
+                     FOR i:=1 TO Len(assignments)
+                        FieldPut(assignments[i][1],row[i])
+                     NEXT
+                  ENDIF
+                  dbCommit()
+                  IF NetErr()
+                     Break("Record update failed at "+hb_ntos(rec))
+                  ENDIF
+                  count++
+               ENDIF
+            ENDIF
+            dbSelectArea(t[3])
+            dbSkip()
+         ENDDO
+      ENDIF
+      IF ! joined
+         dbSelectArea(t[3])
+         committing:=.T.
+         IF ! leto_CommitTransaction(.F.)
+            Break("Commit failed; outcome may be unknown")
+         ENDIF
+         committing:=.F.
+         own:=.F.
+      ENDIF
+      success:=.T.
+   RECOVER USING err
+      IF ValType(err)=="C"
+         cError:=err
+      ELSEIF ValType(err)=="O"
+         cError:=err:Description
+      ELSE
+         cError:="SQL write failed"
+      ENDIF
+   END SEQUENCE
+   IF joined .AND. started .AND. ! success
+      dbSelectArea(t[3])
+      leto_SQLMarkRollback()
+   ENDIF
+   IF own .AND. leto_ConnectionInTransaction()
+      dbSelectArea(t[3])
+      leto_Rollback(.F.)
+   ENDIF
+   IF committing
+      nAffected:=NIL
+      cError:="Commit outcome may be unknown: "+cError
+   ELSEIF success
+      nAffected:=count
+   ENDIF
+   FOR i:=Len(opened) TO 1 STEP -1
+      dbSelectArea(opened[i])
+      dbCloseArea()
+   NEXT
+   dbSelectArea(oldArea)
+   ErrorBlock(oldError)
+   RETURN iif(success,count,NIL)
+
+STATIC FUNCTION LQMatches(wheres,tables)
+   LOCAL i
+   FOR i:=1 TO Len(wheres)
+      IF ! LQTest(wheres[i],tables)
+         RETURN .F.
+      ENDIF
+   NEXT
+   RETURN .T.
+
+STATIC FUNCTION LQCheckValue(field,value)
+   LOCAL typ:=FieldType(field), vtype:=ValType(value), width, dec, text
+   DO CASE
+   CASE typ=="C" .OR. typ=="M" .OR. typ=="V"
+      IF !(vtype=="C" .OR. vtype=="M")
+         Break("Expected character value for "+FieldName(field))
+      ENDIF
+      IF typ=="C" .AND. Len(value)>FieldLen(field)
+         Break("Character value too long for "+FieldName(field))
+      ENDIF
+   CASE typ=="N" .OR. typ=="F"
+      IF vtype!="N"
+         Break("Expected numeric value for "+FieldName(field))
+      ENDIF
+      width:=FieldLen(field)
+      dec:=FieldDec(field)
+      text:=Str(value,width,dec)
+      IF "*" $ text
+         Break("Numeric value too wide for "+FieldName(field))
+      ENDIF
+   CASE typ=="D"
+      IF vtype!="D"
+         Break("Expected date value for "+FieldName(field))
+      ENDIF
+   CASE typ=="L"
+      IF vtype!="L"
+         Break("Expected logical value for "+FieldName(field))
+      ENDIF
+   CASE typ=="T" .OR. typ=="@"
+      IF vtype!="T"
+         Break("Expected timestamp value for "+FieldName(field))
+      ENDIF
+   OTHERWISE
+      Break("Unsupported field type for "+FieldName(field))
+   ENDCASE
+   RETURN NIL

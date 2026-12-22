@@ -8,7 +8,7 @@ PROCEDURE Main(p)
       RETURN
    ENDIF
    a:=leto_SQLQuery("SELECT c.nome, p.valor FROM clientes c INNER JOIN pedidos p ON c.codigo=p.cliente WHERE p.valor>100 ORDER BY p.valor DESC", ;
-      {{"clientes",addr+"clientes.dbf","LETO"},{"pedidos",addr+"pedidos.dbf","LETO"}},@err,@stats)
+      NIL,@err,@stats)
    IF ValType(a)!="A"
       OutStd("ERROR "+err+Chr(10))
       ErrorLevel(1)
@@ -18,6 +18,11 @@ PROCEDURE Main(p)
    ELSE
       OutStd("REMOTE OK seeks="+hb_ntos(stats[1])+" scans="+hb_ntos(stats[2])+Chr(10))
       ErrorLevel(0)
+   ENDIF
+   a:=leto_SQLQuery("SELECT nome FROM clientes")
+   IF ValType(a)!="A" .OR. Len(a)!=2
+      OutStd("Current connection lookup failed"+Chr(10))
+      ErrorLevel(1)
    ENDIF
    leto_Disconnect()
    RETURN

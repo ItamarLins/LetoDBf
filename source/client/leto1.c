@@ -7355,6 +7355,154 @@ static HB_BOOL leto_CheckTrans( LETOAREAP pArea, HB_BOOL fActive )
    }
 }
 
+static void * leto_SqlStack( void )
+{
+#if defined( __LETO_C_API__ ) && ! defined( __LETO_C_API_HVM__ )
+   return NULL;
+#else
+   return hb_stackId();
+#endif
+}
+
+/* SQL owns only the areas it registers. LETO cannot close any area while
+   its transaction is active, so release these after commit/rollback. */
+static void leto_SqlReleaseAreas( LETOCONNECTION * pConnection )
+{
+   LETOSQLAREA * pNode;
+   int iOldArea = hb_rddGetCurrentWorkAreaNumber();
+
+   while( ( pNode = pConnection->pSqlAreas ) != NULL )
+   {
+      LETOAREAP pArea = ( LETOAREAP ) hb_rddGetWorkAreaPointer( pNode->uiArea );
+      pConnection->pSqlAreas = pNode->pNext;
+      if( pArea && leto_CheckArea( pArea ) && pArea->pTable == pNode->pTable )
+      {
+         hb_rddSelectWorkAreaNumber( pNode->uiArea );
+         hb_rddReleaseCurrentArea();
+      }
+      hb_xfree( pNode->szKey );
+      hb_xfree( pNode );
+   }
+   pConnection->fSqlRollbackOnly = HB_FALSE;
+   pConnection->pTransOwner = NULL;
+   hb_rddSelectWorkAreaNumber( iOldArea );
+}
+
+HB_FUNC( LETO_SQLCANJOIN )
+{
+   LETOCONNECTION * pConnection;
+   leto_mtxLock();
+   pConnection = letoGetCurrConn();
+   hb_retl( pConnection && pConnection->fTransActive &&
+            pConnection->pTransOwner == leto_SqlStack() &&
+            ! pConnection->fSqlRollbackOnly );
+   leto_mtxUnlock();
+}
+
+HB_FUNC( LETO_SQLRETAINAREA )
+{
+   LETOAREAP pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
+   const char * szKey = hb_parc( 1 );
+   HB_BOOL fResult = HB_FALSE;
+   leto_mtxLock();
+   if( szKey && *szKey && leto_CheckArea( pArea ) && pArea->pTable )
+   {
+      LETOCONNECTION * pConnection = letoGetConnPool( pArea->pTable->uiConnection );
+      if( pConnection && pConnection->fTransActive &&
+          pConnection->pTransOwner == leto_SqlStack() && ! pConnection->fSqlRollbackOnly )
+      {
+         LETOSQLAREA * pNode = ( LETOSQLAREA * ) hb_xgrab( sizeof( LETOSQLAREA ) );
+         pNode->uiArea = pArea->area.uiArea;
+         pNode->pTable = pArea->pTable;
+         pNode->szKey = hb_strdup( szKey );
+         pNode->pNext = pConnection->pSqlAreas;
+         pConnection->pSqlAreas = pNode;
+         fResult = HB_TRUE;
+      }
+   }
+   hb_retl( fResult );
+   leto_mtxUnlock();
+}
+
+HB_FUNC( LETO_SQLFINDAREA )
+{
+   const char * szKey = hb_parc( 1 );
+   PHB_ITEM pUsed = hb_param( 3, HB_IT_ARRAY );
+   LETOCONNECTION * pConnection;
+   int iArea = 0;
+   leto_mtxLock();
+   pConnection = letoGetCurrConn();
+   if( szKey && pConnection && pConnection->fTransActive &&
+       pConnection->pTransOwner == leto_SqlStack() )
+   {
+      LETOSQLAREA * pNode;
+      for( pNode = pConnection->pSqlAreas; pNode; pNode = pNode->pNext )
+      {
+         LETOAREAP pArea;
+         HB_SIZE i;
+         if( strcmp( pNode->szKey, szKey ) != 0 )
+            continue;
+         for( i = 1; pUsed && i <= hb_arrayLen( pUsed ); ++i )
+            if( hb_arrayGetNI( pUsed, i ) == pNode->uiArea )
+               break;
+         if( pUsed && i <= hb_arrayLen( pUsed ) )
+            continue;
+         pArea = ( LETOAREAP ) hb_rddGetWorkAreaPointer( pNode->uiArea );
+         if( pArea && leto_CheckArea( pArea ) && pArea->pTable == pNode->pTable &&
+             ( ! hb_parl( 2 ) || ! pArea->pTable->fReadonly ) )
+         {
+            iArea = pNode->uiArea;
+            break;
+         }
+      }
+   }
+   hb_retni( iArea );
+   leto_mtxUnlock();
+}
+
+/* LETO appends have no server record number until commit. Do not let
+   SQL silently scan a table whose SQL-owned appends are still pending. */
+HB_FUNC( LETO_SQLHASAPPENDS )
+{
+   const char * szKey = hb_parc( 1 );
+   LETOCONNECTION * pConnection;
+   HB_BOOL fFound = HB_FALSE;
+   leto_mtxLock();
+   pConnection = letoGetCurrConn();
+   if( szKey && pConnection && pConnection->fTransActive )
+   {
+      LETOSQLAREA * pNode;
+      for( pNode = pConnection->pSqlAreas; pNode && ! fFound; pNode = pNode->pNext )
+      {
+         HB_USHORT i;
+         if( strcmp( pNode->szKey, szKey ) != 0 )
+            continue;
+         for( i = 0; i < pConnection->uiTransAppend; ++i )
+            if( pConnection->pTransAppend[ i ].pTable == pNode->pTable )
+            {
+               fFound = HB_TRUE;
+               break;
+            }
+      }
+   }
+   hb_retl( fFound );
+   leto_mtxUnlock();
+}
+
+HB_FUNC( LETO_SQLMARKROLLBACK )
+{
+   LETOAREAP pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
+   leto_mtxLock();
+   if( leto_CheckArea( pArea ) && pArea->pTable )
+   {
+      LETOCONNECTION * pConnection = letoGetConnPool( pArea->pTable->uiConnection );
+      if( pConnection && pConnection->fTransActive &&
+          pConnection->pTransOwner == leto_SqlStack() )
+         pConnection->fSqlRollbackOnly = HB_TRUE;
+   }
+   leto_mtxUnlock();
+}
+
 static void LETO_BEGINTRANSACTION_impl( void );
 HB_FUNC( LETO_BEGINTRANSACTION )
 {
@@ -7369,12 +7517,18 @@ static void LETO_BEGINTRANSACTION_impl( void )
 
    HB_TRACE( HB_TR_DEBUG, ( "leto_ClearTransBuffers(%d)", ( int ) hb_parl( 1 ) ) );
 
-   if( ! leto_CheckTrans( pArea, HB_FALSE ) )
-      commonError( pArea, EG_SYNTAX, 1031, 0, NULL, 0, NULL );
+   LETOCONNECTION * pConnection = leto_CheckArea( pArea ) && pArea->pTable ?
+      letoGetConnPool( pArea->pTable->uiConnection ) : letoGetCurrConn();
+
+   if( ! pConnection || pConnection->fTransActive )
+   {
+      if( leto_CheckArea( pArea ) )
+         commonError( pArea, EG_SYNTAX, 1031, 0, NULL, 0, NULL );
+      else
+         hb_errRT_BASE( EG_SYNTAX, 1031, NULL, HB_ERR_FUNCNAME, 0 );
+   }
    else
    {
-      LETOTABLE *      pTable = pArea->pTable;
-      LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
 
       hb_rddIterateWorkAreas( leto_UpdArea, ( void * ) pConnection );
 #if 0  /* alternative */
@@ -7387,6 +7541,8 @@ static void LETO_BEGINTRANSACTION_impl( void )
       }
 #endif
       pConnection->fTransActive = HB_TRUE;
+      pConnection->pTransOwner = leto_SqlStack();
+      pConnection->fSqlRollbackOnly = HB_FALSE;
    }
 }
 
@@ -7421,11 +7577,69 @@ static void leto_ClearTransBuffers( LETOCONNECTION * pConnection )
    pConnection->ulTransDataLen = pConnection->ulRecsInTrans = pConnection->uiTransAppLen = 0;
 }
 
+/* Locate a work area for the current connection when SQL was started
+   without selecting a LETO area. */
+typedef struct
+{
+   LETOCONNECTION * pConnection;
+   int iArea;
+} LETOTRANSANCHOR;
+
+static HB_ERRCODE leto_FindTransAnchor( AREAP pArea, void * cargo )
+{
+   LETOTRANSANCHOR * pAnchor = ( LETOTRANSANCHOR * ) cargo;
+   if( leto_CheckArea( ( LETOAREAP ) pArea ) &&
+       ( ( LETOAREAP ) pArea )->pTable &&
+       letoGetConnPool( ( ( LETOAREAP ) pArea )->pTable->uiConnection ) == pAnchor->pConnection )
+   {
+      pAnchor->iArea = pArea->uiArea;
+      return HB_FAILURE;
+   }
+   return HB_SUCCESS;
+}
+
+static LETOCONNECTION * leto_TransAnchor( int * piOldArea )
+{
+   LETOAREAP pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
+   LETOTRANSANCHOR anchor;
+   *piOldArea = hb_rddGetCurrentWorkAreaNumber();
+   if( leto_CheckArea( pArea ) && pArea->pTable )
+      return letoGetConnPool( pArea->pTable->uiConnection );
+   anchor.pConnection = letoGetCurrConn();
+   anchor.iArea = 0;
+   if( anchor.pConnection && anchor.pConnection->fTransActive )
+   {
+      hb_rddIterateWorkAreas( leto_FindTransAnchor, &anchor );
+      if( anchor.iArea )
+         hb_rddSelectWorkAreaNumber( anchor.iArea );
+   }
+   return anchor.pConnection;
+}
+
 static void LETO_ROLLBACK_impl( void );
 HB_FUNC( LETO_ROLLBACK )
 {
+   LETOCONNECTION * pConnection;
+   int iOldArea;
    leto_mtxLock();
-   LETO_ROLLBACK_impl();
+   pConnection = leto_TransAnchor( &iOldArea );
+   if( pConnection && pConnection->pSqlAreas && pConnection->pTransOwner != leto_SqlStack() )
+      hb_retl( HB_FALSE );
+   else if( pConnection && pConnection->fTransActive &&
+            ! leto_CheckArea( ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer() ) )
+   {
+      pConnection->fTransActive = pConnection->fTransForce = HB_FALSE;
+      leto_ClearTransBuffers( pConnection );
+      leto_SqlReleaseAreas( pConnection );
+      hb_retl( HB_TRUE );
+   }
+   else
+   {
+      LETO_ROLLBACK_impl();
+      if( pConnection && ! pConnection->fTransActive )
+         leto_SqlReleaseAreas( pConnection );
+   }
+   hb_rddSelectWorkAreaNumber( iOldArea );
    leto_TraceFn( "leto_rollback" );
    leto_mtxUnlock();
 }
@@ -7464,8 +7678,32 @@ static void LETO_ROLLBACK_impl( void )
 static void LETO_COMMITTRANSACTION_impl( void );
 HB_FUNC( LETO_COMMITTRANSACTION )
 {
+   LETOCONNECTION * pConnection;
+   int iOldArea;
    leto_mtxLock();
-   LETO_COMMITTRANSACTION_impl();
+   pConnection = leto_TransAnchor( &iOldArea );
+   if( pConnection && ( pConnection->fSqlRollbackOnly ||
+       ( pConnection->pSqlAreas && pConnection->pTransOwner != leto_SqlStack() ) ) )
+      hb_retl( HB_FALSE );
+   else if( pConnection && pConnection->fTransActive &&
+            ! leto_CheckArea( ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer() ) )
+   {
+      pConnection->fTransActive = pConnection->fTransForce = HB_FALSE;
+      leto_ClearTransBuffers( pConnection );
+      leto_SqlReleaseAreas( pConnection );
+      hb_retl( HB_TRUE );
+   }
+   else
+   {
+      LETO_COMMITTRANSACTION_impl();
+      if( pConnection && ! pConnection->fTransActive )
+      {
+         PHB_ITEM pResult = hb_itemNew( hb_stackReturnItem() );
+         leto_SqlReleaseAreas( pConnection );
+         hb_itemReturnRelease( pResult );
+      }
+   }
+   hb_rddSelectWorkAreaNumber( iOldArea );
    leto_TraceFn( "leto_committransaction" );
    leto_mtxUnlock();
 }
@@ -7584,6 +7822,16 @@ static void LETO_INTRANSACTION_impl( void )
    LETOAREAP pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
 
    hb_retl( leto_CheckTrans( pArea, HB_TRUE ) );
+}
+
+/* Unlike LETO_INTRANSACTION, this does not require a selected LETO area. */
+HB_FUNC( LETO_CONNECTIONINTRANSACTION )
+{
+   LETOCONNECTION * pConnection;
+   leto_mtxLock();
+   pConnection = letoGetCurrConn();
+   hb_retl( pConnection && pConnection->fTransActive );
+   leto_mtxUnlock();
 }
 
 static char * leto_AddScopeExp( LETOAREAP pArea, char * pData, int iIndex )

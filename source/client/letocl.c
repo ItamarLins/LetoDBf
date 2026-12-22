@@ -2848,7 +2848,7 @@ static void leto_AddTransBuffer( LETOCONNECTION * pConnection, const char * pDat
 static HB_BOOL leto_SearchTransList( LETOCONNECTION * pConnection, HB_ULONG hTable, HB_ULONG ulRecNo )
 {
    /* recently searched to be not in list */
-   if( pConnection->pRecsNotList.ulRecNo != ulRecNo &&
+   if( pConnection->pRecsNotList.ulRecNo != ulRecNo ||
        pConnection->pRecsNotList.hTable != hTable )
    {
       HB_ULONG ul = 0;
@@ -4284,9 +4284,25 @@ HB_ERRCODE LetoDbCloseAll( LETOCONNECTION * pConnection )
       return HB_SUCCESS;
 }
 
+void leto_SqlForgetAreas( LETOCONNECTION * pConnection )
+{
+   LETOSQLAREA * pArea = pConnection->pSqlAreas;
+   while( pArea )
+   {
+      LETOSQLAREA * pNext = pArea->pNext;
+      hb_xfree( pArea->szKey );
+      hb_xfree( pArea );
+      pArea = pNext;
+   }
+   pConnection->pSqlAreas = NULL;
+   pConnection->fSqlRollbackOnly = HB_FALSE;
+   pConnection->pTransOwner = NULL;
+}
+
 /* called from both version with 'LETO_NO_MT' and without MT */
 void LetoConnectionClose( LETOCONNECTION * pConnection )
 {
+   leto_SqlForgetAreas( pConnection );
       #ifndef LETO_NO_THREAD
 
       /* Wake up and terminate the auxiliary thread before releasing resources */

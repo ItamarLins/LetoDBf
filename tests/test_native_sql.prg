@@ -87,6 +87,11 @@ PROCEDURE Main()
       OutStd("Source mapping failed"+Chr(10))
       nFail++
    ENDIF
+   a:=leto_SQLQuery("SELECT nome FROM clientes","./",@cError)
+   IF ValType(a)!="A" .OR. Len(a)!=2
+      OutStd("Directory prefix failed"+Chr(10))
+      nFail++
+   ENDIF
    a:=leto_SQLQuery("DELETE FROM clientes",NIL,@cError)
    IF a!=NIL .OR. Empty(cError)
       OutStd("Invalid SQL accepted"+Chr(10))

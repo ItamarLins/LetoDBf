@@ -2,6 +2,30 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-07-31  Itamar Lins (itamarlins @ gmail.com)
+  + source/client/leto_sql.prg
+    Add parameterized INSERT, UPDATE and DELETE over LETO. Use the
+    current connection by default and join an existing transaction.
+    Retain SQL work areas until commit or rollback and prevent commit
+    after a partial SQL write failure.
+  * source/client/leto1.c
+  * source/client/letocl.c
+  * include/letocl.h
+    Manage SQL work areas through the LETO transaction lifecycle.
+    Fix the transaction record lookup cache when only the table or
+    record number changes.
+  + tests/test_native_sql_write.prg
+  * tests/test_native_sql.prg
+  * tests/test_native_sql_remote.prg
+    Cover SQL writes, commit, rollback and current connection lookup.
+  + tests/test_transaction_visibility.prg
+  + docs/transaction-visibility.md
+    Characterize visibility across independent areas and document the
+    proposed protocol work. Pending appends and independent areas do
+    not yet provide a shared transactional view.
+  * README.md
+    Document SQL writes and current transaction limitations.
+
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   + source/client/leto_sql.prg
     Add read-only leto_SQLQuery() over DBFCDX and the LETO RDD.
