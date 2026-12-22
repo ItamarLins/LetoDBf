@@ -15,8 +15,18 @@ já mantém um `FLock()` sobre a tabela. O cliente consulta a contagem
 física sob esse lock antes da primeira inserção. Nenhum lock de arquivo
 adicional é adquirido automaticamente.
 
-Tabelas compartilhadas sem `FLock()` ainda exigem reservas no servidor. O teste
-`tests/test_transaction_appends.prg` cobre esse caso e continua pendente.
+Com `Share_Tables=0`, o servidor reserva números de registros para uma
+transação por tabela. Outros clientes podem ler os registros confirmados e
+atualizar registros existentes sob os locks usuais. Uma inserção concorrente
+na mesma tabela é recusada até o fim da reserva. O cliente não adquire
+`FLock()` automaticamente nesse modo. A reserva exige uma tabela sem
+autoincremento e um servidor com suporte ao protocolo. Com
+`Share_Tables=1`, outros programas podem alterar o arquivo diretamente,
+portanto a reserva não é oferecida e permanece o comportamento anterior.
+
+O teste `tests/test_transaction_appends.prg` cobre aliases, memo, busca,
+commit, rollback e reutilização da reserva. O teste de isolamento aceita
+`--reservations` para verificar que outro cliente não consome a reserva.
 O teste `tests/test_transaction_exclusive_appends.prg` cobre as inserções
 exclusivas, memo, reposicionamento, busca, commit e rollback.
 `tests/test_transaction_locked_appends.prg` cobre o caso com `FLock()`.

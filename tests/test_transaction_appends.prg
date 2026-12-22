@@ -28,7 +28,8 @@ PROCEDURE Main(cPort,cFlag)
    dbCommit()
    dbUseArea(.T.,"LETO",addr+"txappend_test.dbf","WB",.T.,.F.)
    OrdSetFocus("ID")
-   WA->(leto_BeginTransaction())
+   dbSelectArea("WA")
+   leto_BeginTransaction()
    WA->(dbAppend(.F.))
    IF NetErr()
       ok:=.F.
@@ -69,15 +70,46 @@ PROCEDURE Main(cPort,cFlag)
       WA->(dbGoTo(nFirst))
       WA->VAL:=25
       WA->(dbCommit())
-      ok:=WA->(leto_CommitTransaction(.F.))
+      dbSelectArea("WA")
+      ok:=leto_CommitTransaction(.F.)
       IF ok
          WB->(dbSeek(2))
          ok:=WB->(Found()) .AND. WB->VAL==25 .AND. WB->NOTE=="first"
          WB->(dbSeek(3))
          ok:=ok .AND. WB->(Found()) .AND. WB->VAL==30
       ENDIF
+      IF ok
+         dbSelectArea("WA")
+         leto_BeginTransaction()
+         dbAppend(.F.)
+         ok:=!NetErr()
+         IF ok
+            FieldPut(1,4)
+            FieldPut(3,"discard")
+            dbCommit()
+            ok:=RecNo()==4
+         ENDIF
+         leto_Rollback(.F.)
+         ok:=ok .AND. WA->(RecCount())==3 .AND. !WB->(dbSeek(4))
+         IF ok
+            dbSelectArea("WA")
+            leto_BeginTransaction()
+            dbAppend(.F.)
+            ok:=!NetErr()
+            IF ok
+               FieldPut(1,4)
+               FieldPut(2,40)
+               dbCommit()
+               ok:=leto_CommitTransaction(.F.)
+            ELSE
+               leto_Rollback(.F.)
+            ENDIF
+            ok:=ok .AND. WB->(dbSeek(4)) .AND. WB->VAL==40
+         ENDIF
+      ENDIF
    ELSE
-      WA->(leto_Rollback(.F.))
+      dbSelectArea("WA")
+      leto_Rollback(.F.)
    ENDIF
    WB->(dbCloseArea())
    WA->(dbCloseArea())

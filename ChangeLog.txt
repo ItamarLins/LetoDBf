@@ -3,6 +3,22 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * include/letotxid.h
+  * source/server/letofunc.c
+  * source/client/letocl.c
+    Reserve append record numbers on server-managed shared tables without
+    acquiring a file lock. Reject competing appends until the reservation
+    ends. Support pending memo writes and release reservations on disconnect.
+    External shared-file access and autoincrement fields remain unsupported
+    by reservations.
+  * tests/test_transaction_appends.prg
+  * tests/test_transaction_isolation.prg
+  * tests/run_transaction_isolation.py
+    Verify pending appends, rollback, reservation reuse and competing writers.
+  * docs/transaction-recovery-design.md
+    Document the supported configuration and remaining crash-recovery work.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   + source/client/letocl.c
   * source/client/leto1.c
   * include/letocl.h

@@ -14,6 +14,21 @@ STATIC FUNCTION WaitSignal(cDir,cName)
 STATIC FUNCTION Signal(cDir,cName)
    RETURN MemoWrit(cDir+"/"+cName,"ready")
 
+/* A competing writer must not consume another transaction's reservation. */
+STATIC FUNCTION CheckAppendBlocked(cPath)
+   LOCAL oldError, failed:=.F.
+   dbUseArea(.T.,"LETO",cPath,"CONTENDER",.T.,.F.)
+   oldError:=ErrorBlock({|e| Break(e)})
+   BEGIN SEQUENCE
+      dbAppend(.F.)
+      failed:=NetErr()
+   RECOVER
+      failed:=.T.
+   END SEQUENCE
+   ErrorBlock(oldError)
+   dbCloseArea()
+   RETURN failed
+
 PROCEDURE Main(cPort,cFlag,cRole,cDir,cMode)
    LOCAL addr, ok:=.T., owned:=.F., guardOwned:=.F., found
    IF Val(cPort)<20000 .OR. Val(cPort)>65534 .OR. cFlag!="--disposable" .OR. Empty(cDir)
@@ -119,6 +134,10 @@ PROCEDURE Main(cPort,cFlag,cRole,cDir,cMode)
          ok:=ok .AND. Found() .AND. FieldGet(2)==10
          found:=dbSeek(2)
          ok:=ok .AND. ! found .AND. RecCount()==1
+         IF cMode=="reserved"
+            ok:=CheckAppendBlocked(addr+"txisolation_test.dbf") .AND. ok
+            dbSelectArea("R")
+         ENDIF
          Signal(cDir,"read_pending")
          IF WaitSignal(cDir,"committed")
             found:=dbSeek(1)

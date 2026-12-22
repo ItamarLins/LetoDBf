@@ -6718,13 +6718,56 @@ void leto_DelRecLock( LETOTABLE * pTable, HB_ULONG ulRecNo )
    }
 }
 
+#if ! defined( __LETO_C_API__ )
+/* 1 = reserved, 0 = unsupported server, -1 = reservation rejected. */
+static int leto_ReserveAppend( LETOCONNECTION * pConnection, LETOTABLE * pTable,
+                               HB_ULONG * pulRecNo )
+{
+   char request[ 48 ], * end;
+   HB_ULONG len, rec;
+   int n;
+   len = leto_DataSendRecv( pConnection, LETO_TXAPP_PROBE, sizeof( LETO_TXAPP_PROBE ) - 1 );
+   if( ! len )
+      return -1;
+   if( len != sizeof( LETO_TXAPP_REPLY ) - 1 ||
+       memcmp( pConnection->szBuffer, LETO_TXAPP_REPLY, len ) )
+      return 0;
+   n = sprintf( request, "%c;%lu;%d;", LETOCMD_dbi, pTable->hTable, LETO_TXAPP_DBI );
+   len = leto_DataSendRecv( pConnection, request, n );
+   if( len < 3 || pConnection->szBuffer[ 0 ] != '+' )
+      return -1;
+   rec = strtoul( pConnection->szBuffer + 1, &end, 10 );
+   if( ! rec || *end != ';' || rec > 0xffffffffUL )
+      return -1;
+   *pulRecNo = rec;
+   return 1;
+}
+#endif
+
 HB_ERRCODE LetoDbAppend( LETOTABLE * pTable, unsigned int fUnLockAll )
 {
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
+#if ! defined( __LETO_C_API__ )
+   HB_ULONG ulReserved = 0;
+#endif
 
    if( pTable->uiUpdated )
       LetoDbPutRecord( pTable );
 #if ! defined( __LETO_C_API__ )
+   if( pConnection->fTransActive && pConnection->fTxGuard &&
+       pTable->fShared && ! pTable->fFLocked && ! pTable->fHaveAutoinc )
+   {
+      int status = leto_ReserveAppend( pConnection, pTable, &ulReserved );
+      if( status < 0 )
+      {
+         pConnection->iError = 201;
+         /* The server may have granted a reservation before a lost reply. */
+         pConnection->fSqlRollbackOnly = HB_TRUE;
+         return HB_FAILURE;
+      }
+      if( ulReserved && ! leto_LockedAppendLast( pConnection, pTable ) )
+         pTable->ulRecCount = ulReserved - 1;
+   }
    /* A shared table with a caller-owned file lock has a stable physical
       count. Refresh it under that lock before assigning the first append. */
    if( pConnection->fTransActive && pTable->fShared && pTable->fFLocked &&
@@ -6756,7 +6799,7 @@ HB_ERRCODE LetoDbAppend( LETOTABLE * pTable, unsigned int fUnLockAll )
       /* Exclusive opens and caller-owned file locks protect the count
          until commit. Autoincrement still requires the server response. */
 #if ! defined( __LETO_C_API__ )
-      if( pConnection->fTransActive && ( ! pTable->fShared || pTable->fFLocked ) &&
+      if( pConnection->fTransActive && ( ! pTable->fShared || pTable->fFLocked || ulReserved ) &&
           ! pTable->fHaveAutoinc )
       {
          LETO_TX_APPEND_ROW * pRow = ( LETO_TX_APPEND_ROW * ) hb_xgrab( sizeof( LETO_TX_APPEND_ROW ) );
@@ -6766,7 +6809,7 @@ HB_ERRCODE LetoDbAppend( LETOTABLE * pTable, unsigned int fUnLockAll )
             ulLast = pTable->ulRecCount;
          pRow->hTable = pTable->hTable;
          pRow->ullTableIdentity = pTable->ullTableIdentity;
-         pRow->ulRecNo = ulLast + 1;
+         pRow->ulRecNo = ulReserved ? ulReserved : ulLast + 1;
          pRow->uiRecordLen = pTable->uiRecordLen;
          pRow->pRecord = ( HB_BYTE * ) hb_xgrab( pTable->uiRecordLen );
          memcpy( pRow->pRecord, pTable->pRecord, pTable->uiRecordLen );
@@ -6774,6 +6817,13 @@ HB_ERRCODE LetoDbAppend( LETOTABLE * pTable, unsigned int fUnLockAll )
          pConnection->pLockedAppends = pRow;
          pTable->ulRecNo = pRow->ulRecNo;
          leto_AddTransList( pConnection, pTable );
+         if( ulReserved )
+         {
+            HB_USHORT ui;
+            for( ui = 0; ui < pConnection->uiTransAppend; ++ui )
+               if( pConnection->pTransAppend[ ui ].pTable == pTable )
+                  pConnection->pTransAppend[ ui ].ulRecNo = ulReserved;
+         }
       }
 #endif
       if( ! pTable->fFLocked && pTable->fShared && ! pTable->fReadonly )
@@ -6791,6 +6841,10 @@ HB_ERRCODE LetoDbAppend( LETOTABLE * pTable, unsigned int fUnLockAll )
       return HB_SUCCESS;
    }
 
+#if ! defined( __LETO_C_API__ )
+   if( ulReserved )
+      pConnection->fSqlRollbackOnly = HB_TRUE;
+#endif
    return HB_FAILURE;
 }
 
