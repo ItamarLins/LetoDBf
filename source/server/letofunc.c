@@ -14611,7 +14611,7 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                   }
                }
             }
-         if( bApplyFailed || pUStru->iHbError || hb_vmRequestQuery() )
+            if( bApplyFailed || pUStru->iHbError || hb_vmRequestQuery() )
             {
                bApplyFailed = HB_TRUE;
                break;
