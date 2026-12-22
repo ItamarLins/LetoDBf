@@ -77,7 +77,11 @@ Não há garantia de recuperação para tabelas compartilhadas externamente,
 outros RDDs ou operações fora de uma transação LETO. Não se deve inferir
 isolamento Read Committed completo para todas as formas de navegação CDX.
 Para DBFNTX, abra todos os índices usados com `SET INDEX TO` em cada área.
-O suporte de navegação sobre inserções pendentes não foi validado para NTX.
+Os testes de inserções pendentes validam chaves de campo numéricas, de data
+e lógicas em NTX e CDX. Para chaves numéricas, cobrem busca exata e
+aproximada, navegação nos dois sentidos, alteração de chave, commit e
+rollback. Ordens por expressões, filtros, escopos e outros tipos de chave
+exigem validação específica.
 
 A proteção de manutenção registrada no servidor impede os comandos de
 manutenção suportados enquanto clientes atualizados mantêm transações

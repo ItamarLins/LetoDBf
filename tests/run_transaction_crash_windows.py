@@ -54,6 +54,7 @@ def main():
             for test in ("test_transaction_appends", "test_transaction_isolation"):
                 subprocess.run([
                     "hbmk2", str(ROOT / "tests" / (test + ".prg")),
+                    *(["-dTEST_NTX"] if ntx and test == "test_transaction_appends" else []),
                     "-L" + str(ROOT / "lib"), "-lrddleto", "-mt",
                     "-o" + str(work / (test + ".exe")),
                 ], cwd=ROOT, check=True)
@@ -141,10 +142,10 @@ def main():
             stop()
             start()
             run("verify-commit")
+            subprocess.run([
+                str(work / "test_transaction_appends.exe"), str(port), "--disposable",
+            ], cwd=work, check=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
             if not ntx:
-                subprocess.run([
-                    str(work / "test_transaction_appends.exe"), str(port), "--disposable",
-                ], cwd=work, check=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
                 subprocess.run([
                     sys.executable, str(ROOT / "tests/run_transaction_isolation.py"),
                     str(work / "test_transaction_isolation.exe"), str(port),

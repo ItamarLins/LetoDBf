@@ -3,6 +3,15 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * tests/test_transaction_appends.prg
+  * tests/run_transaction_crash.py
+  * tests/run_transaction_crash_windows.py
+    Validate pending numeric, date and logical field keys with NTX
+    and CDX, including soft seeks, descending navigation and key changes.
+  * docs/transaction-recovery-design.md
+    Record tested index navigation and its remaining limitations.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * source/server/letofunc.c
   * source/server/letotxjournal_win.c
     Include DBFNTX tables and their memo and open index files in

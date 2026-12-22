@@ -50,6 +50,13 @@ def main():
              "-L" + str(ROOT / "lib"), "-lrddleto", "-mt", "-o" + str(directory / "test")],
             cwd=ROOT, check=True,
         )
+        subprocess.run(
+            ["hbmk2", str(ROOT / "tests/test_transaction_appends.prg"),
+             *(["-dTEST_NTX"] if ntx else []),
+             "-L" + str(ROOT / "lib"), "-lrddleto", "-mt",
+             "-o" + str(directory / "test-appends")],
+            cwd=ROOT, check=True,
+        )
         data = directory / "data"
         data.mkdir()
         with socket.socket() as sock:
@@ -144,6 +151,8 @@ def main():
                 raise RuntimeError("Disposable server did not stop.")
             start()
             run("verify-commit")
+            subprocess.run([str(directory / "test-appends"), str(port), "--disposable"],
+                           cwd=directory, check=True, timeout=60)
         finally:
             for sig in (signal.SIGTERM, signal.SIGKILL):
                 for pid in server_pids(executable, directory):
