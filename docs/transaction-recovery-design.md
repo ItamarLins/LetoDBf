@@ -8,10 +8,17 @@ físico de uma inserção ocorre nessa aplicação. O lote não constitui um
 protocolo de recuperação após queda. O teste
 `tests/test_transaction_appends.prg` ainda falha antes do commit.
 
-O servidor valida referências de registros antes de aplicar o lote e
-interrompe a aplicação quando uma operação RDD retorna falha. Operações
-anteriores à falha ainda podem ter sido aplicadas. O retorno de erro
-não garante rollback dessas operações.
+O servidor valida referências e locks de registros existentes antes de
+aplicar o lote. Antes de alterar um registro, guarda em memória os valores
+dos campos envolvidos e o estado de exclusão. Em falhas retornadas pelo
+RDD durante a aplicação ou o flush, tenta desfazer os comandos na ordem
+inversa. Inserções já realizadas são marcadas como excluídas, sem truncar
+o arquivo. Falhas no próprio desfazimento são registradas no log.
+
+Esse desfazimento é limitado ao processo em execução. Uma queda, erro
+de E/S durante o desfazimento ou interrupção por exceção da VM pode
+deixar alterações aplicadas. Não há recuperação automática após reinício
+nem garantia de atomicidade ou isolamento Read Committed.
 
 A proteção de manutenção registrada no servidor impede os comandos de
 manutenção suportados enquanto clientes atualizados mantêm transações

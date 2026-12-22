@@ -14169,6 +14169,88 @@ static void leto_Set( PUSERSTRU pUStru, char * szData )
    }
 }
 
+/* In-memory undo for errors returned while applying a batch. This is not
+   a crash recovery log. Each entry describes the state before one command. */
+typedef struct
+{
+   AREAP pArea;
+   HB_ULONG ulRecNo;
+   HB_BOOL bAppend;
+   HB_BOOL bDeleted;
+   HB_USHORT uiCount;
+   HB_USHORT * pFields;
+   PHB_ITEM pValues;
+} LETO_TX_UNDO;
+
+static HB_BOOL leto_TxCapture( LETO_TX_UNDO * pUndo, TRANSACTSTRU * pTA )
+{
+   HB_USHORT i;
+   PHB_ITEM pValue;
+
+   pUndo->pArea = pTA->pArea;
+   pUndo->ulRecNo = pTA->ulRecNo;
+   if( SELF_DELETED( pUndo->pArea, &pUndo->bDeleted ) != HB_SUCCESS )
+      return HB_FALSE;
+   if( pTA->uiItems )
+   {
+      pUndo->pFields = ( HB_USHORT * ) hb_xgrab( sizeof( HB_USHORT ) * pTA->uiItems );
+      pUndo->pValues = hb_itemArrayNew( 0 );
+      pValue = hb_itemNew( NULL );
+      for( i = 0; i < pTA->uiItems; ++i )
+      {
+         if( pTA->pItems[ i ] )
+         {
+            if( SELF_GETVALUE( pUndo->pArea, pTA->puiIndex[ i ], pValue ) != HB_SUCCESS )
+            {
+               hb_itemRelease( pValue );
+               return HB_FALSE;
+            }
+            pUndo->pFields[ pUndo->uiCount++ ] = pTA->puiIndex[ i ];
+            hb_arrayAdd( pUndo->pValues, pValue );
+         }
+      }
+      hb_itemRelease( pValue );
+   }
+   return HB_TRUE;
+}
+
+static HB_BOOL leto_TxUndo( LETO_TX_UNDO * pUndo, int iCount )
+{
+   HB_BOOL bOk = HB_TRUE;
+   while( iCount-- > 0 )
+   {
+      LETO_TX_UNDO * p = &pUndo[ iCount ];
+      HB_USHORT i;
+      if( ! p->pArea )
+         continue;
+      if( SELF_GOTO( p->pArea, p->ulRecNo ) != HB_SUCCESS || p->pArea->fEof )
+      {
+         bOk = HB_FALSE;
+         continue;
+      }
+      if( p->bAppend )
+      {
+         /* Other users may have appended later. Never truncate the DBF. */
+         if( SELF_DELETE( p->pArea ) != HB_SUCCESS )
+            bOk = HB_FALSE;
+      }
+      else
+      {
+         HB_BOOL bDeleted;
+         for( i = p->uiCount; i > 0; --i )
+            if( SELF_PUTVALUE( p->pArea, p->pFields[ i - 1 ],
+                               hb_arrayGetItemPtr( p->pValues, i ) ) != HB_SUCCESS )
+               bOk = HB_FALSE;
+         if( SELF_DELETED( p->pArea, &bDeleted ) != HB_SUCCESS )
+            bOk = HB_FALSE;
+         else if( bDeleted != p->bDeleted &&
+                  ( p->bDeleted ? SELF_DELETE( p->pArea ) : SELF_RECALL( p->pArea ) ) != HB_SUCCESS )
+            bOk = HB_FALSE;
+      }
+   }
+   return bOk;
+}
+
 static void leto_Transaction( PUSERSTRU pUStru, char * szData )
 {
    char           szData1[ 16 ];
@@ -14301,6 +14383,13 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                         break;
                      }
                   }
+                  else if( pTA[ i ].pAStru->pTStru->bShared &&
+                           ! pTA[ i ].pAStru->bLocked &&
+                           ! leto_IsRecLocked( pTA[ i ].pAStru, pTA[ i ].ulRecNo ) )
+                  {
+                     iRes = 2;
+                     break;
+                  }
                }
                else
                {
@@ -14324,6 +14413,8 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
          PAREASTRU       pAStru;
          HB_BOOL         bApplyFailed = HB_FALSE;
          int             iApplied = 0;
+         LETO_TX_UNDO *  pUndo = ( LETO_TX_UNDO * ) hb_xgrabz( sizeof( LETO_TX_UNDO ) * iRecNumber );
+         int             iUndo = 0;
 
          hb_xvmSeqBegin();
 
@@ -14342,6 +14433,10 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                   break;
                }
                iApplied = i + 1;
+               pUndo[ i ].pArea = pArea;
+               pUndo[ i ].ulRecNo = pTA[ i ].ulRecNo;
+               pUndo[ i ].bAppend = HB_TRUE;
+               iUndo = i + 1;
                /* pUStru->pCurAStru->pTStru->pGlobe->ulRecCount++; */
 
                if( s_bProtocolAudit )
@@ -14390,6 +14485,12 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                   break;
                }
                iApplied = i + 1;
+               if( ! leto_TxCapture( &pUndo[ i ], &pTA[ i ] ) )
+               {
+                  bApplyFailed = HB_TRUE;
+                  break;
+               }
+               iUndo = i + 1;
             }
 
             if( pTA[ i ].uiFlag & 1 )
@@ -14439,6 +14540,36 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                }
          }
 
+         /* Flush while locks are still held. A failed flush also requires
+            undo of the commands already applied. */
+         if( ! bApplyFailed && ! pUStru->iHbError )
+         {
+            for( i = 0; i < iApplied; ++i )
+            {
+               if( SELF_FLUSH( pTA[ i ].pArea ) != HB_SUCCESS )
+               {
+                  bApplyFailed = HB_TRUE;
+                  break;
+               }
+            }
+         }
+         if( bApplyFailed || pUStru->iHbError )
+         {
+            if( ! leto_TxUndo( pUndo, iUndo ) )
+               leto_wUsLog( pUStru, -1, "ERROR leto_Transaction: undo failed; manual recovery required" );
+            for( i = 0; i < iApplied; ++i )
+               if( SELF_FLUSH( pTA[ i ].pArea ) != HB_SUCCESS )
+                  leto_wUsLog( pUStru, -1, "ERROR leto_Transaction: undo flush failed; manual recovery required" );
+         }
+         for( i = 0; i < iRecNumber; ++i )
+         {
+            if( pUndo[ i ].pFields )
+               hb_xfree( pUndo[ i ].pFields );
+            if( pUndo[ i ].pValues )
+               hb_itemRelease( pUndo[ i ].pValues );
+         }
+         hb_xfree( pUndo );
+
          /* unlocking all appended records, nowbody else knew about these locks */
          if( bTransWithAppend )
          {
@@ -14481,8 +14612,6 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                      pArea = pTA[ i ].pArea;
                      pTA[ i ].pArea = NULL;
 
-                     if( SELF_FLUSH( pArea ) != HB_SUCCESS )
-                        bApplyFailed = HB_TRUE;
                      if( bUnlockAll )
                         leto_TableUnlock( pAStru, HB_TRUE, pArea );  /* only R-locks, F-locks are later removed by client */
                      leto_DetachArea( pAStru );

@@ -4,6 +4,16 @@
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
+    Undo previously applied batch commands in reverse order on returned
+    RDD errors, using in-memory field and deletion state snapshots.
+    Check record locks before applying updates to shared tables.
+  + tests/test_transaction_undo.prg
+    Verify rollback against a disposable server with an injected failure.
+  * docs/transaction-recovery-design.md
+    Document the limits of in-memory undo. Crash recovery remains pending.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  ! source/server/letofunc.c
     Validate transaction record references before applying a batch.
     Stop processing and report failure when an RDD write or flush fails.
     Earlier writes can remain applied until recovery is implemented.
