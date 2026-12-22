@@ -1940,7 +1940,11 @@ static HB_BOOL leto_PathJail( char * szPath )
    }
    szOut[ nOut ] = '\0';
    /* Internal recovery files must never be reachable through client paths. */
+#if defined( HB_OS_WIN )
+   if( ! hb_strnicmp( szOut, ".letodb-tx-", 11 ) )
+#else
    if( ! strncmp( szOut, ".letodb-tx-", 11 ) )
+#endif
       return HB_FALSE;
    if( ! leto_PathHasNoLinks( szOut ) )
       return HB_FALSE;
@@ -14420,7 +14424,12 @@ static HB_BOOL leto_JournalTables( TRANSACTSTRU * items, int n )
          hb_itemRelease( info.itmResult );
       }
       hb_itemRelease( value );
-      if( ! ok ) { leto_JournalCancel(); return HB_FALSE; }
+      if( ! ok )
+      {
+         leto_writelog( NULL, -1, "ERROR transaction journal: cannot snapshot work area %d", i );
+         leto_JournalCancel();
+         return HB_FALSE;
+      }
    }
    if( ! leto_JournalSeal() ) { leto_JournalCancel(); return HB_FALSE; }
    return HB_TRUE;

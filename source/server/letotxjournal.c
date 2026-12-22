@@ -285,8 +285,9 @@ HB_BOOL leto_JournalEnter( HB_BOOL exclusive )
    }
    return ! poisoned;
 }
-void leto_JournalLeave( void )
+void leto_JournalLeave( HB_BOOL exclusive )
 {
+   ( void ) exclusive;
    if( enabled )
    {
       /* An exception escaped after publication. Require restart and recovery. */
@@ -380,12 +381,12 @@ HB_BOOL leto_JournalFinish( HB_BOOL success )
    if( ! cleandir( DONE ) ) poisoned = HB_TRUE;
    return HB_TRUE;
 }
-#else
+#elif ! defined( HB_OS_WIN )
 HB_BOOL leto_JournalInit( const char * root, HB_BOOL shareTables, HB_BOOL noSaveWA )
 { ( void ) root; ( void ) shareTables; ( void ) noSaveWA; return getenv( "LETO_TX_RECOVERY" ) == NULL || strcmp( getenv( "LETO_TX_RECOVERY" ), "1" ); }
 HB_BOOL leto_JournalEnabled( void ) { return HB_FALSE; }
 HB_BOOL leto_JournalEnter( HB_BOOL exclusive ) { ( void ) exclusive; return HB_TRUE; }
-void leto_JournalLeave( void ) {}
+void leto_JournalLeave( HB_BOOL exclusive ) { ( void ) exclusive; }
 HB_BOOL leto_JournalBegin( void ) { return HB_TRUE; }
 HB_BOOL leto_JournalAdd( const char * path, HB_BOOL optional ) { ( void ) path; ( void ) optional; return HB_TRUE; }
 HB_BOOL leto_JournalSeal( void ) { return HB_TRUE; }

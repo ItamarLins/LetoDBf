@@ -40,17 +40,20 @@ inversa. Inserções já realizadas são marcadas como excluídas, sem truncar
 o arquivo. Falhas no próprio desfazimento são registradas no log.
 
 Sem o diário durável, esse desfazimento é limitado ao processo em execução.
-Uma queda pode deixar alterações aplicadas. O modo Linux descrito abaixo
+Uma queda pode deixar alterações aplicadas. O modo descrito abaixo
 adiciona recuperação física antes de aceitar conexões.
 
-## Recuperação física no Linux
+## Recuperação física no Linux e Windows
 
 Configure `Share_Tables=0`, `No_Save_WA=1` e um `DataPath` absoluto
 dedicado ao servidor. Inicie o servidor com `LETO_TX_RECOVERY=1`.
 Os arquivos gerenciados não podem ser abertos ou alterados por outros
-programas, UDFs ou acesso direto. O modo requer um sistema de arquivos local
-com `flock`, renomeação atômica e `fsync` de arquivos e diretórios.
-O servidor mantém um lock exclusivo no diretório enquanto estiver ativo.
+programas, UDFs ou acesso direto. No Linux, o modo requer um sistema de
+arquivos local com `flock`, renomeação atômica e `fsync` de arquivos e
+diretórios. No Windows, requer um volume NTFS local. O servidor mantém
+um lock exclusivo no diretório no Linux e no arquivo reservado
+`.letodb-tx-lock` no Windows. No Windows, o diretório deve permitir
+criar esse arquivo, inclusive na inicialização sem recuperação.
 
 O suporte atual cobre transações do RDD DBFCDX. Antes de aplicar o lote,
 o servidor sincroniza cópias do DBF, memo e arquivos de índice abertos,
@@ -68,7 +71,8 @@ falhar, a inicialização é recusada. Não desative o modo para contornar isso.
 O cliente pode ficar sem confirmação se a conexão cair após o commit.
 
 O custo inclui copiar os arquivos envolvidos a cada commit e serializar
-os commits. Esse modo é opcional e não está disponível no Windows.
+os commits. Esse modo é opcional. No Windows, defina
+`LETO_TX_RECOVERY=1` no ambiente do processo antes de iniciar o servidor.
 Não há garantia de recuperação para tabelas compartilhadas externamente,
 outros RDDs ou operações fora de uma transação LETO. Não se deve inferir
 isolamento Read Committed completo para todas as formas de navegação CDX.
@@ -124,3 +128,6 @@ O teste de aceitação Linux `tests/run_transaction_crash.py` agora simula
 quedas durante a aplicação e durante a recuperação, reiniciando o servidor
 sobre o mesmo DataPath temporário. Após compilar `rddleto.hbp`, execute
 `python3 tests/run_transaction_crash.py`. O teste verifica DBF, memo e CDX.
+No Windows, execute `python tests/run_transaction_crash_windows.py`
+em NTFS local após compilar `rddleto.hbp`. O teste também verifica
+interrupção da recuperação e concorrência entre clientes.

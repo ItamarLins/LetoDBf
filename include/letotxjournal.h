@@ -2,10 +2,10 @@
 #define LETO_TX_JOURNAL_H
 #include "hbapi.h"
 
-/* Optional Linux server-managed physical undo journal. */
+/* Optional server-managed physical undo journal. */
 HB_BOOL leto_JournalInit( const char * root, HB_BOOL shareTables, HB_BOOL noSaveWA );
 HB_BOOL leto_JournalEnter( HB_BOOL exclusive );
-void leto_JournalLeave( void );
+void leto_JournalLeave( HB_BOOL exclusive );
 HB_BOOL leto_JournalEnabled( void );
 HB_BOOL leto_JournalBegin( void );
 HB_BOOL leto_JournalAdd( const char * path, HB_BOOL optional );

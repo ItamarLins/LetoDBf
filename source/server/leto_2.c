@@ -151,7 +151,7 @@ extern void leto_ReleaseConfinedThread( void );
 extern void leto_errRecoverJump( void );
 extern void leto_ReleaseHeldLocks( void );
 extern HB_BOOL leto_JournalEnter( HB_BOOL exclusive );
-extern void leto_JournalLeave( void );
+extern void leto_JournalLeave( HB_BOOL exclusive );
 
 extern void leto_CommandSetInit( void );
 extern void leto_setTimeout( HB_ULONG iTimeOut );
@@ -1943,10 +1943,11 @@ static HB_THREAD_STARTFUNC( thread2 )
       {
          jmp_buf jb;
          volatile HB_BOOL fParsed;
+         HB_BOOL fJournalExclusive = *pUStru->pBuffer == LETOCMD_ta;
 
-         if( ! leto_JournalEnter( *pUStru->pBuffer == LETOCMD_ta ) )
+         if( ! leto_JournalEnter( fJournalExclusive ) )
          {
-            leto_JournalLeave();
+            leto_JournalLeave( fJournalExclusive );
             leto_SendAnswer( pUStru, szErr1, 4 );
             break;
          }
@@ -1971,7 +1972,7 @@ static HB_THREAD_STARTFUNC( thread2 )
             fParsed = HB_TRUE;
          }
          pUStru->pJmpBuf = NULL;
-         leto_JournalLeave();
+         leto_JournalLeave( fJournalExclusive );
          if( ! fParsed )
          {
          leto_writelog( NULL, 0, "ERROR leto_ParseCommand()" );

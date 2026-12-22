@@ -3,6 +3,21 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + source/server/letotxjournal_win.c
+  * source/server/letotxjournal.c
+  * source/server/leto_2.c
+  * source/server/letofunc.c
+  * include/letotxjournal.h
+  * letodb.hbp
+    Add the Windows NTFS transaction journal using Win32 file
+    synchronization and exclusive server ownership.
+  + tests/run_transaction_crash_windows.py
+    Exercise interrupted application and recovery, DBF, memo, CDX,
+    pending appends and concurrent clients on Windows.
+  * docs/transaction-recovery-design.md
+    Document Windows requirements and external access limitations.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   + source/server/letotxjournal.c
   + include/letotxjournal.h
   * source/server/letofunc.c
