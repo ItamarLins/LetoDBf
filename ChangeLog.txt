@@ -6,6 +6,19 @@
   + source/client/letocl.c
   * source/client/leto1.c
   * include/letocl.h
+    Support pending appends in shared tables when the caller already
+    owns a file lock. Refresh the physical count under the lock.
+  + tests/test_transaction_locked_appends.prg
+  * tests/test_transaction_isolation.prg
+  * tests/run_transaction_isolation.py
+    Verify file-locked appends with independent readers and writers.
+  * docs/transaction-recovery-design.md
+    Record the remaining limitations for unlocked shared tables.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + source/client/letocl.c
+  * source/client/leto1.c
+  * include/letocl.h
     Keep pending appends visible on exclusively opened tables without
     autoincrement fields. Support natural order and eligible field tags.
     Reject unsupported filtered or indexed navigation while appends are pending.

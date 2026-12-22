@@ -237,8 +237,8 @@ typedef struct
    HB_ULONG          ulRecNo;
 } TRANSACTWA;
 
-/* Pending appends on exclusively opened tables have stable physical
-   record numbers until the transaction ends. */
+/* Pending appends on exclusively opened or file-locked tables have
+   stable physical record numbers until the transaction ends. */
 typedef struct _LETO_TX_APPEND_ROW
 {
    HB_ULONG hTable;
@@ -301,7 +301,7 @@ typedef struct _LETOCONNECTION_
    HB_ULONG          ulRecsInList;         /* count of filled pairs */
    TRANSACTLIST      pRecsNotList;         /* searched pair not to be in pairs */
    TRANSACTWA *      pTransAppend;         /* WA used for transaction append */
-   LETO_TX_APPEND_ROW * pExclusiveAppends;
+   LETO_TX_APPEND_ROW * pLockedAppends;
    HB_USHORT         uiTransAppend;        /* count of WA for append */
    HB_USHORT         uiTransAppLen;        /* allocated for WA for append */
    HB_ULONG          ulTransLockErr;       /* temporary eperimental */
@@ -377,9 +377,9 @@ extern HB_EXPORT const char * LetoDbGetMemo( LETOTABLE * pTable, unsigned int ui
 extern HB_EXPORT HB_ERRCODE LetoDbRecCount( LETOTABLE * pTable, unsigned long * ulCount );
 extern HB_EXPORT HB_ERRCODE LetoDbHot( LETOTABLE * pTable );
 extern HB_EXPORT HB_ERRCODE LetoDbGoTo( LETOTABLE * pTable, unsigned long ulRecNo );
-extern void leto_FreeExclusiveAppends( LETOCONNECTION * pConnection );
-extern HB_BOOL leto_HasExclusiveAppends( LETOTABLE * pTable );
-extern HB_ERRCODE leto_SkipExclusiveAppends( LETOTABLE * pTable, HB_LONG lSkip );
+extern void leto_FreeLockedAppends( LETOCONNECTION * pConnection );
+extern HB_BOOL leto_HasLockedAppends( LETOTABLE * pTable );
+extern HB_ERRCODE leto_SkipLockedAppends( LETOTABLE * pTable, HB_LONG lSkip );
 extern HB_EXPORT HB_ERRCODE LetoDbGoTop( LETOTABLE * pTable );
 extern HB_EXPORT HB_ERRCODE LetoDbGoBottom( LETOTABLE * pTable );
 extern HB_EXPORT HB_ERRCODE LetoDbSkip( LETOTABLE * pTable, long lToSkip );

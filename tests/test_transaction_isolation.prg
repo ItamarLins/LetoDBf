@@ -14,7 +14,7 @@ STATIC FUNCTION WaitSignal(cDir,cName)
 STATIC FUNCTION Signal(cDir,cName)
    RETURN MemoWrit(cDir+"/"+cName,"ready")
 
-PROCEDURE Main(cPort,cFlag,cRole,cDir)
+PROCEDURE Main(cPort,cFlag,cRole,cDir,cMode)
    LOCAL addr, ok:=.T., owned:=.F., guardOwned:=.F., found
    IF Val(cPort)<20000 .OR. Val(cPort)>65534 .OR. cFlag!="--disposable" .OR. Empty(cDir)
       ErrorLevel(2)
@@ -37,6 +37,10 @@ PROCEDURE Main(cPort,cFlag,cRole,cDir)
          FieldPut(1,1)
          FieldPut(2,10)
          dbCommit()
+         IF cMode=="locked" .AND. !FLock()
+            ErrorLevel(2)
+            RETURN
+         ENDIF
          leto_BeginTransaction()
          dbGoTop()
          IF ! RLock()

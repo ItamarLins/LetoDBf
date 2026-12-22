@@ -10,10 +10,17 @@ e por tags de campo numérico, data ou lógico nas condições já suportadas
 pelo índice transacional. Filtros e outras ordens são recusados durante
 a navegação dessas inserções.
 
-Tabelas compartilhadas ainda exigem reservas no servidor. O teste
+O mesmo suporte funciona em tabelas compartilhadas quando a aplicação
+já mantém um `FLock()` sobre a tabela. O cliente consulta a contagem
+física sob esse lock antes da primeira inserção. Nenhum lock de arquivo
+adicional é adquirido automaticamente.
+
+Tabelas compartilhadas sem `FLock()` ainda exigem reservas no servidor. O teste
 `tests/test_transaction_appends.prg` cobre esse caso e continua pendente.
 O teste `tests/test_transaction_exclusive_appends.prg` cobre as inserções
 exclusivas, memo, reposicionamento, busca, commit e rollback.
+`tests/test_transaction_locked_appends.prg` cobre o caso com `FLock()`.
+O teste de isolamento aceita `--file-lock` para verificar dois clientes.
 
 O servidor valida referências e locks de registros existentes antes de
 aplicar o lote. Antes de alterar um registro, guarda em memória os valores

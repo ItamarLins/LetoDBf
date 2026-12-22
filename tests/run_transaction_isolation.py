@@ -8,6 +8,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("executable", type=pathlib.Path)
 parser.add_argument("port", type=int)
 parser.add_argument("--disposable", action="store_true", required=True)
+parser.add_argument("--file-lock", action="store_true",
+                    help="Hold a caller-owned file lock during the writer transaction")
 args = parser.parse_args()
 if not 20000 <= args.port <= 65534:
     parser.error("port must be between 20000 and 65534")
@@ -16,7 +18,8 @@ with tempfile.TemporaryDirectory(prefix="letodb-isolation-") as directory:
     processes = []
     try:
         for role in ("writer", "reader"):
-            processes.append(subprocess.Popen(command + [role, directory]))
+            processes.append(subprocess.Popen(command + [role, directory,
+                                                        "locked" if args.file_lock else "normal"]))
         codes = [process.wait(timeout=45) for process in processes]
         if any(codes):
             raise SystemExit(1)

@@ -509,10 +509,10 @@ static HB_ERRCODE letoFound( LETOAREAP pArea, HB_BOOL * pFound )
 
 /* Do not silently omit pending records when the current order or filter
    cannot be evaluated against the transaction's local images. */
-static HB_BOOL leto_UnsupportedExclusiveNavigation( LETOAREAP pArea )
+static HB_BOOL leto_UnsupportedLockedNavigation( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
-   if( leto_HasExclusiveAppends( pTable ) &&
+   if( leto_HasLockedAppends( pTable ) &&
        ( pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ||
          ( pTable->pTagCurrent && ! leto_UseTransFieldOrder( pArea ) ) ) )
    {
@@ -531,14 +531,14 @@ static HB_ERRCODE letoGoBottom( LETOAREAP pArea )
    pArea->lpdbPendingRel = NULL;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
-   if( leto_UnsupportedExclusiveNavigation( pArea ) )
+   if( leto_UnsupportedLockedNavigation( pArea ) )
       return HB_FAILURE;
 
-   if( leto_HasExclusiveAppends( pTable ) && ! pTable->pTagCurrent &&
+   if( leto_HasLockedAppends( pTable ) && ! pTable->pTagCurrent &&
        ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText )
    {
       pTable->fEof = HB_TRUE;
-      if( leto_SkipExclusiveAppends( pTable, -1 ) != HB_SUCCESS )
+      if( leto_SkipLockedAppends( pTable, -1 ) != HB_SUCCESS )
          return HB_FAILURE;
    }
    else if( ( leto_UseTransFieldOrder( pArea ) ?
@@ -600,15 +600,15 @@ static HB_ERRCODE letoGoTop( LETOAREAP pArea )
    pArea->lpdbPendingRel = NULL;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
-   if( leto_UnsupportedExclusiveNavigation( pArea ) )
+   if( leto_UnsupportedLockedNavigation( pArea ) )
       return HB_FAILURE;
 
-   if( leto_HasExclusiveAppends( pTable ) && ! pTable->pTagCurrent &&
+   if( leto_HasLockedAppends( pTable ) && ! pTable->pTagCurrent &&
        ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText )
    {
       pTable->fEof = HB_FALSE;
       pTable->ulRecNo = 0;
-      if( leto_SkipExclusiveAppends( pTable, 1 ) != HB_SUCCESS )
+      if( leto_SkipLockedAppends( pTable, 1 ) != HB_SUCCESS )
          return HB_FAILURE;
    }
    else if( ( leto_UseTransFieldOrder( pArea ) ?
@@ -1045,7 +1045,7 @@ static HB_ERRCODE letoSeek( LETOAREAP pArea, HB_BOOL fSoftSeek, PHB_ITEM pKey, H
    pArea->lpdbPendingRel = NULL;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
-   if( leto_UnsupportedExclusiveNavigation( pArea ) )
+   if( leto_UnsupportedLockedNavigation( pArea ) )
       return HB_FAILURE;
 
    if( ! pTagInfo )
@@ -1117,13 +1117,13 @@ static HB_ERRCODE letoSkipRaw( LETOAREAP pArea, HB_LONG lToSkip )
    pArea->lpdbPendingRel = NULL;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
-   if( lToSkip && leto_UnsupportedExclusiveNavigation( pArea ) )
+   if( lToSkip && leto_UnsupportedLockedNavigation( pArea ) )
       return HB_FAILURE;
 
-   if( lToSkip && leto_HasExclusiveAppends( pTable ) && ! pTable->pTagCurrent &&
+   if( lToSkip && leto_HasLockedAppends( pTable ) && ! pTable->pTagCurrent &&
        ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText )
    {
-      if( leto_SkipExclusiveAppends( pTable, lToSkip ) != HB_SUCCESS )
+      if( leto_SkipLockedAppends( pTable, lToSkip ) != HB_SUCCESS )
          return HB_FAILURE;
       leto_SetAreaFlags( pArea );
    }
@@ -7967,7 +7967,7 @@ static void LETO_BEGINTRANSACTION_impl( void )
 
 static void leto_ClearTransBuffers( LETOCONNECTION * pConnection )
 {
-   leto_FreeExclusiveAppends( pConnection );
+   leto_FreeLockedAppends( pConnection );
    HB_TRACE( HB_TR_DEBUG, ( "leto_ClearTransBuffers(%p)", pConnection ) );
 
    if( pConnection->szTransBuffer )
