@@ -160,6 +160,10 @@ typedef struct _LETOTAGINFO
 typedef struct _LETOTABLE
 {
    unsigned long     hTable;            /* workarea */
+   HB_U64            ullTableIdentity;  /* optional server identity */
+   HB_BOOL           fTransOverlay;     /* record buffer includes transaction data */
+   HB_U64            ullOverlayEpoch;
+   HB_U64            ullOverlayRevision;
    unsigned int      uiDriver;          /* 0 for CDX, 1 for NTX */
    char              szDriver[ HB_RDD_MAX_DRIVERNAME_LEN + 1 ];
    char              szAlias[ HB_RDD_MAX_ALIAS_LEN + 1 ];
@@ -224,6 +228,7 @@ typedef struct
 {
    HB_ULONG          hTable;
    HB_ULONG          ulRecNo;
+   HB_U64            ullTableIdentity;
 } TRANSACTLIST;
 
 typedef struct
@@ -266,6 +271,8 @@ typedef struct _LETOCONNECTION_
    PCDPSTRU          pCdpTable;
    HB_USHORT         uiBackupActive;       /* backup mode 2=active 1=wait 0=off*/
    HB_BOOL           fTransActive;         /* transaction active */
+   HB_U64            ullTransEpoch;
+   HB_U64            ullTransRevision;
    void *            pTransOwner;          /* Harbour stack that began the transaction */
    LETOSQLAREA *     pSqlAreas;            /* temporary areas retained by SQL */
    HB_BOOL           fSqlRollbackOnly;
@@ -463,6 +470,8 @@ extern HB_EXPORT HB_BYTE LetoDirExist( LETOCONNECTION * pConnection, const char 
 extern HB_EXPORT HB_BYTE LetoDirRemove( LETOCONNECTION * pConnection, const char * szFile );
 
 void leto_ParseRecord( LETOCONNECTION * pConnection, LETOTABLE * pTable, const char * szData );
+void leto_TableIdInit( LETOCONNECTION * pConnection, LETOTABLE * pTable );
+HB_ERRCODE leto_RefreshTransRecord( LETOCONNECTION * pConnection, LETOTABLE * pTable );
 void leto_SetUpdated( LETOTABLE * pTable, HB_USHORT uiUpdated );
 const char * leto_ParseTagInfo( LETOTABLE * pTable, const char * pBuffer );
 void leto_AddKeyToBuf( char * szData, const char * szKey, unsigned int uiKeyLen, unsigned long * pulLen );

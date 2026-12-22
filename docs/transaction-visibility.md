@@ -69,6 +69,27 @@ tabela e uma tabela distinta. Com `--legacy`, verifica o fallback
 para NIL e a continuidade das operações RDD com um servidor antigo.
 Execute com a porta e `--disposable` em um servidor local descartável.
 
+## Atualização de registros existentes
+
+O cliente agora associa os registros pendentes à identidade da tabela.
+Leituras de campos e exclusão em aliases da mesma tabela reaplicam as
+alterações pendentes. No encerramento da transação, os buffers das áreas
+posicionadas em tabelas alteradas são invalidados para nova leitura.
+O SQL evita buscas por CDX durante transações, pois as chaves pendentes
+ainda não estão no índice do servidor.
+
+A navegação RDD por CDX continua limitada às chaves existentes no servidor.
+Os locks continuam sujeitos às regras do servidor por área. O cliente
+antigo mantém o comportamento anterior quando não há identidade disponível.
+Inserções continuam invisíveis antes do commit. O SQL recusa consultar
+uma tabela com inserções pendentes identificáveis para evitar resultados
+incompletos. Esta etapa não oferece isolamento Read Committed completo.
+
+O teste `tests/test_transaction_aliases.prg` cobre leitura de aliases já
+posicionados, SQL, alteração de chave, commit, rollback e a proteção para
+inserções pendentes. Execute apenas em servidor descartável, com a porta
+e `--disposable`.
+
 ## Teste de caracterização
 
 Compile com `hbmk2 tests/test_transaction_visibility.prg -mt -iinclude -Llib -lrddleto`.
@@ -76,3 +97,16 @@ Execute somente contra um servidor local descartável, passando a porta e
 `--disposable`. O teste cria e remove `txvis_test.dbf` e seu índice.
 O argumento adicional `--require-visibility` faz o teste falhar quando
 alguma das verificações de visibilidade ainda não for atendida.
+
+## Isolamento entre clientes
+
+`tests/test_transaction_isolation.prg` executa como escritor e leitor em
+processos independentes. O leitor verifica os valores e as buscas por índice
+antes do commit, após o commit e durante e após um rollback. A tabela
+`txisolation_test.dbf` e seu índice são criados no servidor descartável.
+
+Compile com `hbmk2 tests/test_transaction_isolation.prg -mt -iinclude -Llib -lrddleto -o/tmp/letodb-tx-isolation`.
+Execute com `python3 tests/run_transaction_isolation.py /tmp/letodb-tx-isolation PORTA --disposable`
+em um servidor local descartável. O teste verifica a ausência de alterações
+pendentes para outro cliente. Ele não comprova a navegação do próprio
+escritor sobre inserções pendentes nem a recuperação após queda.

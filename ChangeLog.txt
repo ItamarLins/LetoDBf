@@ -2,6 +2,22 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  * include/letocl.h
+  * source/client/letocl.c
+  * source/client/leto1.c
+    Share buffered updates between LETO aliases of the same table.
+    Refresh cached record images after transaction completion.
+  * source/client/leto_sql.prg
+    Avoid server index lookups during transactions and reject SQL
+    reads when pending appends cannot be included in the result.
+  + tests/test_transaction_aliases.prg
+  + tests/test_transaction_isolation.prg
+  + tests/run_transaction_isolation.py
+  * docs/transaction-visibility.md
+    Document transaction visibility and remaining limitations.
+    Test isolation, commit and rollback with independent clients.
+
 2026-07-31  Itamar Lins (itamarlins @ gmail.com)
   + include/letotxid.h
   * include/srvleto.h
