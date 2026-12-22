@@ -2991,6 +2991,51 @@ static void leto_AddTransAppend( LETOCONNECTION * pConnection, LETOTABLE * pTabl
    }
 }
 
+static HB_BOOL leto_AppendRowMatches( LETO_TX_APPEND_ROW * pRow, LETOTABLE * pTable )
+{
+   return pRow->hTable == pTable->hTable ||
+          ( pTable->ullTableIdentity && pRow->ullTableIdentity == pTable->ullTableIdentity );
+}
+
+static LETO_TX_APPEND_ROW * leto_ExclusiveAppendFind( LETOCONNECTION * pConnection,
+                                                       LETOTABLE * pTable, HB_ULONG ulRecNo )
+{
+   LETO_TX_APPEND_ROW * pRow;
+   if( pConnection->fTransActive )
+      for( pRow = pConnection->pExclusiveAppends; pRow; pRow = pRow->pNext )
+         if( pRow->ulRecNo == ulRecNo && leto_AppendRowMatches( pRow, pTable ) )
+            return pRow;
+   return NULL;
+}
+
+static HB_ULONG leto_ExclusiveAppendLast( LETOCONNECTION * pConnection, LETOTABLE * pTable )
+{
+   LETO_TX_APPEND_ROW * pRow;
+   HB_ULONG ulLast = 0;
+   if( pConnection->fTransActive )
+      for( pRow = pConnection->pExclusiveAppends; pRow; pRow = pRow->pNext )
+         if( leto_AppendRowMatches( pRow, pTable ) && pRow->ulRecNo > ulLast )
+            ulLast = pRow->ulRecNo;
+   return ulLast;
+}
+
+HB_BOOL leto_HasExclusiveAppends( LETOTABLE * pTable )
+{
+   LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
+   return pConnection && leto_ExclusiveAppendLast( pConnection, pTable ) != 0;
+}
+
+void leto_FreeExclusiveAppends( LETOCONNECTION * pConnection )
+{
+   while( pConnection->pExclusiveAppends )
+   {
+      LETO_TX_APPEND_ROW * pRow = pConnection->pExclusiveAppends;
+      pConnection->pExclusiveAppends = pRow->pNext;
+      hb_xfree( pRow->pRecord );
+      hb_xfree( pRow );
+   }
+}
+
 #if ! defined( __LETO_C_API__ )
 static void LetoDbFreeTagExtra( LETOTAGINFO * pTagInfo )
 {
@@ -4543,6 +4588,7 @@ void LetoConnectionClose( LETOCONNECTION * pConnection )
       hb_xfree( pConnection->pTransAppend );
       pConnection->pTransAppend = NULL;
    }
+   leto_FreeExclusiveAppends( pConnection );
 
    if( pConnection->pBufCrypt )
    {
@@ -5467,6 +5513,12 @@ const char * LetoDbGetMemo( LETOTABLE * pTable, unsigned int uiIndex, unsigned l
       }
    }
 
+   if( leto_ExclusiveAppendFind( pConnection, pTable, pTable->ulRecNo ) )
+   {
+      *ulLenMemo = 0;
+      return "";
+   }
+
    ulLen = eprintf( szData, "%c;%lu;%c;%lu;%d;",
                     LETOCMD_memo, pTable->hTable, LETOSUB_get, pTable->ulRecNo, uiIndex );
    if( leto_SendRecv( pConnection, szData, ulLen, 0 ) )
@@ -5755,6 +5807,12 @@ HB_ERRCODE LetoDbRecCount( LETOTABLE * pTable, unsigned long * ulCount )
    else
       *ulCount = pTable->ulRecCount;
 
+   if( pConnection->fTransActive )
+   {
+      HB_ULONG ulLast = leto_ExclusiveAppendLast( pConnection, pTable );
+      if( ulLast > *ulCount )
+         *ulCount = ulLast;
+   }
    return 0;
 }
 
@@ -5870,6 +5928,37 @@ HB_ERRCODE LetoDbGoTo( LETOTABLE * pTable, unsigned long ulRecNo )
 {
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
    HB_BOOL          fFound = HB_FALSE;
+   LETO_TX_APPEND_ROW * pRow = leto_ExclusiveAppendFind( pConnection, pTable, ulRecNo );
+
+   if( pRow && pRow->uiRecordLen == pTable->uiRecordLen )
+   {
+      HB_USHORT ui;
+      HB_ERRCODE err;
+      memcpy( pTable->pRecord, pRow->pRecord, pTable->uiRecordLen );
+      pTable->ulRecNo = ulRecNo;
+      pTable->fBof = pTable->fEof = pTable->fFound = pTable->fDeleted = HB_FALSE;
+      pTable->ptrBuf = NULL;
+      pTable->fTransOverlay = HB_FALSE;
+      err = leto_RefreshTransRecord( pConnection, pTable );
+      /* Memo payloads live in the transaction buffer. Restore the memo
+         presence bits so the RDD knows to request those payloads. */
+      for( ui = 0; err == HB_SUCCESS && ui < pTable->uiFieldExtent; ++ui )
+      {
+         LETOFIELD * pField = &pTable->pFields[ ui ];
+         if( pField->uiType == HB_FT_MEMO || pField->uiType == HB_FT_BLOB ||
+             pField->uiType == HB_FT_PICTURE || pField->uiType == HB_FT_OLE )
+         {
+            unsigned long ulLen = 0;
+            if( ! LetoDbGetMemo( pTable, ui + 1, &ulLen ) )
+               return HB_FAILURE;
+            if( pField->uiLen == 4 )
+               HB_PUT_LE_UINT32( pTable->pRecord + pTable->pFieldOffset[ ui ], ulLen ? 1 : 0 );
+            else
+               pTable->pRecord[ pTable->pFieldOffset[ ui ] + pField->uiLen - 1 ] = ulLen ? '1' : ' ';
+         }
+      }
+      return err;
+   }
 
    Leto_VarExprSync( pConnection, pTable->pFilterVar, HB_FALSE );
 
@@ -5923,7 +6012,58 @@ HB_ERRCODE LetoDbGoTo( LETOTABLE * pTable, unsigned long ulRecNo )
          pTable->llCentiSec = leto_MilliSec();
    }
 
+   if( pTable->fEof )
+   {
+      HB_ULONG ulLast = leto_ExclusiveAppendLast( pConnection, pTable );
+      if( ulLast && pTable->ulRecNo <= ulLast )
+         pTable->ulRecNo = ulLast + 1;
+   }
    return 0;
+}
+
+/* Natural-order navigation for exclusive tables with pending appends.
+   The caller excludes active filters and orders. */
+HB_ERRCODE leto_SkipExclusiveAppends( LETOTABLE * pTable, HB_LONG lSkip )
+{
+   HB_ULONG ulCount, ulPos;
+   int iDirection = lSkip > 0 ? 1 : -1;
+   if( LetoDbRecCount( pTable, &ulCount ) != HB_SUCCESS )
+      return HB_FAILURE;
+   ulPos = pTable->fEof ? ulCount + 1 : pTable->ulRecNo;
+   while( lSkip )
+   {
+      if( iDirection > 0 )
+      {
+         if( ulPos > ulCount )
+            return HB_SUCCESS;
+         ++ulPos;
+      }
+      else
+      {
+         if( ulPos <= 1 )
+         {
+            if( ulCount && LetoDbGoTo( pTable, 1 ) != HB_SUCCESS )
+               return HB_FAILURE;
+            pTable->fBof = HB_TRUE;
+            return HB_SUCCESS;
+         }
+         --ulPos;
+      }
+      if( ulPos > ulCount )
+      {
+         if( LetoDbGoTo( pTable, 0 ) != HB_SUCCESS )
+            return HB_FAILURE;
+         pTable->ulRecNo = ulCount + 1;
+         pTable->fEof = HB_TRUE;
+         pTable->fBof = ulCount == 0;
+         return HB_SUCCESS;
+      }
+      if( LetoDbGoTo( pTable, ulPos ) != HB_SUCCESS )
+         return HB_FAILURE;
+      if( ! hb_setGetDeleted() || ! pTable->fDeleted )
+         lSkip -= iDirection;
+   }
+   return HB_SUCCESS;
 }
 
 HB_ERRCODE LetoDbGoBottom( LETOTABLE * pTable )
@@ -6601,6 +6741,28 @@ HB_ERRCODE LetoDbAppend( LETOTABLE * pTable, unsigned int fUnLockAll )
    leto_SetBlankRecord( pTable );
    if( LetoDbPutRecord( pTable ) == HB_SUCCESS )
    {
+      /* Exclusive opens cannot race another append. Autoincrement fields
+         still require the server's actual response. */
+#if ! defined( __LETO_C_API__ )
+      if( pConnection->fTransActive && ! pTable->fShared && ! pTable->fHaveAutoinc )
+      {
+         LETO_TX_APPEND_ROW * pRow = ( LETO_TX_APPEND_ROW * ) hb_xgrab( sizeof( LETO_TX_APPEND_ROW ) );
+         HB_ULONG ulLast = leto_ExclusiveAppendLast( pConnection, pTable );
+         --pTable->ulRecCount;  /* keep the cached server count unchanged */
+         if( ulLast < pTable->ulRecCount )
+            ulLast = pTable->ulRecCount;
+         pRow->hTable = pTable->hTable;
+         pRow->ullTableIdentity = pTable->ullTableIdentity;
+         pRow->ulRecNo = ulLast + 1;
+         pRow->uiRecordLen = pTable->uiRecordLen;
+         pRow->pRecord = ( HB_BYTE * ) hb_xgrab( pTable->uiRecordLen );
+         memcpy( pRow->pRecord, pTable->pRecord, pTable->uiRecordLen );
+         pRow->pNext = pConnection->pExclusiveAppends;
+         pConnection->pExclusiveAppends = pRow;
+         pTable->ulRecNo = pRow->ulRecNo;
+         leto_AddTransList( pConnection, pTable );
+      }
+#endif
       if( ! pTable->fFLocked && pTable->fShared && ! pTable->fReadonly )
          pTable->fRecLocked = HB_TRUE;
       if( pTable->fAutoRefresh )

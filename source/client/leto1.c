@@ -507,6 +507,21 @@ static HB_ERRCODE letoFound( LETOAREAP pArea, HB_BOOL * pFound )
    return HB_SUCCESS;
 }
 
+/* Do not silently omit pending records when the current order or filter
+   cannot be evaluated against the transaction's local images. */
+static HB_BOOL leto_UnsupportedExclusiveNavigation( LETOAREAP pArea )
+{
+   LETOTABLE * pTable = pArea->pTable;
+   if( leto_HasExclusiveAppends( pTable ) &&
+       ( pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ||
+         ( pTable->pTagCurrent && ! leto_UseTransFieldOrder( pArea ) ) ) )
+   {
+      commonError( pArea, EG_UNSUPPORTED, 1000, 0, NULL, 0, NULL );
+      return HB_TRUE;
+   }
+   return HB_FALSE;
+}
+
 static HB_ERRCODE letoGoBottom( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
@@ -516,23 +531,29 @@ static HB_ERRCODE letoGoBottom( LETOAREAP pArea )
    pArea->lpdbPendingRel = NULL;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
+   if( leto_UnsupportedExclusiveNavigation( pArea ) )
+      return HB_FAILURE;
 
-   if( ( leto_UseTransFieldOrder( pArea ) ?
+   if( leto_HasExclusiveAppends( pTable ) && ! pTable->pTagCurrent &&
+       ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText )
+   {
+      pTable->fEof = HB_TRUE;
+      if( leto_SkipExclusiveAppends( pTable, -1 ) != HB_SUCCESS )
+         return HB_FAILURE;
+   }
+   else if( ( leto_UseTransFieldOrder( pArea ) ?
          leto_MoveTransFieldOrder( pArea, -1, HB_TRUE ) : LetoDbGoBottom( pTable ) ) != HB_SUCCESS )
       return HB_FAILURE;
-   else
+   leto_SetAreaFlags( pArea );
+   if( SELF_SKIPFILTER( ( AREAP ) pArea, -1 ) == HB_SUCCESS )
    {
-      leto_SetAreaFlags( pArea );
-      if( SELF_SKIPFILTER( ( AREAP ) pArea, -1 ) == HB_SUCCESS )
-      {
-         if( pArea->area.lpdbRelations )
-            return leto_SyncChildren( ( AREAP ) pArea );
-      }
-      else
-         return HB_FAILURE;
-
-      return HB_SUCCESS;
+      if( pArea->area.lpdbRelations )
+         return leto_SyncChildren( ( AREAP ) pArea );
    }
+   else
+      return HB_FAILURE;
+
+   return HB_SUCCESS;
 }
 
 static HB_ERRCODE letoGoTo( LETOAREAP pArea, HB_ULONG ulRecNo )
@@ -579,22 +600,28 @@ static HB_ERRCODE letoGoTop( LETOAREAP pArea )
    pArea->lpdbPendingRel = NULL;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
-
-   if( ( leto_UseTransFieldOrder( pArea ) ?
-         leto_MoveTransFieldOrder( pArea, 1, HB_TRUE ) : LetoDbGoTop( pTable ) ) != HB_SUCCESS )
+   if( leto_UnsupportedExclusiveNavigation( pArea ) )
       return HB_FAILURE;
-   else
+
+   if( leto_HasExclusiveAppends( pTable ) && ! pTable->pTagCurrent &&
+       ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText )
    {
-      leto_SetAreaFlags( pArea );
-      if( SELF_SKIPFILTER( ( AREAP ) pArea, 1 ) == HB_SUCCESS )
-      {
-         if( pArea->area.lpdbRelations )
-            return leto_SyncChildren( ( AREAP ) pArea );
-      }
-      else
+      pTable->fEof = HB_FALSE;
+      pTable->ulRecNo = 0;
+      if( leto_SkipExclusiveAppends( pTable, 1 ) != HB_SUCCESS )
          return HB_FAILURE;
    }
-
+   else if( ( leto_UseTransFieldOrder( pArea ) ?
+         leto_MoveTransFieldOrder( pArea, 1, HB_TRUE ) : LetoDbGoTop( pTable ) ) != HB_SUCCESS )
+      return HB_FAILURE;
+   leto_SetAreaFlags( pArea );
+   if( SELF_SKIPFILTER( ( AREAP ) pArea, 1 ) == HB_SUCCESS )
+   {
+      if( pArea->area.lpdbRelations )
+         return leto_SyncChildren( ( AREAP ) pArea );
+   }
+   else
+      return HB_FAILURE;
    return HB_SUCCESS;
 }
 
@@ -1018,6 +1045,8 @@ static HB_ERRCODE letoSeek( LETOAREAP pArea, HB_BOOL fSoftSeek, PHB_ITEM pKey, H
    pArea->lpdbPendingRel = NULL;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
+   if( leto_UnsupportedExclusiveNavigation( pArea ) )
+      return HB_FAILURE;
 
    if( ! pTagInfo )
    {
@@ -1088,8 +1117,17 @@ static HB_ERRCODE letoSkipRaw( LETOAREAP pArea, HB_LONG lToSkip )
    pArea->lpdbPendingRel = NULL;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
+   if( lToSkip && leto_UnsupportedExclusiveNavigation( pArea ) )
+      return HB_FAILURE;
 
-   if( lToSkip && leto_UseTransFieldOrder( pArea ) )
+   if( lToSkip && leto_HasExclusiveAppends( pTable ) && ! pTable->pTagCurrent &&
+       ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText )
+   {
+      if( leto_SkipExclusiveAppends( pTable, lToSkip ) != HB_SUCCESS )
+         return HB_FAILURE;
+      leto_SetAreaFlags( pArea );
+   }
+   else if( lToSkip && leto_UseTransFieldOrder( pArea ) )
    {
       HB_ERRCODE err = HB_SUCCESS;
       int iDirection = lToSkip > 0 ? 1 : -1;
@@ -7929,6 +7967,7 @@ static void LETO_BEGINTRANSACTION_impl( void )
 
 static void leto_ClearTransBuffers( LETOCONNECTION * pConnection )
 {
+   leto_FreeExclusiveAppends( pConnection );
    HB_TRACE( HB_TR_DEBUG, ( "leto_ClearTransBuffers(%p)", pConnection ) );
 
    if( pConnection->szTransBuffer )

@@ -3,6 +3,18 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + source/client/letocl.c
+  * source/client/leto1.c
+  * include/letocl.h
+    Keep pending appends visible on exclusively opened tables without
+    autoincrement fields. Support natural order and eligible field tags.
+    Reject unsupported filtered or indexed navigation while appends are pending.
+  + tests/test_transaction_exclusive_appends.prg
+    Verify record positioning, memo, index seek, commit and rollback.
+  * docs/transaction-recovery-design.md
+    Document the remaining shared-table and crash-recovery work.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   + tests/run_transaction_crash.py
   + tests/test_transaction_crash.prg
     Add an isolated crash and restart acceptance test. It currently
