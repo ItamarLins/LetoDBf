@@ -3,6 +3,19 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * include/letocl.h
+  * source/client/leto1.c
+    Support nested transaction pairs. Commit only at the outermost
+    level and roll back all levels on rollback.
+    Reject reindex and tag destruction while the client transaction
+    is active, consistent with existing PACK and ZAP guards.
+  * source/client/letocl.c
+    Guard tag destruction in the low-level client API.
+  + tests/test_transaction_rules.prg
+  * docs/transaction-visibility.md
+    Test and document nesting and maintenance restrictions.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     Extend transactional navigation of simple CDX field tags to date
     and logical keys.

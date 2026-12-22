@@ -117,3 +117,20 @@ Execute com `python3 tests/run_transaction_isolation.py /tmp/letodb-tx-isolation
 em um servidor local descartável. O teste verifica a ausência de alterações
 pendentes para outro cliente. Ele não comprova a navegação do próprio
 escritor sobre inserções pendentes nem a recuperação após queda.
+
+## Aninhamento e manutenção
+
+Cada `leto_BeginTransaction()` na mesma conexão e pilha Harbour aumenta
+o nível de aninhamento. Um commit interno reduz o nível sem enviar as
+alterações ao servidor. O commit externo confirma o buffer. Um rollback
+em qualquer nível cancela toda a transação. Não há savepoints.
+
+Durante a transação, o RDD LETO rejeita `PACK`, `ZAP`, reindexação e
+exclusão de tags com subcódigo 1031. Essa proteção vale para a conexão
+que iniciou a transação. O servidor ainda não conhece o estado das
+transações armazenadas nos clientes e não impede manutenção por outra
+conexão com acesso exclusivo.
+
+O teste `tests/test_transaction_rules.prg` cobre aninhamento, rollback
+e essas operações. Compile com `hbmk2 tests/test_transaction_rules.prg -mt -iinclude -Llib -lrddleto -o/tmp/letodb-tx-rules`
+e execute com a porta do servidor descartável e `--disposable`.

@@ -271,6 +271,7 @@ typedef struct _LETOCONNECTION_
    PCDPSTRU          pCdpTable;
    HB_USHORT         uiBackupActive;       /* backup mode 2=active 1=wait 0=off*/
    HB_BOOL           fTransActive;         /* transaction active */
+   HB_ULONG          ulTransDepth;         /* matching BEGIN/COMMIT pairs */
    HB_U64            ullTransEpoch;
    HB_U64            ullTransRevision;
    void *            pTransOwner;          /* Harbour stack that began the transaction */

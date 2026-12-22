@@ -4575,6 +4575,13 @@ static HB_ERRCODE letoOrderListRebuild( LETOAREAP pArea )
 
    HB_TRACE( HB_TR_DEBUG, ( "letoOrderListRebuild(%p)", pArea ) );
 
+   /* Rebuilding discards index entries needed by the transaction view. */
+   if( letoGetConnPool( pTable->uiConnection )->fTransActive )
+   {
+      commonError( pArea, EG_SYNTAX, 1031, 0, NULL, 0, NULL );
+      return HB_FAILURE;
+   }
+
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
 
@@ -4683,6 +4690,12 @@ static HB_ERRCODE letoOrderDestroy( LETOAREAP pArea, LPDBORDERINFO pOrderInfo ) 
    LETOTAGINFO * pTagInfo = pTable->pTagInfo;
 
    HB_TRACE( HB_TR_DEBUG, ( "letoOrderDestroy(%p, %p)", pArea, pOrderInfo ) );
+
+   if( letoGetConnPool( pTable->uiConnection )->fTransActive )
+   {
+      commonError( pArea, EG_SYNTAX, 1031, 0, NULL, 0, NULL );
+      return HB_FAILURE;
+   }
 
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
@@ -7833,6 +7846,15 @@ static void LETO_BEGINTRANSACTION_impl( void )
    LETOCONNECTION * pConnection = leto_CheckArea( pArea ) && pArea->pTable ?
       letoGetConnPool( pArea->pTable->uiConnection ) : letoGetCurrConn();
 
+   /* Nested BEGIN pairs share the outer transaction and its buffered writes. */
+   if( pConnection && pConnection->fTransActive &&
+       pConnection->pTransOwner == leto_SqlStack() &&
+       pConnection->ulTransDepth != ( HB_ULONG ) -1 )
+   {
+      ++pConnection->ulTransDepth;
+      return;
+   }
+
    if( ! pConnection || pConnection->fTransActive )
    {
       if( leto_CheckArea( pArea ) )
@@ -7857,6 +7879,7 @@ static void LETO_BEGINTRANSACTION_impl( void )
       ++pConnection->ullTransEpoch;
       ++pConnection->ullTransRevision;
       pConnection->fTransActive = HB_TRUE;
+      pConnection->ulTransDepth = 1;
       pConnection->pTransOwner = leto_SqlStack();
       pConnection->fSqlRollbackOnly = HB_FALSE;
    }
@@ -7966,20 +7989,21 @@ HB_FUNC( LETO_ROLLBACK )
    int iOldArea;
    leto_mtxLock();
    pConnection = leto_TransAnchor( &iOldArea );
-   if( pConnection && pConnection->pSqlAreas && pConnection->pTransOwner != leto_SqlStack() )
+   if( pConnection && pConnection->fTransActive && pConnection->pTransOwner != leto_SqlStack() )
       hb_retl( HB_FALSE );
    else if( pConnection && pConnection->fTransActive &&
             ! leto_CheckArea( ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer() ) )
    {
       pConnection->fTransActive = pConnection->fTransForce = HB_FALSE;
+      pConnection->ulTransDepth = 0;
       leto_ClearTransBuffers( pConnection );
       leto_SqlReleaseAreas( pConnection );
       hb_retl( HB_TRUE );
    }
    else
    {
-      if( pConnection && pConnection->fTransActive )
-         hb_rddIterateWorkAreas( leto_MarkTransAreas, pConnection );
+   if( pConnection && pConnection->fTransActive )
+      hb_rddIterateWorkAreas( leto_MarkTransAreas, pConnection );
       LETO_ROLLBACK_impl();
       if( pConnection && ! pConnection->fTransActive )
          leto_SqlReleaseAreas( pConnection );
@@ -8003,6 +8027,7 @@ static void LETO_ROLLBACK_impl( void )
 
       pConnection->fTransActive = HB_FALSE;
       pConnection->fTransForce = HB_FALSE;
+      pConnection->ulTransDepth = 0;
       leto_ClearTransBuffers( pConnection );
 
       szData[ 0 ] = LETOCMD_ta;
@@ -8028,12 +8053,18 @@ HB_FUNC( LETO_COMMITTRANSACTION )
    leto_mtxLock();
    pConnection = leto_TransAnchor( &iOldArea );
    if( pConnection && ( pConnection->fSqlRollbackOnly ||
-       ( pConnection->pSqlAreas && pConnection->pTransOwner != leto_SqlStack() ) ) )
+       ( pConnection->fTransActive && pConnection->pTransOwner != leto_SqlStack() ) ) )
       hb_retl( HB_FALSE );
+   else if( pConnection && pConnection->fTransActive && pConnection->ulTransDepth > 1 )
+   {
+      --pConnection->ulTransDepth;
+      hb_retl( HB_TRUE );
+   }
    else if( pConnection && pConnection->fTransActive &&
             ! leto_CheckArea( ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer() ) )
    {
       pConnection->fTransActive = pConnection->fTransForce = HB_FALSE;
+      pConnection->ulTransDepth = 0;
       leto_ClearTransBuffers( pConnection );
       leto_SqlReleaseAreas( pConnection );
       hb_retl( HB_TRUE );
@@ -8074,6 +8105,7 @@ static void LETO_COMMITTRANSACTION_impl( void )
 
    pConnection->fTransActive = HB_FALSE;
    pConnection->fTransForce = HB_FALSE;
+   pConnection->ulTransDepth = 0;
 
    while( ui < pConnection->uiTransAppend )
    {

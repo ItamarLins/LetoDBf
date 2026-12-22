@@ -6798,6 +6798,11 @@ HB_ERRCODE LetoDbOrderDestroy( LETOTABLE * pTable, const char * szTagName, const
    char          szData[ HB_PATH_MAX ];
    unsigned long ulLen;
 
+   if( pConnection->fTransActive )
+   {
+      pConnection->iError = 1;
+      return HB_FAILURE;
+   }
    if( ! szTagName || ! *szTagName )
       return HB_FAILURE;
    if( pTable->uiUpdated )
