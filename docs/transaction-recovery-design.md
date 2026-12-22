@@ -65,4 +65,11 @@ descartável em pontos controlados de escrita, sincronização, publicação
 e recuperação. Verificar DBF, memo e todas as tags após cada reinício.
 
 Estas etapas são requisitos de projeto. O mecanismo descrito ainda não
-está implementado e os testes de recuperação ainda não existem.
+está implementado.
+
+O teste de aceitação Linux `tests/run_transaction_crash.py` agora simula
+uma queda após a primeira escrita e reinicia o servidor sobre o mesmo
+DataPath temporário. Após compilar `rddleto.hbp`, execute
+`python3 tests/run_transaction_crash.py`. O teste ainda falha porque
+a primeira alteração permanece no DBF. Nenhuma recuperação automática
+foi implementada por esse teste.

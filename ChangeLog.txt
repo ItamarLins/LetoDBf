@@ -3,6 +3,14 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + tests/run_transaction_crash.py
+  + tests/test_transaction_crash.prg
+    Add an isolated crash and restart acceptance test. It currently
+    fails because a write survives without a committed transaction.
+  * docs/transaction-recovery-design.md
+    Record the reproduction and current recovery limitation.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
     Recover pending VM breaks before attempting batch undo.
   * tests/run_transaction_undo.py
