@@ -3,6 +3,11 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + tests/run_transaction_undo.py
+    Build a disposable server with a simulated write failure and run the
+    transaction undo regression on Linux.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
     Undo previously applied batch commands in reverse order on returned
     RDD errors, using in-memory field and deletion state snapshots.
