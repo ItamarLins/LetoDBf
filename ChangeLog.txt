@@ -3,6 +3,17 @@
 */
 
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+  + source/client/leto_sql.prg
+    Add read-only leto_SQLQuery() over DBFCDX and the LETO RDD.
+    Support SELECT, INNER JOIN, WHERE and ORDER BY, using eligible CDX
+    tags for join lookups. Execute queries in the client without SQLite.
+  * rddleto.hbp
+  * README.md
+  + tests/test_native_sql.prg
+  + tests/test_native_sql_remote.prg
+    Document the API and test local and remote queries.
+
+2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   % source/client/leto1.c
     Avoid connection locking for local BOF and EOF queries when no
     relation or delayed error needs processing. Preserve EOF refresh.

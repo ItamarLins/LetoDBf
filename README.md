@@ -53,6 +53,47 @@
  Check Readme.txt for detailed help. Wish much fun.
  elch
 
+### Native DBF SQL queries
+
+`leto_SQLQuery()` runs a read-only subset of SQL directly through the
+Harbour DBFCDX RDD. No SQLite or ADS library is required. Build the client
+with `hbmk2 rddleto.hbp`.
+
+```harbour
+aResult := leto_SQLQuery( ;
+   "SELECT c.nome, p.valor FROM clientes c " + ;
+   "INNER JOIN pedidos p ON c.codigo = p.cliente " + ;
+   "WHERE p.valor > 100 ORDER BY p.valor DESC", NIL, @cError )
+```
+
+The default files are `clientes.dbf` and `pedidos.dbf`. The function returns
+an array of rows, each containing the selected values in order. It returns
+NIL and sets `cError` on failure. The fourth optional argument, passed by
+reference, receives `{ numberOfSeeks, numberOfScans, recordsVisited }`.
+
+For explicit paths, pass a source map as the second argument. To access
+tables through a LetoDBf server, connect normally and use the LETO RDD:
+
+```harbour
+aSources := { ;
+   { "clientes", "//127.0.0.1:2812/clientes.dbf", "LETO" }, ;
+   { "pedidos",  "//127.0.0.1:2812/pedidos.dbf",  "LETO" } }
+aResult := leto_SQLQuery( cSql, aSources, @cError )
+```
+
+The default RDD for mapped sources is DBFCDX. With LETO, the server's
+configured RDD and access rules apply. SQL execution takes place in the
+client, so scans can generate network traffic. Use a simple CDX tag on the
+joined field for indexed lookups. Conditional, unique and custom tags are
+not used for join lookups.
+
+Supported syntax includes SELECT field lists or *, FROM with aliases,
+INNER JOIN / JOIN with a single field equality, WHERE with comparisons
+joined by AND, and ORDER BY with ASC or DESC. String literals use single
+quotes. Each query is limited to 100,000 result rows. Deleted records are
+excluded. Queries do not provide a transactional snapshot. SQL functions,
+aggregation, OR, outer joins and write statements are not yet supported.
+
 ### Optional SQLite support
 
 Build the server with `hbmk2 letodb.hbp -env:LETO_SQLITE=yes` and SQLite 3.31
