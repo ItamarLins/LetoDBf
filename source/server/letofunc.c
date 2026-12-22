@@ -14268,10 +14268,62 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
          i++;
       }
 
+      if( ! iRes && i != iRecNumber )
+         iRes = 2;
+
+      /* Reject invalid record references before applying any part of the
+         batch. A zero record number refers to a preceding append in this
+         work area. */
+      if( ! iRes )
+      {
+         for( i = 0; i < iRecNumber; ++i )
+         {
+            if( ! pTA[ i ].bAppend )
+            {
+               if( pTA[ i ].ulRecNo )
+               {
+                  HB_ULONG ulCount = 0;
+                  if( SELF_RECCOUNT( pTA[ i ].pArea, &ulCount ) != HB_SUCCESS )
+                  {
+                     iRes = 2;
+                     break;
+                  }
+                  if( pTA[ i ].ulRecNo > ulCount )
+                  {
+                     HB_ULONG ulExtra = pTA[ i ].ulRecNo - ulCount;
+                     int j;
+                     for( j = 0; j < i && ulExtra; ++j )
+                        if( pTA[ j ].bAppend && pTA[ j ].pArea == pTA[ i ].pArea )
+                           --ulExtra;
+                     if( ulExtra )
+                     {
+                        iRes = 2;
+                        break;
+                     }
+                  }
+               }
+               else
+               {
+                  int j;
+                  for( j = i - 1; j >= 0; --j )
+                     if( pTA[ j ].bAppend && pTA[ j ].pArea == pTA[ i ].pArea )
+                        break;
+                  if( j < 0 )
+                  {
+                     iRes = 2;
+                     break;
+                  }
+               }
+            }
+         }
+      }
+
       if( ! iRes )
       {
          PLETO_LIST_ITEM pListItem;
          PAREASTRU       pAStru;
+         HB_BOOL         bApplyFailed = HB_FALSE;
+         int             iApplied = 0;
 
          hb_xvmSeqBegin();
 
@@ -14282,8 +14334,14 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
             if( pTA[ i ].bAppend )
             {
                /* ensured by client that nobody else can Flock() after done validation */
-               SELF_APPEND( pArea, HB_FALSE );  /* changed: not to unlock other records */
-               SELF_RECNO( pArea, &pTA[ i ].ulRecNo );
+               if( SELF_APPEND( pArea, HB_FALSE ) != HB_SUCCESS ||
+                   SELF_RECNO( pArea, &pTA[ i ].ulRecNo ) != HB_SUCCESS ||
+                   ! pTA[ i ].ulRecNo )
+               {
+                  bApplyFailed = HB_TRUE;
+                  break;
+               }
+               iApplied = i + 1;
                /* pUStru->pCurAStru->pTStru->pGlobe->ulRecCount++; */
 
                if( s_bProtocolAudit )
@@ -14306,7 +14364,11 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                pulAppends[ i1 * 2 + 1 ] = pTA[ i ].ulRecNo;
 
                if( pTA[ i ].pAStru->pTStru->bModStamp && ! pTA[ i ].pAStru->pTStru->bShared )
-                  SELF_FLUSH( pArea );
+                  if( SELF_FLUSH( pArea ) != HB_SUCCESS )
+                  {
+                     bApplyFailed = HB_TRUE;
+                     break;
+                  }
             }
             else
             {
@@ -14321,18 +14383,32 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                      }
                   }
                }
-               SELF_GOTO( pArea, pTA[ i ].ulRecNo );
+               if( ! pTA[ i ].ulRecNo || SELF_GOTO( pArea, pTA[ i ].ulRecNo ) != HB_SUCCESS ||
+                   pArea->fEof )
+               {
+                  bApplyFailed = HB_TRUE;
+                  break;
+               }
+               iApplied = i + 1;
             }
 
             if( pTA[ i ].uiFlag & 1 )
             {
-               SELF_DELETE( pArea );
+               if( SELF_DELETE( pArea ) != HB_SUCCESS )
+               {
+                  bApplyFailed = HB_TRUE;
+                  break;
+               }
                if( s_bProtocolAudit )
                   leto_ActionAudit( pUStru, pTA[ i ].pAStru, pArea, pTA[ i ].ulRecNo, 0, NULL, 0x1 );
             }
             else if( pTA[ i ].uiFlag & 2 )
             {
-               SELF_RECALL( pArea );
+               if( SELF_RECALL( pArea ) != HB_SUCCESS )
+               {
+                  bApplyFailed = HB_TRUE;
+                  break;
+               }
                if( s_bProtocolAudit )
                   leto_ActionAudit( pUStru, pTA[ i ].pAStru, pArea, pTA[ i ].ulRecNo, 0, NULL, 0x2 );
             }
@@ -14343,11 +14419,24 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                {
                   if( s_bProtocolAudit )
                      leto_ActionAudit( pUStru, pTA[ i ].pAStru, pArea, pTA[ i ].ulRecNo, pTA[ i ].puiIndex[ i1 ], pTA[ i ].pItems[ i1 ], 0 );
-                  SELF_PUTVALUE( pArea, pTA[ i ].puiIndex[ i1 ], pTA[ i ].pItems[ i1 ] );
+                  if( SELF_PUTVALUE( pArea, pTA[ i ].puiIndex[ i1 ], pTA[ i ].pItems[ i1 ] ) != HB_SUCCESS )
+                  {
+                     bApplyFailed = HB_TRUE;
+                     break;
+                  }
                }
             }
+            if( bApplyFailed || pUStru->iHbError )
+            {
+               bApplyFailed = HB_TRUE;
+               break;
+            }
             if( pTA[ i ].uiItems && pTA[ i ].pAStru->pTStru->bModStamp && ! pTA[ i ].pAStru->pTStru->bShared )
-               SELF_FLUSH( pArea );
+               if( SELF_FLUSH( pArea ) != HB_SUCCESS )
+               {
+                  bApplyFailed = HB_TRUE;
+                  break;
+               }
          }
 
          /* unlocking all appended records, nowbody else knew about these locks */
@@ -14355,7 +14444,7 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
          {
             PHB_ITEM pLock = NULL;
 
-            for( i = 0; i < iRecNumber; i++ )
+            for( i = 0; i < iApplied; i++ )
             {
                if( pTA[ i ].bAppend )
                {
@@ -14392,7 +14481,8 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                      pArea = pTA[ i ].pArea;
                      pTA[ i ].pArea = NULL;
 
-                     SELF_FLUSH( pArea );
+                     if( SELF_FLUSH( pArea ) != HB_SUCCESS )
+                        bApplyFailed = HB_TRUE;
                      if( bUnlockAll )
                         leto_TableUnlock( pAStru, HB_TRUE, pArea );  /* only R-locks, F-locks are later removed by client */
                      leto_DetachArea( pAStru );
@@ -14414,7 +14504,7 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
          }
 
          hb_xvmSeqEnd();
-         if( pUStru->iHbError )
+         if( pUStru->iHbError || bApplyFailed )
             pData = szErr101;
          else
          {

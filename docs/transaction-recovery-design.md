@@ -8,6 +8,11 @@ físico de uma inserção ocorre nessa aplicação. O lote não constitui um
 protocolo de recuperação após queda. O teste
 `tests/test_transaction_appends.prg` ainda falha antes do commit.
 
+O servidor valida referências de registros antes de aplicar o lote e
+interrompe a aplicação quando uma operação RDD retorna falha. Operações
+anteriores à falha ainda podem ter sido aplicadas. O retorno de erro
+não garante rollback dessas operações.
+
 A proteção de manutenção registrada no servidor impede os comandos de
 manutenção suportados enquanto clientes atualizados mantêm transações
 abertas. Ela não fornece versões de registros nem recuperação de arquivos.

@@ -3,6 +3,14 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  ! source/server/letofunc.c
+    Validate transaction record references before applying a batch.
+    Stop processing and report failure when an RDD write or flush fails.
+    Earlier writes can remain applied until recovery is implemented.
+  * docs/transaction-recovery-design.md
+    Document the remaining partial-write limitation.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   + docs/transaction-recovery-design.md
     Specify the remaining requirements for pending append visibility,
     durable recovery and coordinated commit. These are not implemented.
