@@ -64,9 +64,101 @@ PROCEDURE Main(cPort,cFlag)
       ENDIF
       A1->ID:=9
       A1->(dbCommit())
+      A2->(OrdSetFocus("ID"))
+      IF ! A2->(dbSeek(9)) .OR. A2->(RecNo())!=1
+         OutStd("CDX seek missed pending key"+Chr(10))
+         ok:=.F.
+      ENDIF
+      IF A2->(dbSeek(1))
+         OutStd("CDX seek returned obsolete key"+Chr(10))
+         ok:=.F.
+      ENDIF
+      IF A2->(dbSeek(3,.T.)) .OR. A2->ID!=9
+         OutStd("CDX soft seek missed pending key"+Chr(10))
+         ok:=.F.
+      ENDIF
+      IF A2->(dbSeek(1,.T.)) .OR. A2->ID!=2
+         OutStd("CDX soft seek returned obsolete key"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbGoTop())
+      IF A2->(RecNo())!=2
+         OutStd("CDX top missed pending key"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbGoBottom())
+      IF A2->(RecNo())!=1
+         OutStd("CDX bottom missed pending key"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbGoTop())
+      A2->(dbSkip())
+      IF A2->(RecNo())!=1
+         OutStd("CDX forward skip missed pending key"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbSkip(-1))
+      IF A2->(RecNo())!=2
+         OutStd("CDX backward skip missed pending key"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbSkip(-1))
+      IF ! A2->(Bof()) .OR. A2->(RecNo())!=2
+         OutStd("CDX BOF incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbGoTop())
+      A2->(dbSkip(2))
+      IF ! A2->(Eof())
+         OutStd("CDX EOF incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbSkip(-1))
+      IF A2->(RecNo())!=1
+         OutStd("CDX skip from EOF incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(OrdDescend("ID",,.T.))
+      IF A2->(dbSeek(5,.T.)) .OR. A2->ID!=2
+         OutStd("Descending CDX soft seek incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbGoTop())
+      IF A2->(RecNo())!=1
+         OutStd("Descending CDX top incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbSkip())
+      IF A2->(RecNo())!=2
+         OutStd("Descending CDX skip incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbSkip(-1))
+      IF A2->(RecNo())!=1
+         OutStd("Descending CDX backward skip incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(OrdDescend("ID",,.F.))
       rows:=leto_SQLQuery("SELECT a.ID FROM txalias_test a INNER JOIN txalias_test b ON a.ID=b.ID WHERE a.ID=9",NIL,@err)
       IF ValType(rows)!="A" .OR. Len(rows)!=1
          OutStd("SQL missed pending indexed key "+err+Chr(10))
+         ok:=.F.
+      ENDIF
+      A1->(dbGoTo(2))
+      IF A1->(RLock())
+         A1->ID:=9
+         A1->(dbCommit())
+         IF ! A2->(dbSeek(9,.F.,.F.)) .OR. A2->(RecNo())!=1
+            OutStd("CDX first duplicate incorrect"+Chr(10))
+            ok:=.F.
+         ENDIF
+         IF ! A2->(dbSeek(9,.F.,.T.)) .OR. A2->(RecNo())!=2
+            OutStd("CDX last duplicate incorrect"+Chr(10))
+            ok:=.F.
+         ENDIF
+         A1->(dbGoTo(1))
+         A2->(dbGoTo(1))
+      ELSE
          ok:=.F.
       ENDIF
    ENDIF
@@ -75,6 +167,36 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Cached aliases after rollback incorrect"+Chr(10))
       ok:=.F.
    ENDIF
+   /* One matching key is in the server index and the other is buffered. */
+   A1->(dbGoTo(1))
+   A1->(leto_BeginTransaction())
+   IF A1->(RLock())
+      A1->ID:=2
+      A1->(dbCommit())
+      IF ! A2->(dbSeek(2,.F.,.F.)) .OR. A2->(RecNo())!=1
+         OutStd("CDX mixed first duplicate incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      IF ! A2->(dbSeek(2,.F.,.T.)) .OR. A2->(RecNo())!=2
+         OutStd("CDX mixed last duplicate incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbGoTop())
+      A2->(dbSkip())
+      IF A2->(RecNo())!=2
+         OutStd("CDX duplicate forward skip incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+      A2->(dbSkip(-1))
+      IF A2->(RecNo())!=1
+         OutStd("CDX duplicate backward skip incorrect"+Chr(10))
+         ok:=.F.
+      ENDIF
+   ELSE
+      ok:=.F.
+   ENDIF
+   A1->(leto_Rollback(.F.))
+   A1->(dbGoTo(1))
    A2->(dbGoTo(1))
    A3->(dbGoTo(1))
    A1->(leto_BeginTransaction())

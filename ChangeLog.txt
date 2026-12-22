@@ -2,6 +2,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * source/client/leto1.c
+    Merge buffered numeric field key changes with regular CDX entries
+    for exact and soft seeks, top, bottom and skip during transactions.
+    Support simple tags without conditions, scopes, filters or uniqueness.
+  * tests/test_transaction_aliases.prg
+    Test duplicate keys, bidirectional navigation and descending order.
+  * docs/transaction-visibility.md
+    Document the supported navigation and pending append limitations.
+
 2026-12-21  Itamar Lins (itamarlins @ gmail.com)
   * include/letocl.h
   * source/client/letocl.c
