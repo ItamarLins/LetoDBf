@@ -1,4 +1,4 @@
-"""Linux acceptance test for crash recovery. Currently expected to fail.
+"""Linux acceptance test for server-managed transaction crash recovery.
 
 Build rddleto.hbp first. Uses only a temporary DataPath and server.
 """
@@ -24,12 +24,23 @@ def main():
             raise RuntimeError("Transaction apply site changed.")
         source = "#include <unistd.h>\n" + source.replace(
             anchor,
-            "            if( i == 0 ) { SELF_FLUSH( pArea ); _exit( 86 ); }\n" + anchor,
+            '            if( getenv( "LETO_TX_FAULT" ) && i == atoi( getenv( "LETO_TX_FAULT" ) ) ) '
+            '{ SELF_FLUSH( pArea ); _exit( 86 ); }\n' + anchor,
         )
         (directory / "fault.c").write_text(source)
+        journal = (ROOT / "source/server/letotxjournal.c").read_text()
+        restore_anchor = "         if( src >= 0 ) close( src );"
+        if journal.count(restore_anchor) != 1:
+            raise RuntimeError("Recovery injection site changed.")
+        journal = "#include <unistd.h>\n" + journal.replace(
+            restore_anchor,
+            '         if( ok && getenv( "LETO_TX_RESTORE_FAULT" ) ) _exit( 87 );\n' + restore_anchor,
+        )
+        (directory / "faultjournal.c").write_text(journal)
         project = (ROOT / "letodb.hbp").read_text()
         project = project.replace("-obin/letodb", "-o" + str(directory / "letodb"))
         project = project.replace("source/server/letofunc.c", "fault.c")
+        project = project.replace("source/server/letotxjournal.c", "faultjournal.c")
         (directory / "fault.hbp").write_text(project)
         subprocess.run(["hbmk2", str(directory / "fault.hbp")], cwd=ROOT, check=True)
         subprocess.run(
@@ -44,12 +55,17 @@ def main():
             port = sock.getsockname()[1]
         (directory / "letodb.ini").write_text(
             f"[MAIN]\nIP = 127.0.0.1\nPort = {port}\nDataPath = {data}\n"
-            "Share_Tables = 1\nNo_Save_WA = 1\nPass_for_Login = 0\n"
+            "Share_Tables = 0\nNo_Save_WA = 1\nPass_for_Login = 0\n"
         )
         executable = directory / "letodb"
 
-        def start():
-            subprocess.run([str(executable)], cwd=directory, check=True, timeout=15)
+        def start(fault=None):
+            env = {**os.environ, "LETO_TX_RECOVERY": "1"}
+            env.pop("LETO_TX_FAULT", None)
+            env.pop("LETO_TX_RESTORE_FAULT", None)
+            if fault is not None:
+                env["LETO_TX_FAULT"] = str(fault)
+            subprocess.run([str(executable)], cwd=directory, check=True, timeout=15, env=env)
             for _ in range(100):
                 if list(server_pids(executable, directory)):
                     time.sleep(1)
@@ -62,17 +78,52 @@ def main():
                                   cwd=directory, check=check, timeout=60)
 
         try:
-            start()
+            start(0)
             run("seed")
-            run("write", check=False)
-            for _ in range(100):
-                if not list(server_pids(executable, directory)):
-                    break
-                time.sleep(0.05)
-            else:
-                raise RuntimeError("Injected crash did not occur.")
-            start()
-            run("verify")
+            for fault in (0, 1, 4):
+                if fault:
+                    start(fault)
+                run("write", check=False)
+                for _ in range(100):
+                    if not list(server_pids(executable, directory)):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise RuntimeError("Injected crash did not occur.")
+                if fault == 0:
+                    # A damaged snapshot must prevent startup and remain
+                    # available for diagnosis.
+                    snapshot = data / ".letodb-tx-active" / "0"
+                    original = snapshot.read_bytes()
+                    snapshot.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+                    env = {**os.environ, "LETO_TX_RECOVERY": "1"}
+                    env.pop("LETO_TX_RESTORE_FAULT", None)
+                    subprocess.run([str(executable)], cwd=directory, env=env, timeout=15)
+                    time.sleep(1)
+                    if list(server_pids(executable, directory)) or not snapshot.exists():
+                        raise RuntimeError("Corrupt journal was accepted.")
+                    snapshot.write_bytes(original)
+                    # Interrupt recovery itself, then verify that restarting
+                    # recovery restores the same snapshots successfully.
+                    env = {**os.environ, "LETO_TX_RECOVERY": "1",
+                           "LETO_TX_RESTORE_FAULT": "1"}
+                    subprocess.run([str(executable)], cwd=directory, env=env, timeout=15)
+                    time.sleep(1)
+                    if list(server_pids(executable, directory)):
+                        raise RuntimeError("Recovery fault did not terminate the server.")
+                    if not (data / ".letodb-tx-active").is_dir():
+                        raise RuntimeError("Recovery journal was retired prematurely.")
+                start()
+                run("verify")
+                # Stop cleanly before starting the next fault-injection run.
+                for pid in server_pids(executable, directory):
+                    os.kill(pid, signal.SIGTERM)
+                for _ in range(100):
+                    if not list(server_pids(executable, directory)):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise RuntimeError("Disposable server did not stop.")
         finally:
             for sig in (signal.SIGTERM, signal.SIGKILL):
                 for pid in server_pids(executable, directory):

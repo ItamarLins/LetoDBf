@@ -52,6 +52,7 @@
 #include <setjmp.h>
 #include "srvleto.h"
 #include "letotxid.h"
+#include "letotxjournal.h"
 #if defined( __linux__ )
 #include <unistd.h>
 #include <fcntl.h>
@@ -1938,6 +1939,9 @@ static HB_BOOL leto_PathJail( char * szPath )
          src++;
    }
    szOut[ nOut ] = '\0';
+   /* Internal recovery files must never be reachable through client paths. */
+   if( ! strncmp( szOut, ".letodb-tx-", 11 ) )
+      return HB_FALSE;
    if( ! leto_PathHasNoLinks( szOut ) )
       return HB_FALSE;
 
@@ -4953,6 +4957,11 @@ HB_FUNC( LETO_GETDRIVER )
 }
 
 /* init function -- only one thread running that time, willful no MT */
+HB_FUNC( LETO_TXRECOVERYINIT )
+{
+   hb_retl( leto_JournalInit( s_pDataPath, s_bShareTables, s_bNoSaveWA ) );
+}
+
 HB_FUNC( LETO_CREATEDATA )  /* during server startup */
 {
    const char * szAddr = hb_parclen( 1 ) ? hb_parc( 1 ) : "";
@@ -14335,6 +14344,88 @@ static HB_BOOL leto_TxUndo( LETO_TX_UNDO * pUndo, int iCount )
    return bOk;
 }
 
+/* Snapshot every file the supported RDD may modify. The recovery gate
+   excludes other requests until the journal has been committed. */
+static HB_BOOL leto_JournalTables( TRANSACTSTRU * items, int n )
+{
+   int i;
+   if( ! leto_JournalEnabled() ) return HB_TRUE;
+   if( ! leto_JournalBegin() ) return HB_FALSE;
+   for( i = 0; i < n; ++i )
+   {
+      AREAP area = items[ i ].pArea;
+      PAREASTRU a = items[ i ].pAStru;
+      PHB_ITEM value = hb_itemNew( NULL );
+      char path[ HB_PATH_MAX ], companion[ HB_PATH_MAX ];
+      const char * ext;
+      int orders, j;
+      HB_BOOL ok = a && a->pTStru && a->pTStru->szDriver &&
+         ! hb_stricmp( a->pTStru->szDriver, "DBFCDX" ) &&
+         ! a->pTStru->bMemIO && ! a->pTStru->bTemporary;
+      if( ok ) ok = SELF_FLUSH( area ) == HB_SUCCESS &&
+         SELF_INFO( area, DBI_FULLPATH, value ) == HB_SUCCESS &&
+         hb_itemGetCLen( value ) > 0 && hb_itemGetCLen( value ) < sizeof( path );
+      if( ok )
+      {
+         strcpy( path, hb_itemGetCPtr( value ) );
+         ok = leto_JournalAdd( path, HB_FALSE );
+      }
+      if( ok && SELF_INFO( area, DBI_MEMOEXT, value ) != HB_SUCCESS )
+         ok = HB_FALSE;
+      if( ok )
+      {
+         char * dot, * slash;
+         HB_USHORT field;
+         HB_BOOL hasMemo = HB_FALSE;
+         for( field = 0; field < area->uiFieldCount; ++field )
+            if( area->lpFields[ field ].uiType == HB_FT_MEMO ||
+                area->lpFields[ field ].uiType == HB_FT_IMAGE ||
+                area->lpFields[ field ].uiType == HB_FT_BLOB ||
+                area->lpFields[ field ].uiType == HB_FT_OLE ||
+                area->lpFields[ field ].uiType == HB_FT_ANY )
+               hasMemo = HB_TRUE;
+         ext = hb_itemGetCPtr( value );
+         if( ( hasMemo && ! *ext ) ||
+             strlen( path ) + strlen( ext ) + 1 >= sizeof( companion ) ) ok = HB_FALSE;
+         else if( *ext )
+         {
+            strcpy( companion, path );
+            dot = strrchr( companion, '.' );
+            slash = strrchr( companion, '/' );
+            if( ! dot || ( slash && dot < slash ) ) dot = companion + strlen( companion );
+            strcpy( dot, ext );
+            ok = leto_JournalAdd( companion, ! hasMemo );
+         }
+      }
+      if( ok )
+      {
+         DBORDERINFO info;
+         memset( &info, 0, sizeof( info ) );
+         info.itmResult = hb_itemPutNI( NULL, 0 );
+         ok = SELF_ORDINFO( area, DBOI_ORDERCOUNT, &info ) == HB_SUCCESS;
+         orders = hb_itemGetNI( info.itmResult );
+         hb_itemRelease( info.itmResult );
+      }
+      else orders = 0;
+      for( j = 1; ok && j <= orders; ++j )
+      {
+         DBORDERINFO info;
+         memset( &info, 0, sizeof( info ) );
+         info.itmOrder = hb_itemPutNI( NULL, j );
+         info.itmResult = hb_itemNew( NULL );
+         ok = SELF_ORDINFO( area, DBOI_FULLPATH, &info ) == HB_SUCCESS &&
+              hb_itemGetCLen( info.itmResult ) > 0 &&
+              leto_JournalAdd( hb_itemGetCPtr( info.itmResult ), HB_FALSE );
+         hb_itemRelease( info.itmOrder );
+         hb_itemRelease( info.itmResult );
+      }
+      hb_itemRelease( value );
+      if( ! ok ) { leto_JournalCancel(); return HB_FALSE; }
+   }
+   if( ! leto_JournalSeal() ) { leto_JournalCancel(); return HB_FALSE; }
+   return HB_TRUE;
+}
+
 static void leto_Transaction( PUSERSTRU pUStru, char * szData )
 {
    char           szData1[ 16 ];
@@ -14490,6 +14581,9 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
             }
          }
       }
+
+      if( ! iRes && ! leto_JournalTables( pTA, iRecNumber ) )
+         iRes = 4;
 
       if( ! iRes )
       {
@@ -14653,6 +14747,9 @@ static void leto_Transaction( PUSERSTRU pUStru, char * szData )
                if( SELF_FLUSH( pTA[ i ].pArea ) != HB_SUCCESS )
                   leto_wUsLog( pUStru, -1, "ERROR leto_Transaction: undo flush failed; manual recovery required" );
          }
+         if( ! leto_JournalFinish( ! bApplyFailed && ! pUStru->iHbError && ! hb_vmRequestQuery() ) )
+            bApplyFailed = HB_TRUE;
+
          for( i = 0; i < iRecNumber; ++i )
          {
             if( pUndo[ i ].pFields )

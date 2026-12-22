@@ -39,10 +39,39 @@ RDD durante a aplicação ou o flush, tenta desfazer os comandos na ordem
 inversa. Inserções já realizadas são marcadas como excluídas, sem truncar
 o arquivo. Falhas no próprio desfazimento são registradas no log.
 
-Esse desfazimento é limitado ao processo em execução. Uma queda, erro
-de E/S durante o desfazimento ou interrupção por exceção da VM pode
-deixar alterações aplicadas. Não há recuperação automática após reinício
-nem garantia de atomicidade ou isolamento Read Committed.
+Sem o diário durável, esse desfazimento é limitado ao processo em execução.
+Uma queda pode deixar alterações aplicadas. O modo Linux descrito abaixo
+adiciona recuperação física antes de aceitar conexões.
+
+## Recuperação física no Linux
+
+Configure `Share_Tables=0`, `No_Save_WA=1` e um `DataPath` absoluto
+dedicado ao servidor. Inicie o servidor com `LETO_TX_RECOVERY=1`.
+Os arquivos gerenciados não podem ser abertos ou alterados por outros
+programas, UDFs ou acesso direto. O modo requer um sistema de arquivos local
+com `flock`, renomeação atômica e `fsync` de arquivos e diretórios.
+O servidor mantém um lock exclusivo no diretório enquanto estiver ativo.
+
+O suporte atual cobre transações do RDD DBFCDX. Antes de aplicar o lote,
+o servidor sincroniza cópias do DBF, memo e arquivos de índice abertos,
+com verificações de integridade. Durante a aplicação, outras requisições
+aguardam. As leituras normais continuam concorrentes fora dessa janela.
+Após sincronizar os arquivos alterados, o servidor publica a decisão de
+commit por renomeação do diário. Uma queda antes dessa decisão faz o
+servidor restaurar as cópias na próxima inicialização. A restauração pode
+ser reiniciada após outra queda.
+
+Se ocorrer uma falha de E/S após a publicação do diário, o servidor impede
+novas operações e exige reinício para recuperação. Preserve os arquivos
+`.letodb-tx-*` até concluir a recuperação. Se a integridade de uma cópia
+falhar, a inicialização é recusada. Não desative o modo para contornar isso.
+O cliente pode ficar sem confirmação se a conexão cair após o commit.
+
+O custo inclui copiar os arquivos envolvidos a cada commit e serializar
+os commits. Esse modo é opcional e não está disponível no Windows.
+Não há garantia de recuperação para tabelas compartilhadas externamente,
+outros RDDs ou operações fora de uma transação LETO. Não se deve inferir
+isolamento Read Committed completo para todas as formas de navegação CDX.
 
 A proteção de manutenção registrada no servidor impede os comandos de
 manutenção suportados enquanto clientes atualizados mantêm transações
@@ -88,12 +117,10 @@ desconexão durante cada fase. Para recuperação, interromper um servidor
 descartável em pontos controlados de escrita, sincronização, publicação
 e recuperação. Verificar DBF, memo e todas as tags após cada reinício.
 
-Estas etapas são requisitos de projeto. O mecanismo descrito ainda não
-está implementado.
+Estas etapas incluem requisitos que permanecem pendentes para cobertura
+completa de todos os formatos e modos de acesso.
 
 O teste de aceitação Linux `tests/run_transaction_crash.py` agora simula
-uma queda após a primeira escrita e reinicia o servidor sobre o mesmo
-DataPath temporário. Após compilar `rddleto.hbp`, execute
-`python3 tests/run_transaction_crash.py`. O teste ainda falha porque
-a primeira alteração permanece no DBF. Nenhuma recuperação automática
-foi implementada por esse teste.
+quedas durante a aplicação e durante a recuperação, reiniciando o servidor
+sobre o mesmo DataPath temporário. Após compilar `rddleto.hbp`, execute
+`python3 tests/run_transaction_crash.py`. O teste verifica DBF, memo e CDX.

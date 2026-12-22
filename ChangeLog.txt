@@ -3,6 +3,25 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + source/server/letotxjournal.c
+  + include/letotxjournal.h
+  * source/server/letofunc.c
+  * source/server/leto_2.c
+  * source/server/server.prg
+  * letodb.hbp
+    Add optional Linux physical undo journaling for server-managed DBFCDX
+    transactions. Synchronize snapshots and recover them before accepting
+    connections. Block startup on corrupt recovery data.
+    Enable with LETO_TX_RECOVERY=1, Share_Tables=0 and No_Save_WA=1.
+    Serialize transaction application against other requests in this mode.
+  * tests/run_transaction_crash.py
+  * tests/test_transaction_crash.prg
+    Test DBF, memo and CDX recovery after interrupted application and
+    recovery, including a corrupt snapshot.
+  * docs/transaction-recovery-design.md
+    Document configuration, ownership requirements and limitations.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * include/letotxid.h
   * source/server/letofunc.c
   * source/client/letocl.c
