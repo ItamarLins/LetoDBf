@@ -3,6 +3,18 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * source/server/letofunc.c
+  * source/server/letotxjournal_win.c
+    Include DBFNTX tables and their memo and open index files in
+    the server-managed physical transaction journal.
+  * tests/test_transaction_crash.prg
+  * tests/run_transaction_crash.py
+  * tests/run_transaction_crash_windows.py
+    Exercise DBFNTX/DBT recovery and committed data alongside DBFCDX.
+  * docs/transaction-recovery-design.md
+    Document NTX requirements and remaining visibility limitations.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   + tests/test_external_lock_compat.prg
   + tests/run_external_lock_compat.py
     Probe DBFCDX and LETO record and file locks in both directions

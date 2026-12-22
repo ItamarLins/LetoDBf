@@ -14364,7 +14364,8 @@ static HB_BOOL leto_JournalTables( TRANSACTSTRU * items, int n )
       const char * ext;
       int orders, j;
       HB_BOOL ok = a && a->pTStru && a->pTStru->szDriver &&
-         ! hb_stricmp( a->pTStru->szDriver, "DBFCDX" ) &&
+         ( ! hb_stricmp( a->pTStru->szDriver, "DBFCDX" ) ||
+           ! hb_stricmp( a->pTStru->szDriver, "DBFNTX" ) ) &&
          ! a->pTStru->bMemIO && ! a->pTStru->bTemporary;
       if( ok ) ok = SELF_FLUSH( area ) == HB_SUCCESS &&
          SELF_INFO( area, DBI_FULLPATH, value ) == HB_SUCCESS &&
@@ -14396,6 +14397,9 @@ static HB_BOOL leto_JournalTables( TRANSACTSTRU * items, int n )
             strcpy( companion, path );
             dot = strrchr( companion, '.' );
             slash = strrchr( companion, '/' );
+            if( strrchr( companion, '\\' ) &&
+                ( ! slash || strrchr( companion, '\\' ) > slash ) )
+               slash = strrchr( companion, '\\' );
             if( ! dot || ( slash && dot < slash ) ) dot = companion + strlen( companion );
             strcpy( dot, ext );
             ok = leto_JournalAdd( companion, ! hasMemo );

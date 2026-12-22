@@ -55,7 +55,7 @@ um lock exclusivo no diretório no Linux e no arquivo reservado
 `.letodb-tx-lock` no Windows. No Windows, o diretório deve permitir
 criar esse arquivo, inclusive na inicialização sem recuperação.
 
-O suporte atual cobre transações do RDD DBFCDX. Antes de aplicar o lote,
+O diário cobre transações dos RDDs DBFCDX e DBFNTX. Antes de aplicar o lote,
 o servidor sincroniza cópias do DBF, memo e arquivos de índice abertos,
 com verificações de integridade. Durante a aplicação, outras requisições
 aguardam. As leituras normais continuam concorrentes fora dessa janela.
@@ -76,6 +76,8 @@ os commits. Esse modo é opcional. No Windows, defina
 Não há garantia de recuperação para tabelas compartilhadas externamente,
 outros RDDs ou operações fora de uma transação LETO. Não se deve inferir
 isolamento Read Committed completo para todas as formas de navegação CDX.
+Para DBFNTX, abra todos os índices usados com `SET INDEX TO` em cada área.
+O suporte de navegação sobre inserções pendentes não foi validado para NTX.
 
 A proteção de manutenção registrada no servidor impede os comandos de
 manutenção suportados enquanto clientes atualizados mantêm transações
@@ -131,6 +133,10 @@ sobre o mesmo DataPath temporário. Após compilar `rddleto.hbp`, execute
 No Windows, execute `python tests/run_transaction_crash_windows.py`
 em NTFS local após compilar `rddleto.hbp`. O teste também verifica
 interrupção da recuperação e concorrência entre clientes.
+
+Para validar DBFNTX/DBT, defina `LETO_TEST_NTX=1` no ambiente do teste
+de recuperação Linux ou Windows. O teste verifica os arquivos criados,
+a recuperação após falhas e os dados e índices após um commit.
 
 ## Acesso direto por aplicações externas
 

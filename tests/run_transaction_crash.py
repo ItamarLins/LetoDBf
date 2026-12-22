@@ -43,8 +43,10 @@ def main():
         project = project.replace("source/server/letotxjournal.c", "faultjournal.c")
         (directory / "fault.hbp").write_text(project)
         subprocess.run(["hbmk2", str(directory / "fault.hbp")], cwd=ROOT, check=True)
+        ntx = os.environ.get("LETO_TEST_NTX") == "1"
         subprocess.run(
             ["hbmk2", str(ROOT / "tests/test_transaction_crash.prg"),
+             *(["-dTEST_NTX"] if ntx else []),
              "-L" + str(ROOT / "lib"), "-lrddleto", "-mt", "-o" + str(directory / "test")],
             cwd=ROOT, check=True,
         )
@@ -56,6 +58,7 @@ def main():
         (directory / "letodb.ini").write_text(
             f"[MAIN]\nIP = 127.0.0.1\nPort = {port}\nDataPath = {data}\n"
             "Share_Tables = 0\nNo_Save_WA = 1\nPass_for_Login = 0\n"
+            + ("Default_Driver = NTX\nMemo_Type = DBT\n" if ntx else "")
         )
         executable = directory / "letodb"
 
@@ -80,6 +83,11 @@ def main():
         try:
             start(0)
             run("seed")
+            if ntx:
+                for stem in ("txcrash_test", "txcrash_other"):
+                    for extension in (".dbf", ".ntx", ".dbt"):
+                        if not (data / (stem + extension)).is_file():
+                            raise RuntimeError(f"Missing {stem}{extension}")
             for fault in (0, 1, 4):
                 if fault:
                     start(fault)
@@ -124,6 +132,18 @@ def main():
                     time.sleep(0.05)
                 else:
                     raise RuntimeError("Disposable server did not stop.")
+            start()
+            run("commit")
+            for pid in server_pids(executable, directory):
+                os.kill(pid, signal.SIGTERM)
+            for _ in range(100):
+                if not list(server_pids(executable, directory)):
+                    break
+                time.sleep(0.05)
+            else:
+                raise RuntimeError("Disposable server did not stop.")
+            start()
+            run("verify-commit")
         finally:
             for sig in (signal.SIGTERM, signal.SIGKILL):
                 for pid in server_pids(executable, directory):

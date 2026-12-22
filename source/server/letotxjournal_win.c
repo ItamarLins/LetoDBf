@@ -1,4 +1,4 @@
-/* Windows physical undo journal for server-managed DBFCDX tables.
+/* Windows physical undo journal for server-managed DBFCDX and DBFNTX tables.
    All journal operations run under the exclusive request gate. */
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0600

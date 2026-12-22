@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def main():
     if os.name != "nt":
         raise SystemExit("This test requires Windows and local NTFS storage.")
+    ntx = os.environ.get("LETO_TEST_NTX") == "1"
     with tempfile.TemporaryDirectory(prefix="txwin-", dir=ROOT) as tmp:
         work = Path(tmp)
         project = ROOT / (work.name + ".hbp")
@@ -46,6 +47,7 @@ def main():
             subprocess.run(["hbmk2", str(project)], cwd=ROOT, check=True)
             subprocess.run([
                 "hbmk2", str(ROOT / "tests/test_transaction_crash.prg"),
+                *(["-dTEST_NTX"] if ntx else []),
                 "-L" + str(ROOT / "lib"), "-lrddleto", "-mt",
                 "-o" + str(work / "test.exe"),
             ], cwd=ROOT, check=True)
@@ -63,7 +65,8 @@ def main():
                 port = sock.getsockname()[1]
             (work / "letodb.ini").write_text(
                 f"[MAIN]\nIP = 127.0.0.1\nPort = {port}\nDataPath = {data}\n"
-                "Share_Tables = 0\nNo_Save_WA = 1\nPass_for_Login = 0\n",
+                "Share_Tables = 0\nNo_Save_WA = 1\nPass_for_Login = 0\n"
+                + ("Default_Driver = NTX\nMemo_Type = DBT\n" if ntx else ""),
                 encoding="ascii",
             )
 
@@ -111,6 +114,11 @@ def main():
 
             start(0)
             run("seed")
+            if ntx:
+                for stem in ("txcrash_test", "txcrash_other"):
+                    for extension in (".dbf", ".ntx", ".dbt"):
+                        if not (data / (stem + extension)).is_file():
+                            raise RuntimeError(f"Missing {stem}{extension}")
             for fault in (0, 1, 4):
                 if fault:
                     start(fault)
@@ -129,16 +137,21 @@ def main():
                 run("verify")
                 stop()
             start()
-            subprocess.run([
-                str(work / "test_transaction_appends.exe"), str(port), "--disposable",
-            ], cwd=work, check=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
-            subprocess.run([
-                sys.executable, str(ROOT / "tests/run_transaction_isolation.py"),
-                str(work / "test_transaction_isolation.exe"), str(port),
-                "--disposable", "--reservations",
-            ], cwd=work, check=True, timeout=60)
+            run("commit")
             stop()
-            print("Windows DBF, memo and CDX recovery OK")
+            start()
+            run("verify-commit")
+            if not ntx:
+                subprocess.run([
+                    str(work / "test_transaction_appends.exe"), str(port), "--disposable",
+                ], cwd=work, check=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+                subprocess.run([
+                    sys.executable, str(ROOT / "tests/run_transaction_isolation.py"),
+                    str(work / "test_transaction_isolation.exe"), str(port),
+                    "--disposable", "--reservations",
+                ], cwd=work, check=True, timeout=60)
+            stop()
+            print("Windows DBF, memo and index recovery OK")
         finally:
             if server is not None and server.poll() is None:
                 server.kill()
