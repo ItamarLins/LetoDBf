@@ -3,6 +3,17 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + source/client/leto1.c
+    Allow explicitly registered deterministic user functions in
+    transactional index expressions. Reject unregistered functions.
+  + tests/test_transaction_udf.prg
+  + tests/transaction_test_udf.prg
+  * tests/run_transaction_crash.py
+  * tests/run_transaction_crash_windows.py
+  * docs/transaction-recovery-design.md
+    Test registration, navigation and revocation with CDX and NTX.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     Enable transactional text navigation with matching UTF-8 codepages.
     Require matching client and area codepages for index expressions.

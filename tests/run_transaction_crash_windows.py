@@ -36,6 +36,7 @@ def main():
     pt = os.environ.get("LETO_TEST_PT") == "1"
     cs = os.environ.get("LETO_TEST_CS") == "1"
     utf8 = os.environ.get("LETO_TEST_UTF8") == "1"
+    udf = os.environ.get("LETO_TEST_UDF") == "1"
     with disposable_directory() as work:
         project = ROOT / (work.name + ".hbp")
         server = None
@@ -70,6 +71,8 @@ def main():
                     ("\nREQUEST HB_CODEPAGE_CS852\n" if cs else "") +
                     ("\nREQUEST HB_CODEPAGE_UTF8EX\n" if utf8 else ""), encoding="utf-8")
                 hbp = hbp.replace("source/server/server.prg", work.name + "/ptserver.prg")
+            if udf:
+                hbp += "\ntests/transaction_test_udf.prg\n"
             project.write_text(hbp, encoding="utf-8")
             subprocess.run(["hbmk2", str(project)], cwd=ROOT, check=True)
             subprocess.run([
@@ -93,6 +96,13 @@ def main():
                         *(["-dTEST_NTX"] if ntx else []), "-L" + str(ROOT / "lib"),
                         "-lrddleto", "-mt", "-o" + str(work / ("test-" + name + ".exe")),
                     ], cwd=ROOT, check=True)
+            if udf:
+                subprocess.run([
+                    "hbmk2", str(ROOT / "tests/test_transaction_udf.prg"),
+                    str(ROOT / "tests/transaction_test_udf.prg"),
+                    *(["-dTEST_NTX"] if ntx else []), "-L" + str(ROOT / "lib"),
+                    "-lrddleto", "-mt", "-o" + str(work / "test-udf.exe"),
+                ], cwd=ROOT, check=True)
             shutil.copy2(work / "letodb_fault.exe", work / "letodb.exe")
             data = work / "data"
             data.mkdir()
@@ -185,6 +195,10 @@ def main():
                     subprocess.run([
                         str(work / ("test-" + name + ".exe")), str(port), "--disposable",
                     ], cwd=work, check=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+            if udf:
+                subprocess.run([
+                    str(work / "test-udf.exe"), str(port), "--disposable",
+                ], cwd=work, check=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
             if not ntx:
                 subprocess.run([
                     sys.executable, str(ROOT / "tests/run_transaction_isolation.py"),

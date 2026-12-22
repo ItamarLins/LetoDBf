@@ -44,12 +44,15 @@ def main():
         pt = os.environ.get("LETO_TEST_PT") == "1"
         cs = os.environ.get("LETO_TEST_CS") == "1"
         utf8 = os.environ.get("LETO_TEST_UTF8") == "1"
+        udf = os.environ.get("LETO_TEST_UDF") == "1"
         if pt or cs or utf8:
             server = (ROOT / "source/server/server.prg").read_text()
             (directory / "ptserver.prg").write_text(server + ("\nREQUEST HB_CODEPAGE_PTISO\n" if pt else "") +
                                                        ("\nREQUEST HB_CODEPAGE_CS852\n" if cs else "") +
                                                        ("\nREQUEST HB_CODEPAGE_UTF8EX\n" if utf8 else ""))
             project = project.replace("source/server/server.prg", str(directory / "ptserver.prg"))
+        if udf:
+            project += "\n" + str(ROOT / "tests/transaction_test_udf.prg") + "\n"
         (directory / "fault.hbp").write_text(project)
         subprocess.run(["hbmk2", str(directory / "fault.hbp")], cwd=ROOT, check=True)
         ntx = os.environ.get("LETO_TEST_NTX") == "1"
@@ -75,6 +78,13 @@ def main():
                      "-lrddleto", "-mt", "-o" + str(directory / ("test-" + name))],
                     cwd=ROOT, check=True,
                 )
+        if udf:
+            subprocess.run([
+                "hbmk2", str(ROOT / "tests/test_transaction_udf.prg"),
+                str(ROOT / "tests/transaction_test_udf.prg"),
+                *(["-dTEST_NTX"] if ntx else []), "-L" + str(ROOT / "lib"),
+                "-lrddleto", "-mt", "-o" + str(directory / "test-udf"),
+            ], cwd=ROOT, check=True)
         data = directory / "data"
         data.mkdir()
         with socket.socket() as sock:
@@ -175,6 +185,9 @@ def main():
                 if enabled:
                     subprocess.run([str(directory / ("test-" + name)), str(port), "--disposable"],
                                    cwd=directory, check=True, timeout=60)
+            if udf:
+                subprocess.run([str(directory / "test-udf"), str(port), "--disposable"],
+                               cwd=directory, check=True, timeout=60)
         finally:
             for sig in (signal.SIGTERM, signal.SIGKILL):
                 for pid in server_pids(executable, directory):

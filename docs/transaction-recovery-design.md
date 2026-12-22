@@ -92,15 +92,25 @@ e lógicos e funções determinísticas selecionadas, como `UPPER`, `DTOS`,
 `ABS`, `INT`, `LEFT` e `IIF`. Filtros e escopos também participam da
 navegação. O teste cobre concatenação e expressões numéricas aninhadas.
 
-Macros, funções de usuário e referências a outras áreas ainda exigem
-validação específica. Outras páginas UTF-8 e comparadores personalizados
-precisam de testes próprios. Ordens
+Funções de usuário podem ser habilitadas explicitamente no cliente com
+`Leto_TransKeyFunction("MINHACHAVE")`. A função deve estar vinculada ao
+cliente e ao servidor, com a mesma implementação e configuração. Ela
+precisa ser determinística, sem efeitos colaterais e depender apenas dos
+argumentos. O retorno da função de registro é lógico. Para revogar, use
+`Leto_TransKeyFunction("MINHACHAVE", .F.)`. O registro vale para o processo
+do cliente. A equivalência do código e a pureza são responsabilidade da
+aplicação e não são verificadas automaticamente.
+
+Macros e referências a outras áreas permanecem sem suporte. Outras páginas
+UTF-8 e comparadores personalizados precisam de testes próprios. Ordens
 condicionais, únicas ou customizadas permanecem limitadas. Quando há
 alterações pendentes, a navegação por uma ordem sem suporte gera erro
 `EG_UNSUPPORTED` para evitar resultados incompletos. Não se deve
 presumir isolamento completo nesses casos. Para executar as suítes com
-páginas de código específicas, defina `LETO_TEST_PT=1` e/ou
+páginas de código específicas, defina `LETO_TEST_PT=1`,
 `LETO_TEST_CS=1` e `LETO_TEST_UTF8=1`. Use `LETO_TEST_NTX=1` para NTX.
+A opção `LETO_TEST_UDF=1` vincula funções de teste ao cliente e ao servidor
+descartáveis e verifica registro e revogação.
 
 A proteção de manutenção registrada no servidor impede os comandos de
 manutenção suportados enquanto clientes atualizados mantêm transações

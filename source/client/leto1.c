@@ -819,6 +819,104 @@ static HB_BOOL leto_HasTransRecord( LETOTABLE * pTable, HB_ULONG ulRec )
    return HB_FALSE;
 }
 
+/* Explicit opt-in for trusted, deterministic functions implemented identically
+   in the client and server. Registry changes require the exclusive gate. */
+typedef struct _LETO_TRANSKEY_FUNCTION
+{
+   struct _LETO_TRANSKEY_FUNCTION * next;
+   char name[ HB_SYMBOL_NAME_LEN + 1 ];
+} LETO_TRANSKEY_FUNCTION;
+
+static LETO_TRANSKEY_FUNCTION * s_transKeyFunctions = NULL;
+static HB_BOOL s_transKeyCleanupRegistered = HB_FALSE;
+
+static void leto_TransKeyFunctionsExit( void * cargo )
+{
+   HB_SYMBOL_UNUSED( cargo );
+   while( s_transKeyFunctions )
+   {
+      LETO_TRANSKEY_FUNCTION * entry = s_transKeyFunctions;
+      s_transKeyFunctions = entry->next;
+      hb_xfree( entry );
+   }
+   s_transKeyCleanupRegistered = HB_FALSE;
+}
+
+static HB_BOOL leto_TransKeyFunctionKnown( const char * name )
+{
+   LETO_TRANSKEY_FUNCTION * entry;
+   HB_BOOL found = HB_FALSE;
+   leto_mtxEnsureExclusive();
+   leto_mtxLock();
+   for( entry = s_transKeyFunctions; entry; entry = entry->next )
+   {
+      if( ! hb_stricmp( name, entry->name ) )
+      {
+         found = HB_TRUE;
+         break;
+      }
+   }
+   leto_mtxUnlock();
+   return found;
+}
+
+/* The caller is responsible for purity and identical client/server code. */
+HB_FUNC( LETO_TRANSKEYFUNCTION )
+{
+   const char * input = hb_parc( 1 );
+   HB_SIZE n = hb_parclen( 1 ), j;
+   char name[ HB_SYMBOL_NAME_LEN + 1 ];
+   HB_BOOL enabled = hb_parldef( 2, HB_TRUE );
+   LETO_TRANSKEY_FUNCTION ** link;
+   PHB_DYNS sym;
+   if( ! input || ! n || n > HB_SYMBOL_NAME_LEN )
+   {
+      hb_retl( HB_FALSE );
+      return;
+   }
+   for( j = 0; j < n; ++j )
+   {
+      unsigned char c = ( unsigned char ) input[ j ];
+      if( !( ( c >= 'A' && c <= 'Z' ) || ( c >= 'a' && c <= 'z' ) ||
+             c == '_' || ( j > 0 && c >= '0' && c <= '9' ) ) )
+      {
+         hb_retl( HB_FALSE );
+         return;
+      }
+      name[ j ] = ( char ) c;
+   }
+   name[ n ] = 0;
+   sym = hb_dynsymFindName( name );
+   if( enabled && ( ! sym || ! hb_dynsymIsFunction( sym ) ) )
+   {
+      hb_retl( HB_FALSE );
+      return;
+   }
+   leto_mtxEnsureExclusive();
+   leto_mtxLock();
+   for( link = &s_transKeyFunctions; *link && hb_stricmp( name, ( *link )->name ); link = &( *link )->next ) {}
+   if( enabled && ! *link )
+   {
+      LETO_TRANSKEY_FUNCTION * entry = ( LETO_TRANSKEY_FUNCTION * ) hb_xgrab( sizeof( LETO_TRANSKEY_FUNCTION ) );
+      memcpy( entry->name, name, n + 1 );
+      entry->next = NULL;
+      *link = entry;
+      if( ! s_transKeyCleanupRegistered )
+      {
+         hb_vmAtQuit( leto_TransKeyFunctionsExit, NULL );
+         s_transKeyCleanupRegistered = HB_TRUE;
+      }
+   }
+   else if( ! enabled && *link )
+   {
+      LETO_TRANSKEY_FUNCTION * entry = *link;
+      *link = entry->next;
+      hb_xfree( entry );
+   }
+   leto_mtxUnlock();
+   hb_retl( HB_TRUE );
+}
+
 /* Only evaluate expressions made of fields, literals, operators and
    deterministic Harbour functions. Reject macros, aliases and UDFs. */
 static HB_BOOL leto_TransFieldExpression( LETOAREAP pArea, LETOTAGINFO * pTag )
@@ -853,7 +951,8 @@ static HB_BOOL leto_TransFieldExpression( LETOAREAP pArea, LETOTAGINFO * pTag )
          if( *p == '(' )
          {
             for( i = 0; functions[ i ] && hb_stricmp( name, functions[ i ] ); ++i ) {}
-            if( ! functions[ i ] ) return HB_FALSE;
+            if( ! functions[ i ] && ! leto_TransKeyFunctionKnown( name ) )
+               return HB_FALSE;
          }
          else
          {
