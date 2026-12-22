@@ -1,0 +1,56 @@
+# Transações LETO com visibilidade e recuperação
+
+## Estado atual
+
+O cliente acumula operações até o commit. O servidor aplica o lote em
+`leto_Transaction()` em `source/server/letofunc.c`. A atribuição do número
+físico de uma inserção ocorre nessa aplicação. O lote não constitui um
+protocolo de recuperação após queda. O teste
+`tests/test_transaction_appends.prg` ainda falha antes do commit.
+
+A proteção de manutenção registrada no servidor impede os comandos de
+manutenção suportados enquanto clientes atualizados mantêm transações
+abertas. Ela não fornece versões de registros nem recuperação de arquivos.
+
+## Requisitos para a implementação
+
+1. O servidor deve possuir a identidade e o estado de cada transação.
+   Associar operações e locks à conexão e às tabelas, inclusive quando uma
+   área é reaberta ou há mais de um alias para o mesmo arquivo.
+2. Para inserções, reservar o número físico sob o controle do servidor e
+   registrar a reserva antes de alterar o DBF. O escritor deve encontrar
+   suas próprias inserções por número, navegação e índice. Os demais
+   clientes devem enxergar EOF ao acessar diretamente uma reserva alheia.
+   Rollback não pode truncar o DBF se outros usuários já anexaram registros.
+3. Para atualizações, conservar a imagem confirmada e as chaves antigas
+   enquanto houver alterações pendentes. Todas as formas de leitura,
+   inclusive expressões, filtros, agregações e navegação CDX, devem aplicar
+   a mesma regra de visibilidade. Tags condicionais, únicas e customizadas
+   precisam de testes próprios.
+4. Registrar no log durável as informações necessárias à recuperação antes
+   de alterar DBF, memo ou índice. Registrar a decisão de commit e definir
+   a ordem de sincronização do log e dos arquivos. A recuperação precisa
+   ser idempotente, inclusive quando ocorre outra queda durante a recuperação.
+   Não presumir que repetir uma operação RDD corrige uma página de índice
+   parcialmente gravada. A estratégia de recuperação de índices e memos
+   deve ser validada para cada formato suportado.
+5. Coordenar a publicação da decisão entre todas as tabelas envolvidas.
+   Leituras iniciadas após a publicação devem observar o estado confirmado.
+   Reter os locks de escrita até a conclusão. Detectar resultado incerto
+   quando a conexão cai durante o commit.
+6. Executar recuperação exclusiva antes de aceitar conexões após uma
+   falha. Definir como tratar arquivos ausentes, alterações externas,
+   logs incompletos e falhas de E/S. Na dúvida, impedir a abertura dos
+   arquivos afetados e preservar o log para diagnóstico.
+
+## Validação necessária
+
+O teste de inserções deve passar com múltiplas inserções, reposicionamento,
+memórias de campo memo, aliases e rollback. Testar também leitores
+independentes, chaves alteradas, índices únicos, múltiplas tabelas e
+desconexão durante cada fase. Para recuperação, interromper um servidor
+descartável em pontos controlados de escrita, sincronização, publicação
+e recuperação. Verificar DBF, memo e todas as tags após cada reinício.
+
+Estas etapas são requisitos de projeto. O mecanismo descrito ainda não
+está implementado e os testes de recuperação ainda não existem.

@@ -3,6 +3,14 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  + docs/transaction-recovery-design.md
+    Specify the remaining requirements for pending append visibility,
+    durable recovery and coordinated commit. These are not implemented.
+  + tests/test_transaction_appends.prg
+    Add an acceptance test for record numbers, aliases, CDX seeks and
+    memo visibility. The test currently fails before commit.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * include/letotxid.h
   * include/letocl.h
   * include/srvleto.h
