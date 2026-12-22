@@ -35,6 +35,7 @@ def main():
     ntx = os.environ.get("LETO_TEST_NTX") == "1"
     pt = os.environ.get("LETO_TEST_PT") == "1"
     cs = os.environ.get("LETO_TEST_CS") == "1"
+    utf8 = os.environ.get("LETO_TEST_UTF8") == "1"
     with disposable_directory() as work:
         project = ROOT / (work.name + ".hbp")
         server = None
@@ -62,11 +63,12 @@ def main():
             hbp = hbp.replace("-obin/letodb", "-o" + work.name + "/letodb_fault")
             hbp = hbp.replace("source/server/letofunc.c", work.name + "/fault.c")
             hbp = hbp.replace("source/server/letotxjournal_win.c", work.name + "/faultjournal.c")
-            if pt or cs:
+            if pt or cs or utf8:
                 server = (ROOT / "source/server/server.prg").read_text(encoding="utf-8")
                 (work / "ptserver.prg").write_text(
                     server + ("\nREQUEST HB_CODEPAGE_PTISO\n" if pt else "") +
-                    ("\nREQUEST HB_CODEPAGE_CS852\n" if cs else ""), encoding="utf-8")
+                    ("\nREQUEST HB_CODEPAGE_CS852\n" if cs else "") +
+                    ("\nREQUEST HB_CODEPAGE_UTF8EX\n" if utf8 else ""), encoding="utf-8")
                 hbp = hbp.replace("source/server/server.prg", work.name + "/ptserver.prg")
             project.write_text(hbp, encoding="utf-8")
             subprocess.run(["hbmk2", str(project)], cwd=ROOT, check=True)
@@ -84,12 +86,13 @@ def main():
                     "-L" + str(ROOT / "lib"), "-lrddleto", "-mt",
                     "-o" + str(work / (test + ".exe")),
                 ], cwd=ROOT, check=True)
-            if cs:
-                subprocess.run([
-                    "hbmk2", str(ROOT / "tests/test_transaction_collation.prg"),
-                    *(["-dTEST_NTX"] if ntx else []), "-L" + str(ROOT / "lib"),
-                    "-lrddleto", "-mt", "-o" + str(work / "test-collation.exe"),
-                ], cwd=ROOT, check=True)
+            for enabled, name in ((cs, "collation"), (utf8, "utf8")):
+                if enabled:
+                    subprocess.run([
+                        "hbmk2", str(ROOT / ("tests/test_transaction_" + name + ".prg")),
+                        *(["-dTEST_NTX"] if ntx else []), "-L" + str(ROOT / "lib"),
+                        "-lrddleto", "-mt", "-o" + str(work / ("test-" + name + ".exe")),
+                    ], cwd=ROOT, check=True)
             shutil.copy2(work / "letodb_fault.exe", work / "letodb.exe")
             data = work / "data"
             data.mkdir()
@@ -177,10 +180,11 @@ def main():
             subprocess.run([
                 str(work / "test_transaction_appends.exe"), str(port), "--disposable",
             ], cwd=work, check=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
-            if cs:
-                subprocess.run([
-                    str(work / "test-collation.exe"), str(port), "--disposable",
-                ], cwd=work, check=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+            for enabled, name in ((cs, "collation"), (utf8, "utf8")):
+                if enabled:
+                    subprocess.run([
+                        str(work / ("test-" + name + ".exe")), str(port), "--disposable",
+                    ], cwd=work, check=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
             if not ntx:
                 subprocess.run([
                     sys.executable, str(ROOT / "tests/run_transaction_isolation.py"),

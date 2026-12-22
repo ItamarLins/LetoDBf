@@ -33,7 +33,7 @@ PROCEDURE Main(cPort,cFlag)
       leto_File(addr+"txappend_test.ntx") .OR. leto_File(addr+"txappend_date.ntx") .OR. ;
       leto_File(addr+"txappend_flag.ntx") .OR. leto_File(addr+"txappend_name.ntx") .OR. ;
       leto_File(addr+"txappend_expr.ntx") .OR. leto_File(addr+"txappend_u.ntx") .OR. ;
-      leto_File(addr+"txnumexpr.ntx")
+      leto_File(addr+"txnumexpr.ntx") .OR. leto_File(addr+"txstr.ntx")
       leto_Disconnect()
       ErrorLevel(2)
       RETURN
@@ -50,6 +50,7 @@ PROCEDURE Main(cPort,cFlag)
    INDEX ON CNAME+CEND TO (addr+"txappend_expr.ntx") ADDITIVE
    INDEX ON Upper(CNAME) TO (addr+"txappend_u.ntx") ADDITIVE
    INDEX ON Abs(ID*10)+Int(VAL) TO (addr+"txnumexpr.ntx") ADDITIVE
+   INDEX ON Str(ID,6,0) TO (addr+"txstr.ntx") ADDITIVE
    OrdSetFocus(5)
    OrdSetFocus(1)
 #else
@@ -60,6 +61,7 @@ PROCEDURE Main(cPort,cFlag)
    INDEX ON CNAME+CEND TAG EXPR
    INDEX ON Upper(CNAME) TAG UPPERNAME
    INDEX ON Abs(ID*10)+Int(VAL) TAG NUMEXPR
+   INDEX ON Str(ID,6,0) TAG STRID
    OrdSetFocus("ID")
 #endif
    dbAppend(.F.)
@@ -76,6 +78,7 @@ PROCEDURE Main(cPort,cFlag)
    SET INDEX TO (addr+"txappend_expr.ntx") ADDITIVE
    SET INDEX TO (addr+"txappend_u.ntx") ADDITIVE
    SET INDEX TO (addr+"txnumexpr.ntx") ADDITIVE
+   SET INDEX TO (addr+"txstr.ntx") ADDITIVE
    OrdSetFocus(5)
    OrdSetFocus(1)
 #else
@@ -106,6 +109,15 @@ PROCEDURE Main(cPort,cFlag)
          WA->VAL:=30
          WA->CNAME:="Charlie"
          WA->(dbCommit())
+#ifdef TEST_NTX
+         WB->(OrdSetFocus("TXSTR"))
+#else
+         WB->(OrdSetFocus("STRID"))
+#endif
+         IF !RejectedIndex({|| WB->(dbSeek("     2"))})
+            OutStd("Unsupported expression was not rejected"+Chr(10))
+            ok:=.F.
+         ENDIF
 #ifdef TEST_NTX
          WB->(OrdSetFocus("TXNUMEXPR"))
 #else
@@ -401,6 +413,7 @@ PROCEDURE Main(cPort,cFlag)
       leto_FErase(addr+"txappend_expr.ntx")
       leto_FErase(addr+"txappend_u.ntx")
       leto_FErase(addr+"txnumexpr.ntx")
+      leto_FErase(addr+"txstr.ntx")
       leto_FErase(addr+"txappend_test.fpt")
       leto_FErase(addr+"txappend_test.dbt")
       leto_FErase(addr+"txappend_test.dbf")
@@ -416,3 +429,12 @@ STATIC FUNCTION AppendTestError(e)
    ErrorLevel(3)
    QUIT
    RETURN NIL
+
+STATIC FUNCTION RejectedIndex(bAction)
+   LOCAL old:=ErrorBlock({|e| Break(e)}), caught:=NIL
+   BEGIN SEQUENCE
+      Eval(bAction)
+   RECOVER USING caught
+   END SEQUENCE
+   ErrorBlock(old)
+   RETURN ValType(caught)=="O" .AND. caught:subCode==1000

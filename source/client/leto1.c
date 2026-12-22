@@ -76,6 +76,7 @@ static RDDFUNCS  s_letoSuper;
 static HB_BYTE   s_bTableType = DB_DBF_STD;
 
 static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea );
+static HB_BOOL leto_HasIndexedTransUpdates( LETOTABLE * pTable );
 static HB_ERRCODE leto_MoveTransFieldOrder( LETOAREAP pArea, int iDirection, HB_BOOL fBoundary );
 
 #ifndef LETO_NO_THREAD
@@ -515,10 +516,11 @@ static HB_ERRCODE letoFound( LETOAREAP pArea, HB_BOOL * pFound )
 static HB_BOOL leto_UnsupportedLockedNavigation( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
-   if( leto_HasLockedAppends( pTable ) &&
-       ( ( ( pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ) &&
-           ( ! pTable->pTagCurrent || ! leto_UseTransFieldOrder( pArea ) ) ) ||
-         ( pTable->pTagCurrent && ! leto_UseTransFieldOrder( pArea ) ) ) )
+   if( ( pTable->pTagCurrent && leto_HasIndexedTransUpdates( pTable ) &&
+         ! leto_UseTransFieldOrder( pArea ) ) ||
+       ( leto_HasLockedAppends( pTable ) &&
+         ! pTable->pTagCurrent &&
+         ( pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ) ) )
    {
       commonError( pArea, EG_UNSUPPORTED, 1000, 0, NULL, 0, NULL );
       return HB_TRUE;
@@ -922,15 +924,15 @@ static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea )
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    HB_BOOL fText = HB_FALSE;
 #if ! defined( __XHARBOUR__ )
-   /* Compare with the same codepage as the index. UTF-8 and custom
-      comparators need separate key encoding validation. */
+   /* Compare the fixed-width index bytes with the same Harbour codepage
+      used to evaluate the key, including UTF-8 codepages. */
    fText = pTag && pTag->cKeyType == 'C' && pArea->area.cdPage &&
            pArea->area.cdPage == HB_CDP_PAGE() &&
-           ! HB_CDP_ISUTF8( pArea->area.cdPage ) &&
            pTag->uiKeySize < LETO_MAX_KEY;
 #endif
    return pTag && ( pTag->cKeyType == 'N' || pTag->cKeyType == 'D' || pTag->cKeyType == 'L' || fText ) &&
-          ( pTag->uiFieldTag || leto_TransFieldExpression( pArea, pTag ) ) &&
+          ( pTag->uiFieldTag || ( pArea->area.cdPage == HB_CDP_PAGE() &&
+                                  leto_TransFieldExpression( pArea, pTag ) ) ) &&
           ! pTag->ForExpr && ! pTag->WhileExpr && ! pTag->fUniqueKey &&
           ! pTag->fCustom &&
           ( pArea->area.dbfi.fOptimized ? pArea->pTransFilter != NULL :

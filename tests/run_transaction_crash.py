@@ -43,10 +43,12 @@ def main():
         project = project.replace("source/server/letotxjournal.c", "faultjournal.c")
         pt = os.environ.get("LETO_TEST_PT") == "1"
         cs = os.environ.get("LETO_TEST_CS") == "1"
-        if pt or cs:
+        utf8 = os.environ.get("LETO_TEST_UTF8") == "1"
+        if pt or cs or utf8:
             server = (ROOT / "source/server/server.prg").read_text()
             (directory / "ptserver.prg").write_text(server + ("\nREQUEST HB_CODEPAGE_PTISO\n" if pt else "") +
-                                                       ("\nREQUEST HB_CODEPAGE_CS852\n" if cs else ""))
+                                                       ("\nREQUEST HB_CODEPAGE_CS852\n" if cs else "") +
+                                                       ("\nREQUEST HB_CODEPAGE_UTF8EX\n" if utf8 else ""))
             project = project.replace("source/server/server.prg", str(directory / "ptserver.prg"))
         (directory / "fault.hbp").write_text(project)
         subprocess.run(["hbmk2", str(directory / "fault.hbp")], cwd=ROOT, check=True)
@@ -65,13 +67,14 @@ def main():
              "-o" + str(directory / "test-appends")],
             cwd=ROOT, check=True,
         )
-        if cs:
-            subprocess.run(
-                ["hbmk2", str(ROOT / "tests/test_transaction_collation.prg"),
-                 *(["-dTEST_NTX"] if ntx else []), "-L" + str(ROOT / "lib"),
-                 "-lrddleto", "-mt", "-o" + str(directory / "test-collation")],
-                cwd=ROOT, check=True,
-            )
+        for enabled, name in ((cs, "collation"), (utf8, "utf8")):
+            if enabled:
+                subprocess.run(
+                    ["hbmk2", str(ROOT / ("tests/test_transaction_" + name + ".prg")),
+                     *(["-dTEST_NTX"] if ntx else []), "-L" + str(ROOT / "lib"),
+                     "-lrddleto", "-mt", "-o" + str(directory / ("test-" + name))],
+                    cwd=ROOT, check=True,
+                )
         data = directory / "data"
         data.mkdir()
         with socket.socket() as sock:
@@ -168,9 +171,10 @@ def main():
             run("verify-commit")
             subprocess.run([str(directory / "test-appends"), str(port), "--disposable"],
                            cwd=directory, check=True, timeout=60)
-            if cs:
-                subprocess.run([str(directory / "test-collation"), str(port), "--disposable"],
-                               cwd=directory, check=True, timeout=60)
+            for enabled, name in ((cs, "collation"), (utf8, "utf8")):
+                if enabled:
+                    subprocess.run([str(directory / ("test-" + name)), str(port), "--disposable"],
+                                   cwd=directory, check=True, timeout=60)
         finally:
             for sig in (signal.SIGTERM, signal.SIGKILL):
                 for pid in server_pids(executable, directory):

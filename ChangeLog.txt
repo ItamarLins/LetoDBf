@@ -4,6 +4,19 @@
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
+    Enable transactional text navigation with matching UTF-8 codepages.
+    Require matching client and area codepages for index expressions.
+    Reject unsupported index navigation while transaction images exist.
+  * tests/test_transaction_appends.prg
+  + tests/test_transaction_utf8.prg
+  * tests/run_transaction_crash.py
+  * tests/run_transaction_crash_windows.py
+  * docs/transaction-recovery-design.md
+    Compare UTF8EX pending and committed field and expression indexes
+    in CDX and NTX tests.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * source/client/leto1.c
     Use Harbour codepage comparisons for complex single-byte collations.
     Evaluate supported deterministic field expressions in transactional
     navigation, including nested numeric expressions.

@@ -83,19 +83,24 @@ aproximada, navegação nos dois sentidos, alteração de chave, commit e
 rollback. Chaves de texto usam a comparação da página de código Harbour da área,
 que deve coincidir com a página ativa do cliente. A comparação considera
 tabelas de ordenação, acentos e dígrafos conforme o RDD. Os testes cobrem
-PTISO e CS852, incluindo prefixos, escopos e navegação descendente.
+PTISO, CS852 e UTF8EX, incluindo prefixos, escopos e navegação descendente.
+O teste UTF8EX compara campos e expressões com a navegação do índice
+confirmado, usando texto acentuado e caracteres japoneses.
 
 Expressões locais podem combinar campos, literais, operadores aritméticos
 e lógicos e funções determinísticas selecionadas, como `UPPER`, `DTOS`,
 `ABS`, `INT`, `LEFT` e `IIF`. Filtros e escopos também participam da
 navegação. O teste cobre concatenação e expressões numéricas aninhadas.
 
-Macros, funções de usuário, referências a outras áreas, páginas UTF-8 e
-comparadores especiais ainda exigem validação específica. Ordens
-condicionais, únicas ou customizadas permanecem limitadas. Não se deve
+Macros, funções de usuário e referências a outras áreas ainda exigem
+validação específica. Outras páginas UTF-8 e comparadores personalizados
+precisam de testes próprios. Ordens
+condicionais, únicas ou customizadas permanecem limitadas. Quando há
+alterações pendentes, a navegação por uma ordem sem suporte gera erro
+`EG_UNSUPPORTED` para evitar resultados incompletos. Não se deve
 presumir isolamento completo nesses casos. Para executar as suítes com
 páginas de código específicas, defina `LETO_TEST_PT=1` e/ou
-`LETO_TEST_CS=1`. Use `LETO_TEST_NTX=1` para NTX.
+`LETO_TEST_CS=1` e `LETO_TEST_UTF8=1`. Use `LETO_TEST_NTX=1` para NTX.
 
 A proteção de manutenção registrada no servidor impede os comandos de
 manutenção suportados enquanto clientes atualizados mantêm transações
