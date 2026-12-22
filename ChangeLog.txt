@@ -3,6 +3,23 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * include/letotxid.h
+  * include/letocl.h
+  * include/srvleto.h
+  * source/client/leto1.c
+  * source/server/letofunc.c
+    Register active client transactions with updated servers and
+    exclude PACK, ZAP, reindex and tag destruction during registration.
+    Release registration on completion or disconnect. The maintenance
+    exclusion currently applies to all tables on the server.
+  * tests/test_transaction_isolation.prg
+  + tests/test_transaction_guard_disconnect.prg
+  + tests/run_transaction_guard_disconnect.py
+  * docs/transaction-visibility.md
+    Test concurrent maintenance and abrupt client disconnect.
+    Document legacy client and external access limitations.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * include/letocl.h
   * source/client/leto1.c
     Support nested transaction pairs. Commit only at the outermost

@@ -7829,6 +7829,40 @@ static HB_ERRCODE leto_InitTransIdentity( AREAP pArea, void * cargo )
    return HB_SUCCESS;
 }
 
+static HB_BOOL leto_TxGuardBegin( LETOCONNECTION * pConnection )
+{
+   HB_LONG lLen;
+   if( pConnection->fTxGuard )
+      return HB_FALSE;
+   lLen = leto_DataSendRecv( pConnection, LETO_TXGUARD_PROBE, sizeof( LETO_TXGUARD_PROBE ) - 1 );
+   if( ! lLen )
+      return HB_FALSE;
+   if( lLen != sizeof( LETO_TXGUARD_REPLY ) - 1 ||
+       memcmp( pConnection->szBuffer, LETO_TXGUARD_REPLY, sizeof( LETO_TXGUARD_REPLY ) - 1 ) )
+      return HB_TRUE;  /* legacy server */
+   /* A missing reply does not prove that the server rejected BEGIN. */
+   pConnection->fTxGuard = HB_TRUE;
+   if( leto_DataSendRecv( pConnection, LETO_TXGUARD_BEGIN, sizeof( LETO_TXGUARD_BEGIN ) - 1 ) != 4 ||
+       memcmp( pConnection->szBuffer, "++++", 4 ) )
+   {
+      pConnection->fMustResync = HB_TRUE;
+      return HB_FALSE;
+   }
+   return HB_TRUE;
+}
+
+static void leto_TxGuardEnd( LETOCONNECTION * pConnection )
+{
+   if( pConnection && ! pConnection->fTransActive && pConnection->fTxGuard )
+   {
+      if( leto_DataSendRecv( pConnection, LETO_TXGUARD_END, sizeof( LETO_TXGUARD_END ) - 1 ) == 4 &&
+          ! memcmp( pConnection->szBuffer, "++++", 4 ) )
+         pConnection->fTxGuard = HB_FALSE;
+      else
+         pConnection->fMustResync = HB_TRUE;  /* server releases the guard on disconnect */
+   }
+}
+
 static void LETO_BEGINTRANSACTION_impl( void );
 HB_FUNC( LETO_BEGINTRANSACTION )
 {
@@ -7876,6 +7910,14 @@ static void LETO_BEGINTRANSACTION_impl( void )
       }
 #endif
       hb_rddIterateWorkAreas( leto_InitTransIdentity, ( void * ) pConnection );
+      if( ! leto_TxGuardBegin( pConnection ) )
+      {
+         if( leto_CheckArea( pArea ) )
+            commonError( pArea, EG_SYNTAX, 1031, 0, NULL, 0, NULL );
+         else
+            hb_errRT_BASE( EG_SYNTAX, 1031, NULL, HB_ERR_FUNCNAME, 0 );
+         return;
+      }
       ++pConnection->ullTransEpoch;
       ++pConnection->ullTransRevision;
       pConnection->fTransActive = HB_TRUE;
@@ -8002,12 +8044,13 @@ HB_FUNC( LETO_ROLLBACK )
    }
    else
    {
-   if( pConnection && pConnection->fTransActive )
-      hb_rddIterateWorkAreas( leto_MarkTransAreas, pConnection );
+      if( pConnection && pConnection->fTransActive )
+         hb_rddIterateWorkAreas( leto_MarkTransAreas, pConnection );
       LETO_ROLLBACK_impl();
       if( pConnection && ! pConnection->fTransActive )
          leto_SqlReleaseAreas( pConnection );
    }
+   leto_TxGuardEnd( pConnection );
    hb_rddSelectWorkAreaNumber( iOldArea );
    leto_TraceFn( "leto_rollback" );
    leto_mtxUnlock();
@@ -8081,6 +8124,7 @@ HB_FUNC( LETO_COMMITTRANSACTION )
          hb_itemReturnRelease( pResult );
       }
    }
+   leto_TxGuardEnd( pConnection );
    hb_rddSelectWorkAreaNumber( iOldArea );
    leto_TraceFn( "leto_committransaction" );
    leto_mtxUnlock();

@@ -15,7 +15,7 @@ STATIC FUNCTION Signal(cDir,cName)
    RETURN MemoWrit(cDir+"/"+cName,"ready")
 
 PROCEDURE Main(cPort,cFlag,cRole,cDir)
-   LOCAL addr, ok:=.T., owned:=.F., found
+   LOCAL addr, ok:=.T., owned:=.F., guardOwned:=.F., found
    IF Val(cPort)<20000 .OR. Val(cPort)>65534 .OR. cFlag!="--disposable" .OR. Empty(cDir)
       ErrorLevel(2)
       RETURN
@@ -97,8 +97,22 @@ PROCEDURE Main(cPort,cFlag,cRole,cDir)
       IF ok
          dbUseArea(.T.,"LETO",addr+"txisolation_test.dbf","R",.T.,.T.)
          OrdSetFocus("ID")
+         IF leto_File(addr+"txguard_other.dbf") .OR. leto_File(addr+"txguard_other.cdx")
+            ok:=.F.
+         ELSE
+            dbCreate(addr+"txguard_other.dbf",{{"ID","N",6,0}},"LETO")
+            guardOwned:=.T.
+            dbUseArea(.T.,"LETO",addr+"txguard_other.dbf","GUARDTEST",.F.,.F.)
+            INDEX ON ID TAG ID
+            /* Another connection has an active transaction. */
+            IF GUARDTEST->(OrdDestroy("ID"))
+               OutStd("Maintenance was allowed during transaction"+Chr(10))
+               ok:=.F.
+            ENDIF
+            dbSelectArea("R")
+         ENDIF
          dbSeek(1)
-         ok:=Found() .AND. FieldGet(2)==10
+         ok:=ok .AND. Found() .AND. FieldGet(2)==10
          found:=dbSeek(2)
          ok:=ok .AND. ! found .AND. RecCount()==1
          Signal(cDir,"read_pending")
@@ -129,6 +143,15 @@ PROCEDURE Main(cPort,cFlag,cRole,cDir)
             ok:=.F.
          ENDIF
          dbCloseArea()
+         IF guardOwned
+            IF ! GUARDTEST->(OrdDestroy("ID"))
+               OutStd("Maintenance remained blocked"+Chr(10))
+               ok:=.F.
+            ENDIF
+            GUARDTEST->(dbCloseArea())
+            leto_FErase(addr+"txguard_other.cdx")
+            leto_FErase(addr+"txguard_other.dbf")
+         ENDIF
          Signal(cDir,"read_rolled_back")
       ENDIF
    ELSE

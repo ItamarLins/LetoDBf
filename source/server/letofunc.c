@@ -187,6 +187,24 @@ static PHB_ITEM  s_pTransAppRecNo = NULL;
    #define HB_GC_UNLOCKA()  hb_threadLeaveCriticalSection( &pAStru->pTStru->pGlobe->pMutex )
 #endif
 
+/* Serialize transaction registration against destructive maintenance. */
+static HB_CRITICAL_NEW( s_TxGuardMtx );
+static HB_ULONG s_ulTxGuardUsers = 0;
+static __thread int s_iHeldTxGuard = 0;
+#define TXGUARD_LOCK()   do { hb_threadEnterCriticalSection( &s_TxGuardMtx ); s_iHeldTxGuard++; } while( 0 )
+#define TXGUARD_UNLOCK() do { s_iHeldTxGuard--; hb_threadLeaveCriticalSection( &s_TxGuardMtx ); } while( 0 )
+
+static void leto_TxGuardEnd( PUSERSTRU pUStru )
+{
+   TXGUARD_LOCK();
+   if( pUStru->bTransGuard )
+   {
+      pUStru->bTransGuard = HB_FALSE;
+      --s_ulTxGuardUsers;
+   }
+   TXGUARD_UNLOCK();
+}
+
 /* transaction statistic quick mutex */
 #if defined( HB_SPINLOCK_INIT ) && ! defined( HB_HELGRIND_FRIENDLY )
    static HB_SPINLOCK_T s_TransMtx = HB_SPINLOCK_INIT;
@@ -218,6 +236,8 @@ static __thread int s_iHeldT = 0, s_iHeldU = 0;   /* locks held by this thread: 
 /* called after an internal error ended a request: give back what the failing thread still holds */
 void leto_ReleaseHeldLocks( void )
 {
+   while( s_iHeldTxGuard > 0 )
+      TXGUARD_UNLOCK();
    while( s_iHeldT > 0 )
       HB_GC_UNLOCKT();
    while( s_iHeldU > 0 )
@@ -4370,6 +4390,7 @@ void leto_CloseUS( PUSERSTRU pUStru )
    }
 
    leto_CloseAll4Us( pUStru );  /* HB_GC_LOCKU() in leto_FindUserStru() leto_wUsLog( NULL ) */
+   leto_TxGuardEnd( pUStru );
 
    if( pUStru->pBufCrypt )
    {
@@ -20356,6 +20377,35 @@ HB_BOOL leto_ParseCommand( PUSERSTRU pUStru )
 {
    const unsigned int iCmd = *pUStru->pBuffer - LETOCMD_OFFSET;
    if( iCmd == LETOCMD_rddinfo - LETOCMD_OFFSET &&
+       ( ( pUStru->ulDataLen == sizeof( LETO_TXGUARD_PROBE ) - 1 &&
+           ! memcmp( pUStru->pBuffer, LETO_TXGUARD_PROBE, sizeof( LETO_TXGUARD_PROBE ) - 1 ) ) ||
+         ( pUStru->ulDataLen == sizeof( LETO_TXGUARD_BEGIN ) - 1 &&
+           ( ! memcmp( pUStru->pBuffer, LETO_TXGUARD_BEGIN, sizeof( LETO_TXGUARD_BEGIN ) - 1 ) ||
+             ! memcmp( pUStru->pBuffer, LETO_TXGUARD_END, sizeof( LETO_TXGUARD_END ) - 1 ) ) ) ) )
+   {
+      if( letoGetUStru() != pUStru )
+         leto_SendAnswer( pUStru, szErrAcc, 4 );
+      else if( ! memcmp( pUStru->pBuffer, LETO_TXGUARD_PROBE, sizeof( LETO_TXGUARD_PROBE ) - 1 ) )
+         leto_SendAnswer( pUStru, LETO_TXGUARD_REPLY, sizeof( LETO_TXGUARD_REPLY ) - 1 );
+      else if( ! memcmp( pUStru->pBuffer, LETO_TXGUARD_BEGIN, sizeof( LETO_TXGUARD_BEGIN ) - 1 ) )
+      {
+         TXGUARD_LOCK();
+         if( ! pUStru->bTransGuard )
+         {
+            pUStru->bTransGuard = HB_TRUE;
+            ++s_ulTxGuardUsers;
+         }
+         TXGUARD_UNLOCK();
+         leto_SendAnswer( pUStru, szOk, 4 );
+      }
+      else
+      {
+         leto_TxGuardEnd( pUStru );
+         leto_SendAnswer( pUStru, szOk, 4 );
+      }
+      return HB_TRUE;
+   }
+   if( iCmd == LETOCMD_rddinfo - LETOCMD_OFFSET &&
        pUStru->ulDataLen == sizeof( LETO_TXID_PROBE ) - 1 &&
        ! memcmp( pUStru->pBuffer, LETO_TXID_PROBE, sizeof( LETO_TXID_PROBE ) - 1 ) )
    {
@@ -20399,7 +20449,20 @@ HB_BOOL leto_ParseCommand( PUSERSTRU pUStru )
             return HB_FALSE;
          }
 
-         ( *s_cmdSet[ iCmd ] )( pUStru, ptrPar );
+         if( iCmd == LETOCMD_pack - LETOCMD_OFFSET ||
+             iCmd == LETOCMD_zap - LETOCMD_OFFSET ||
+             ( iCmd == LETOCMD_ord - LETOCMD_OFFSET &&
+               ( ! strncmp( ptrPar, "03;", 3 ) || ! strncmp( ptrPar, "13;", 3 ) ) ) )
+         {
+            TXGUARD_LOCK();
+            if( s_ulTxGuardUsers )
+               leto_SendAnswer( pUStru, szErr101, 4 );
+            else
+               ( *s_cmdSet[ iCmd ] )( pUStru, ptrPar );
+            TXGUARD_UNLOCK();
+         }
+         else
+            ( *s_cmdSet[ iCmd ] )( pUStru, ptrPar );
 
          /* release workarea lastly here, if not already done */
          if( pUStru->pCurAStru )

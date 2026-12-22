@@ -126,11 +126,22 @@ alterações ao servidor. O commit externo confirma o buffer. Um rollback
 em qualquer nível cancela toda a transação. Não há savepoints.
 
 Durante a transação, o RDD LETO rejeita `PACK`, `ZAP`, reindexação e
-exclusão de tags com subcódigo 1031. Essa proteção vale para a conexão
-que iniciou a transação. O servidor ainda não conhece o estado das
-transações armazenadas nos clientes e não impede manutenção por outra
-conexão com acesso exclusivo.
+exclusão de tags com subcódigo 1031.
+
+Clientes e servidores atualizados também registram a transação no servidor.
+Enquanto houver uma transação registrada, o servidor rejeita esses comandos
+de manutenção de outras conexões. A proteção é global e inclui tabelas não
+envolvidas. O registro é removido ao finalizar a transação ou desconectar.
+Clientes antigos não registram transações e não recebem essa garantia.
+Operações diretas por UDF ou acesso externo aos arquivos exigem controles
+adicionais.
 
 O teste `tests/test_transaction_rules.prg` cobre aninhamento, rollback
 e essas operações. Compile com `hbmk2 tests/test_transaction_rules.prg -mt -iinclude -Llib -lrddleto -o/tmp/letodb-tx-rules`
 e execute com a porta do servidor descartável e `--disposable`.
+
+O teste de isolamento também verifica a rejeição de exclusão de tag por
+outra conexão. Para testar a liberação após queda do cliente, compile
+`tests/test_transaction_guard_disconnect.prg` e execute com
+`python3 tests/run_transaction_guard_disconnect.py EXECUTAVEL PORTA --disposable`.
+Essa liberação não recupera alterações físicas de uma transação interrompida.
