@@ -47,6 +47,9 @@
 
 #include "letotxid.h"
 #include "rddleto.h"
+#if ! defined( __XHARBOUR__ )
+#include "hbapicdp.h"
+#endif
 
 #define SUPERTABLE   ( &s_letoSuper )
 
@@ -814,18 +817,50 @@ static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
    LETOTAGINFO * pTag = pTable->pTagCurrent;
-   return pTag && ( pTag->cKeyType == 'N' || pTag->cKeyType == 'D' || pTag->cKeyType == 'L' ) && pTag->uiFieldTag &&
+   HB_BOOL fText = HB_FALSE;
+#if ! defined( __XHARBOUR__ )
+   /* Text keys can be merged only when their bytes have the same ordering
+      on both sides. Other codepages may use a different index collation. */
+   fText = pTag && pTag->cKeyType == 'C' && pArea->area.cdPage &&
+           pArea->area.cdPage == HB_CDP_PAGE() && HB_CDP_ISBINSORT( pArea->area.cdPage );
+#endif
+   return pTag && ( pTag->cKeyType == 'N' || pTag->cKeyType == 'D' || pTag->cKeyType == 'L' || fText ) && pTag->uiFieldTag &&
           ! pTag->ForExpr && ! pTag->WhileExpr && ! pTag->fUniqueKey &&
           ! pTag->fCustom && ! pTag->pTopScopeAsString && ! pTag->pBottomScopeAsString &&
           ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText &&
           leto_HasIndexedTransUpdates( pTable );
 }
 
-/* Compare regular CDX keys, using the record number to order duplicates. */
+/* An index seek matches the supplied prefix of a fixed-width character key. */
+static int leto_TransSeekCompare( LETOTAGINFO * pTag, PHB_ITEM pValue, PHB_ITEM pKey )
+{
+   if( pTag->cKeyType == 'C' && HB_IS_STRING( pValue ) && HB_IS_STRING( pKey ) )
+   {
+      HB_SIZE nValue = hb_itemGetCLen( pValue ), nKey = hb_itemGetCLen( pKey );
+      int iCmp;
+      if( nKey > pTag->uiKeySize ) nKey = pTag->uiKeySize;
+      if( nValue > pTag->uiKeySize ) nValue = pTag->uiKeySize;
+      iCmp = memcmp( hb_itemGetCPtr( pValue ), hb_itemGetCPtr( pKey ), nValue < nKey ? nValue : nKey );
+      return iCmp ? iCmp : nValue < nKey ? -1 : 0;
+   }
+   return leto_ItmCompare( pValue, pKey, HB_TRUE );
+}
+
+/* Compare regular field keys, using the record number to order duplicates. */
 static int leto_TransFieldCompare( LETOTAGINFO * pTag, PHB_ITEM pLeft, HB_ULONG ulLeft,
                                      PHB_ITEM pRight, HB_ULONG ulRight )
 {
-   int iCmp = leto_ItmCompare( pLeft, pRight, HB_TRUE );
+   int iCmp;
+   if( pTag->cKeyType == 'C' && HB_IS_STRING( pLeft ) && HB_IS_STRING( pRight ) )
+   {
+      HB_SIZE nLeft = hb_itemGetCLen( pLeft ), nRight = hb_itemGetCLen( pRight );
+      if( nLeft > pTag->uiKeySize ) nLeft = pTag->uiKeySize;
+      if( nRight > pTag->uiKeySize ) nRight = pTag->uiKeySize;
+      iCmp = memcmp( hb_itemGetCPtr( pLeft ), hb_itemGetCPtr( pRight ), nLeft < nRight ? nLeft : nRight );
+      if( ! iCmp && nLeft != nRight ) iCmp = nLeft < nRight ? -1 : 1;
+   }
+   else
+      iCmp = leto_ItmCompare( pLeft, pRight, HB_TRUE );
    if( ! iCmp )
       iCmp = ulLeft < ulRight ? -1 : ulLeft > ulRight ? 1 : 0;
    return pTag->fUsrAscend ? iCmp : -iCmp;
@@ -862,7 +897,13 @@ static HB_ERRCODE leto_MoveTransFieldOrder( LETOAREAP pArea, int iDirection, HB_
       uiKeyLen = leto_KeyToStr( pArea, szKey, pTag->cKeyType, pCurrent, pTag->uiKeySize );
       err = LetoDbSeek( pTable, szKey, uiKeyLen, HB_TRUE, iDirection < 0 );
       if( err == HB_SUCCESS && iDirection < 0 && ! pTable->fFound )
-         err = pTable->fEof ? LetoDbGoBottom( pTable ) : LetoDbSkip( pTable, -1 );
+      {
+         if( pTable->fEof )
+            err = LetoDbGoBottom( pTable );
+         else if( leto_TransFieldCompare( pTag, leto_KeyEval( pArea, pTag ), pTable->ulRecNo,
+                                          pCurrent, ulCurrent ) >= 0 )
+            err = LetoDbSkip( pTable, -1 );
+      }
    }
    while( err == HB_SUCCESS && ! pTable->fEof && ! pTable->fBof )
    {
@@ -928,28 +969,34 @@ static HB_ERRCODE leto_SeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey, HB_B
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
    HB_ULONG i, ulMatch = 0;
+   PHB_ITEM pMatchKey;
    char szKey[ LETO_MAX_KEY ];
    HB_USHORT uiKeyLen = leto_KeyToStr( pArea, szKey, pTag->cKeyType, pKey, pTag->uiKeySize );
-   HB_BOOL fLowest = pTag->fUsrAscend != fFindLast;
 
    /* Start with the server index. If its candidate was changed away from
       this key, advance through the old equal-key entries. */
    if( LetoDbSeek( pTable, szKey, uiKeyLen, HB_FALSE, fFindLast ) != HB_SUCCESS )
       return HB_FAILURE;
+   pMatchKey = hb_itemNew( NULL );
    if( pTable->fFound )
    {
       while( ! pTable->fEof && ! pTable->fBof )
       {
-         if( !( hb_setGetDeleted() && pTable->fDeleted ) &&
-             leto_ItmCompare( leto_KeyEval( pArea, pTag ), pKey, HB_TRUE ) == 0 )
+         if( ! leto_HasTransRecord( pTable, pTable->ulRecNo ) &&
+             !( hb_setGetDeleted() && pTable->fDeleted ) &&
+             leto_TransSeekCompare( pTag, leto_KeyEval( pArea, pTag ), pKey ) == 0 )
          {
             ulMatch = pTable->ulRecNo;
+            hb_itemCopy( pMatchKey, leto_KeyEval( pArea, pTag ) );
             break;
          }
          if( ! leto_HasTransRecord( pTable, pTable->ulRecNo ) )
             break;
          if( LetoDbSkip( pTable, fFindLast ? -1 : 1 ) != HB_SUCCESS )
+         {
+            hb_itemRelease( pMatchKey );
             return HB_FAILURE;
+         }
       }
    }
    /* Buffered records can also have entered the key range since the
@@ -958,17 +1005,28 @@ static HB_ERRCODE leto_SeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey, HB_B
    {
       TRANSACTLIST * pEntry = &pConnection->pTransList[ i ];
       HB_ULONG ulRec = pEntry->ulRecNo;
-      if( ( pEntry->hTable == pTable->hTable ||
-            ( pTable->ullTableIdentity && pEntry->ullTableIdentity == pTable->ullTableIdentity ) ) &&
-          ( ! ulMatch || ( fLowest ? ulRec < ulMatch : ulRec > ulMatch ) ) )
+      if( pEntry->hTable == pTable->hTable ||
+          ( pTable->ullTableIdentity && pEntry->ullTableIdentity == pTable->ullTableIdentity ) )
       {
          if( LetoDbGoTo( pTable, ulRec ) != HB_SUCCESS )
+         {
+            hb_itemRelease( pMatchKey );
             return HB_FAILURE;
+         }
          if( !( hb_setGetDeleted() && pTable->fDeleted ) &&
-             leto_ItmCompare( leto_KeyEval( pArea, pTag ), pKey, HB_TRUE ) == 0 )
-            ulMatch = ulRec;
+             leto_TransSeekCompare( pTag, leto_KeyEval( pArea, pTag ), pKey ) == 0 )
+         {
+            PHB_ITEM pValue = leto_KeyEval( pArea, pTag );
+            int iCmp = ulMatch ? leto_TransFieldCompare( pTag, pValue, ulRec, pMatchKey, ulMatch ) : 0;
+            if( ! ulMatch || ( fFindLast ? iCmp > 0 : iCmp < 0 ) )
+            {
+               ulMatch = ulRec;
+               hb_itemCopy( pMatchKey, pValue );
+            }
+         }
       }
    }
+   hb_itemRelease( pMatchKey );
    if( LetoDbGoTo( pTable, ulMatch ) != HB_SUCCESS )
       return HB_FAILURE;
    pTable->fFound = ulMatch != 0;
@@ -994,7 +1052,7 @@ static HB_ERRCODE leto_SoftSeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey )
           !( hb_setGetDeleted() && pTable->fDeleted ) )
       {
          PHB_ITEM pValue = leto_KeyEval( pArea, pTag );
-         int iCmp = leto_ItmCompare( pValue, pKey, HB_TRUE );
+         int iCmp = leto_TransSeekCompare( pTag, pValue, pKey );
          if( pTag->fUsrAscend ? iCmp > 0 : iCmp < 0 )
          {
             ulBest = pTable->ulRecNo;
@@ -1016,7 +1074,7 @@ static HB_ERRCODE leto_SoftSeekTransFieldField( LETOAREAP pArea, PHB_ITEM pKey )
          if( err != HB_SUCCESS || ( hb_setGetDeleted() && pTable->fDeleted ) )
             continue;
          pValue = leto_KeyEval( pArea, pTag );
-         iCmp = leto_ItmCompare( pValue, pKey, HB_TRUE );
+         iCmp = leto_TransSeekCompare( pTag, pValue, pKey );
          if( ( pTag->fUsrAscend ? iCmp > 0 : iCmp < 0 ) &&
              ( ! ulBest || leto_TransFieldCompare( pTag, pValue, pEntry->ulRecNo, pBest, ulBest ) < 0 ) )
          {

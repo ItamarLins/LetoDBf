@@ -3,6 +3,17 @@
 */
 
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+  * source/client/leto1.c
+    Merge pending character field keys for binary sorting with matching
+    codepages. Correct reverse navigation and select matching prefix
+    keys in index order.
+  * tests/test_transaction_appends.prg
+    Cover text prefix seeks, soft seeks, reverse navigation and
+    pending key changes for NTX and CDX.
+  * docs/transaction-recovery-design.md
+    Document character key restrictions.
+
+2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   * tests/test_transaction_appends.prg
   * tests/run_transaction_crash.py
   * tests/run_transaction_crash_windows.py

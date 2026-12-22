@@ -80,8 +80,11 @@ Para DBFNTX, abra todos os índices usados com `SET INDEX TO` em cada área.
 Os testes de inserções pendentes validam chaves de campo numéricas, de data
 e lógicas em NTX e CDX. Para chaves numéricas, cobrem busca exata e
 aproximada, navegação nos dois sentidos, alteração de chave, commit e
-rollback. Ordens por expressões, filtros, escopos e outros tipos de chave
-exigem validação específica.
+rollback. Chaves de texto de campo são suportadas quando a página de
+código do cliente e da área é a mesma e usa ordenação binária. A busca
+considera prefixos e a navegação combina registros confirmados e pendentes.
+Outras regras de ordenação, ordens por expressões, filtros e escopos exigem
+implementação e validação específicas.
 
 A proteção de manutenção registrada no servidor impede os comandos de
 manutenção suportados enquanto clientes atualizados mantêm transações
