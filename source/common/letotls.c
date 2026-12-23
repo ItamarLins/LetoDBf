@@ -7,6 +7,7 @@
 #include <openssl/err.h>
 #include <openssl/x509v3.h>
 #include <openssl/crypto.h>
+#include <sys/stat.h>
 #if defined( HB_OS_WIN )
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -194,7 +195,7 @@ static int leto_tlsHandshake( SSL * ssl, HB_SOCKET socket, int server, int timeo
    return result;
 }
 
-static SSL_CTX * leto_tlsContext( int server )
+static SSL_CTX * leto_tlsContextCreate( int server )
 {
    SSL_CTX * ctx = SSL_CTX_new( server ? TLS_server_method() : TLS_client_method() );
    if( ! ctx )
@@ -226,6 +227,102 @@ static SSL_CTX * leto_tlsContext( int server )
 fail:
    SSL_CTX_free( ctx );
    return NULL;
+}
+
+typedef struct
+{
+   SSL_CTX * ctx;
+   char * firstPath;
+   char * secondPath;
+   struct stat firstStat;
+   struct stat secondStat;
+} LETO_TLS_CONTEXT_CACHE;
+
+static CRYPTO_ONCE s_contextOnce = CRYPTO_ONCE_STATIC_INIT;
+static CRYPTO_RWLOCK * s_contextLock;
+static LETO_TLS_CONTEXT_CACHE s_contextCache[ 2 ];
+
+static void leto_tlsContextInit( void )
+{
+   s_contextLock = CRYPTO_THREAD_lock_new();
+}
+
+static int leto_tlsSameFile( const struct stat * a, const struct stat * b )
+{
+   return a->st_dev == b->st_dev && a->st_ino == b->st_ino &&
+          a->st_mode == b->st_mode && a->st_size == b->st_size &&
+          a->st_mtime == b->st_mtime
+#if defined( __linux__ )
+          && a->st_mtim.tv_nsec == b->st_mtim.tv_nsec
+#endif
+          ;
+}
+
+/* Share immutable contexts. Each caller receives its own reference.
+ * System trust stores are loaded per connection because their paths and
+ * contents are controlled outside LetoDBf.
+ */
+static SSL_CTX * leto_tlsContext( int server )
+{
+   const char * first = getenv( server ? "LETO_TLS_CERT" : "LETO_TLS_CA" );
+   const char * second = server ? getenv( "LETO_TLS_KEY" ) : NULL;
+   LETO_TLS_CONTEXT_CACHE * cache;
+   struct stat firstStat, secondStat, checkFirst, checkSecond;
+   SSL_CTX * result = NULL;
+
+   if( ! first || ! *first || ( server && ( ! second || ! *second ) ) )
+      return leto_tlsContextCreate( server );
+   if( ! CRYPTO_THREAD_run_once( &s_contextOnce, leto_tlsContextInit ) ||
+       ! s_contextLock || ! CRYPTO_THREAD_write_lock( s_contextLock ) )
+      return NULL;
+
+   cache = &s_contextCache[ server ? 1 : 0 ];
+   if( stat( first, &firstStat ) != 0 || ( server && stat( second, &secondStat ) != 0 ) )
+      goto invalidate;
+   if( cache->ctx && strcmp( cache->firstPath, first ) == 0 &&
+       ( ! server || strcmp( cache->secondPath, second ) == 0 ) &&
+       leto_tlsSameFile( &cache->firstStat, &firstStat ) &&
+       ( ! server || leto_tlsSameFile( &cache->secondStat, &secondStat ) ) )
+   {
+      if( SSL_CTX_up_ref( cache->ctx ) )
+         result = cache->ctx;
+      goto done;
+   }
+
+invalidate:
+   SSL_CTX_free( cache->ctx );
+   cache->ctx = NULL;
+   if( cache->firstPath )
+      hb_xfree( cache->firstPath );
+   if( cache->secondPath )
+      hb_xfree( cache->secondPath );
+   cache->firstPath = cache->secondPath = NULL;
+
+   if( stat( first, &firstStat ) != 0 || ( server && stat( second, &secondStat ) != 0 ) )
+      goto done;
+   result = leto_tlsContextCreate( server );
+   if( ! result )
+      goto done;
+   if( stat( first, &checkFirst ) != 0 || ! leto_tlsSameFile( &firstStat, &checkFirst ) ||
+       ( server && ( stat( second, &checkSecond ) != 0 ||
+                     ! leto_tlsSameFile( &secondStat, &checkSecond ) ) ) ||
+       ! SSL_CTX_up_ref( result ) )
+   {
+      SSL_CTX_free( result );
+      result = NULL;
+      goto done;
+   }
+   cache->ctx = result;
+   cache->firstPath = hb_strdup( first );
+   cache->firstStat = firstStat;
+   if( server )
+   {
+      cache->secondPath = hb_strdup( second );
+      cache->secondStat = secondStat;
+   }
+done:
+   CRYPTO_THREAD_unlock( s_contextLock );
+   return result;
 }
 
 void * leto_tlsConnect( HB_SOCKET socket, const char * host, int timeout )

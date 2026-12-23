@@ -380,60 +380,64 @@ static void leto_acc_read( const char * szFilename )
 
 HB_BOOL leto_acc_find( PUSERSTRU pUStru, const char * szPass )
 {
-   const char * szUser = ( char * ) pUStru->szUsername;
-   const char * szRet = NULL;
-   HB_USHORT    uiLen = ( HB_USHORT ) strlen( szUser );
+   const char * szUser = ( const char * ) pUStru->szUsername;
+   HB_SIZE      nUserLen = szUser ? strlen( szUser ) : 0;
+   HB_USHORT    uiPassLen = 0;
+   char *       szStored = NULL;
+   char         szAccess[ 2 ] = { 0, 0 };
+   HB_BOOL      fFound = HB_FALSE, fAccepted = HB_FALSE;
    PACCSTRU     pacc;
+   int          i;
 
-   if( s_acc && uiLen )
+   if( ! nUserLen || nUserLen > LETO_MAX_USERNAME || ! szPass )
+      return HB_FALSE;
+
+   /* Take a snapshot while the account list is protected. Decryption and
+    * password comparison do not need to hold the account-list lock.
+    */
+   HB_GC_LOCKA();
+   for( i = 0, pacc = s_acc; pacc && i < s_uiAccCurr; i++, pacc++ )
    {
-      HB_BOOL fRes = HB_FALSE;
-      int     i;
-
-      HB_GC_LOCKA();
-
-      for( i = 0, pacc = s_acc; i < s_uiAccCurr; i++, pacc++ )
+      if( nUserLen == pacc->uiUslen && ! strncmp( szUser, pacc->szUser, nUserLen ) )
       {
-         if( uiLen == pacc->uiUslen && ! strncmp( szUser, pacc->szUser, uiLen ) )
+         fFound = HB_TRUE;
+         uiPassLen = pacc->uiPasslen;
+         memcpy( szAccess, pacc->szAccess, sizeof( szAccess ) );
+         if( uiPassLen )
          {
-            fRes = HB_TRUE;
-            if( pacc->uiPasslen )
-            {
-               char *   pBuf = ( char * ) hb_xgrab( ( pacc->uiPasslen / 2 ) + 1 );
-               HB_ULONG ulLen = 0;
-
-               leto_hexchar2byte( pacc->szPass, pacc->uiPasslen, pBuf );
-               leto_cryptReset( HB_TRUE );
-               leto_decrypt( pBuf, pacc->uiPasslen / 2, pBuf, &ulLen, __RANDOM_STRING__, HB_TRUE );
-               leto_cryptReset( HB_TRUE );
-
-               if( ulLen && ! strncmp( szPass, pBuf, ulLen ) && ulLen == strlen( szPass ) )
-                  szRet = pacc->szAccess;
-
-               memset( pBuf, 0, pacc->uiPasslen / 2 );  /* bye bye */
-               hb_xfree( pBuf );
-            }
-            else
-               szRet = pacc->szAccess;
-            break;
+            szStored = ( char * ) hb_xgrab( uiPassLen + 1 );
+            memcpy( szStored, pacc->szPass, uiPassLen );
+            szStored[ uiPassLen ] = '\0';
          }
+         break;
       }
-
-      HB_GC_UNLOCKA();
-
-      if( ! fRes && iDebugMode() > 0 )
-         leto_writelog( NULL, -1, "INFO: unknown user %s access denied", szUser );
-      else if( ! szRet && iDebugMode() > 0 )
-         leto_writelog( NULL, -1, "INFO: user %s : wrong password, access denied", szUser );
    }
+   HB_GC_UNLOCKA();
 
-   if( szRet )
+   if( fFound && ! uiPassLen )
+      fAccepted = HB_TRUE;
+   else if( szStored )
    {
-      memcpy( pUStru->szAccess, szRet, 2 );
-      return HB_TRUE;
+      HB_ULONG ulLen = 0;
+      char * pBuf = ( char * ) hb_xgrab( ( uiPassLen / 2 ) + 1 );
+
+      leto_hexchar2byte( szStored, uiPassLen, pBuf );
+      leto_cryptReset( HB_TRUE );
+      leto_decrypt( pBuf, uiPassLen / 2, pBuf, &ulLen, __RANDOM_STRING__, HB_TRUE );
+      leto_cryptReset( HB_TRUE );
+      if( ulLen && ulLen == strlen( szPass ) && ! strncmp( szPass, pBuf, ulLen ) )
+         fAccepted = HB_TRUE;
+      memset( pBuf, 0, uiPassLen / 2 );
+      hb_xfree( pBuf );
+      hb_xfree( szStored );
    }
 
-   return HB_FALSE;
+   if( ! fAccepted && iDebugMode() > 0 )
+      leto_writelog( NULL, -1, fFound ? "INFO: user %s : wrong password, access denied" :
+                     "INFO: unknown user %s access denied", szUser );
+   if( fAccepted )
+      memcpy( pUStru->szAccess, szAccess, sizeof( szAccess ) );
+   return fAccepted;
 }
 
 static HB_BOOL leto_acc_add( const char * szUser, const char * szPass, const char * szAccess )

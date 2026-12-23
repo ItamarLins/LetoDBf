@@ -3,6 +3,20 @@
 */
 
 2026-12-23  Itamar Lins
+  % source/common/letotls.c
+    ; Reuse TLS contexts for explicit certificate, key and CA files.
+    ; Reload contexts when file metadata changes. System trust stores
+      continue to be loaded per connection.
+  % source/server/letoacc.c
+    ; Snapshot account data under the account lock and perform
+      password decryption and comparison after releasing the lock.
+  * docs/transporte-tls.md
+    ; Linux tests passed for certificate and CA reload, valid and
+      invalid logins, and 32 concurrent checks in both modes.
+    ; Five local rounds reduced median connection and disconnection
+      time from 26.20 ms to 25.05 ms.
+
+2026-12-23  Itamar Lins
   * source/client/leto1.c, source/client/letocl.c, source/client/letomgmn.c
   * source/server/leto_2.c, source/server/letoacc.c, source/server/letofunc.c
   * source/common/letotls.c, include/funcleto.h, include/letotls.h

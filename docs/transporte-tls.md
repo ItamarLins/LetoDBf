@@ -35,6 +35,12 @@ usar um endereço presente nele.
 Não há fallback automático. Certificados inválidos, nomes incorretos
 e ausência de chave ou certificado no servidor impedem a conexão.
 
+Os contextos TLS são reutilizados quando os caminhos e os metadados dos
+arquivos de certificado, chave ou CA permanecem iguais. Alterações
+invalidam o contexto para novas conexões. Conexões existentes continuam
+usando a sessão já estabelecida. A cadeia de confiança padrão do sistema
+é carregada a cada conexão quando `LETO_TLS_CA` não está definido.
+
 ## Compatibilidade
 
 Para conectar a uma instalação antiga, configure explicitamente
