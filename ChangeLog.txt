@@ -13,7 +13,7 @@
     ; TLS clients and servers must be updated together.
   * docs/transporte-tls.md
   + tests/test_tls_auth.prg
-    ; Blocolar validation passed with TLS 1.3 and a verified certificate.
+    ; Server validation passed with TLS 1.3 and a verified certificate.
     ; In three isolated cipher runs, ChaCha20-Poly1305 was about 6.98x
       faster than Blowfish on 16 KB messages.
     ; Live authenticated ping median fell from 55 ms to 49 ms per 500
@@ -22,7 +22,7 @@
       to 4,853 after framing. Five-run ping and 5 MiB read medians
       improved by 26% and 17% respectively.
     ; Valid and invalid logins, shutdown, and transfers with and without
-      LZ4 passed in disposable Linux tests. Blocolar services are active.
+      LZ4 passed in disposable Linux tests. Server services are active.
 
 2026-12-23  Itamar Lins
   * docs/validacao-windows-wine.md
