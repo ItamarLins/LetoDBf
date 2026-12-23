@@ -2,6 +2,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-23  Pritpal Bedi
+  * letodbsvc.hbp
+    ! the service build did not link: letotxjournal.c and letotxjournal_win.c
+      were only added to letodb.hbp
+
 2026-12-23 10:09 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   - source, include, utils, tests
     Remove xHarbour compiler branches and retain native Harbour APIs.
