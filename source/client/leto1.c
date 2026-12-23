@@ -3590,14 +3590,20 @@ static HB_ERRCODE letoInfo( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pItem )
             char *   szData;
             char *   szPass;
             char *   szBuf;
-            char *   szKey = leto_localKey( pConnection->cDopcode, LETO_DOPCODE_LEN );
+            char *   szKey = NULL;
             char *   ptr;
             HB_BOOL  fSent;
             HB_ULONG ulLen = ( HB_ULONG ) hb_itemGetCLen( pItem );
 
             szBuf = ( char * ) hb_xgrab( ulLen + 9 );
             szPass = ( char * ) hb_xgrab( ( ulLen + 9 ) * 2 );
-            leto_encrypt( hb_itemGetCPtr( pItem ), ulLen, szBuf, &ulLen, szKey, HB_FALSE );
+            if( pConnection->pTls )
+               memcpy( szBuf, hb_itemGetCPtr( pItem ), ulLen );
+            else
+            {
+               szKey = leto_localKey( pConnection->cDopcode, LETO_DOPCODE_LEN );
+               leto_encrypt( hb_itemGetCPtr( pItem ), ulLen, szBuf, &ulLen, szKey, HB_FALSE );
+            }
             if( szKey )
                hb_xfree( szKey );
             leto_byte2hexchar( szBuf, ( int ) ulLen, szPass );

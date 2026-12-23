@@ -3,6 +3,28 @@
 */
 
 2026-12-23  Itamar Lins
+  * source/client/leto1.c, source/client/letocl.c, source/client/letomgmn.c
+  * source/server/leto_2.c, source/server/letoacc.c, source/server/letofunc.c
+  * source/common/letotls.c, include/funcleto.h, include/letotls.h
+    ; Removed the extra Blowfish layer from TLS authentication and
+      administration. Use a TLS session-bound token for shutdown.
+    ; Frame TLS replies in a single write to avoid sending the header
+      and body as separate TLS records. Legacy mode remains explicit.
+    ; TLS clients and servers must be updated together.
+  * docs/transporte-tls.md
+  + tests/test_tls_auth.prg
+    ; Blocolar validation passed with TLS 1.3 and a verified certificate.
+    ; In three isolated cipher runs, ChaCha20-Poly1305 was about 6.98x
+      faster than Blowfish on 16 KB messages.
+    ; Live authenticated ping median fell from 55 ms to 49 ms per 500
+      requests, about 11%. Timing varied between runs.
+    ; Linux loopback profiling showed recvfrom calls falling from 9,691
+      to 4,853 after framing. Five-run ping and 5 MiB read medians
+      improved by 26% and 17% respectively.
+    ; Valid and invalid logins, shutdown, and transfers with and without
+      LZ4 passed in disposable Linux tests. Blocolar services are active.
+
+2026-12-23  Itamar Lins
   * docs/validacao-windows-wine.md
     ; Windows x64 TLS validation passed under Wine with OpenSSL 3.5.4.
     ; Verified TLS, LZ4 compression, DNS, rejected untrusted certificates

@@ -18,5 +18,8 @@ long leto_tlsRead( void * tls, void * buffer, unsigned long size );
 long leto_tlsWrite( void * tls, const void * buffer, unsigned long size );
 int leto_tlsPending( void * tls );
 void leto_tlsClose( void * tls );
+/* Session-bound token for the local shutdown command. */
+int leto_tlsStopToken( void * tls, unsigned char token[ 32 ] );
+int leto_tlsCheckStopToken( void * tls, const unsigned char token[ 32 ] );
 #endif
 #endif

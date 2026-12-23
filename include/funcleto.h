@@ -97,6 +97,8 @@
    #define LETO_KIT_ID          "dev"
 #endif
 #define LETO_RELEASE_STRING     "LetoDBf Server"
+#define LETO_TLS_GREETING_SUFFIX "+T"
+#define LETO_TLS_CLIENT_SUFFIX   "+tlsplain"
 #define LETO_DEFAULT_PORT       2812
 
 #define LETO_MAX_USERNAME       16

@@ -2178,16 +2178,20 @@ static void LETO_USERADD_impl( void )
       {
          if( ulLen )
          {
-            char * szKey = leto_localKey( pConnection->cDopcode, LETO_DOPCODE_LEN );
-
             if( ulLen > LETO_MAX_KEYLENGTH )
                ulLen = LETO_MAX_KEYLENGTH;
 
-            leto_encrypt( hb_parc( 2 ), ulLen, szData, &ulLen, szKey, HB_FALSE );
-            leto_byte2hexchar( szData, ( int ) ulLen, szPass );
+            if( pConnection->pTls )
+               leto_byte2hexchar( hb_parc( 2 ), ( int ) ulLen, szPass );
+            else
+            {
+               char * szKey = leto_localKey( pConnection->cDopcode, LETO_DOPCODE_LEN );
+               leto_encrypt( hb_parc( 2 ), ulLen, szData, &ulLen, szKey, HB_FALSE );
+               leto_byte2hexchar( szData, ( int ) ulLen, szPass );
+               if( szKey )
+                  hb_xfree( szKey );
+            }
             szPass[ ulLen * 2 ] = '\0';
-            if( szKey )
-               hb_xfree( szKey );
          }
          else
             szPass[ 0 ] = '\0';
@@ -2256,15 +2260,20 @@ static void LETO_USERPASSWD_impl( void )
       {
          if( ulLen )
          {
-            char * szKey = leto_localKey( pConnection->cDopcode, LETO_DOPCODE_LEN );
-
             if( ulLen > LETO_MAX_KEYLENGTH )
                ulLen = LETO_MAX_KEYLENGTH;
-            leto_encrypt( hb_parc( 2 ), ulLen, szData, &ulLen, szKey, HB_FALSE );
-            leto_byte2hexchar( szData, ( int ) ulLen, szPass );
+
+            if( pConnection->pTls )
+               leto_byte2hexchar( hb_parc( 2 ), ( int ) ulLen, szPass );
+            else
+            {
+               char * szKey = leto_localKey( pConnection->cDopcode, LETO_DOPCODE_LEN );
+               leto_encrypt( hb_parc( 2 ), ulLen, szData, &ulLen, szKey, HB_FALSE );
+               leto_byte2hexchar( szData, ( int ) ulLen, szPass );
+               if( szKey )
+                  hb_xfree( szKey );
+            }
             szPass[ ulLen * 2 ] = '\0';
-            if( szKey )
-               hb_xfree( szKey );
          }
          else
             szPass[ 0 ] = '\0';

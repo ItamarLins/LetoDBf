@@ -1,10 +1,12 @@
 #include "hbapi.h"
+#include "funcleto.h"
 #include "letotls.h"
 
 #if defined( LETO_TLS )
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 #include <openssl/x509v3.h>
+#include <openssl/crypto.h>
 #if defined( HB_OS_WIN )
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -15,6 +17,23 @@
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #endif
+
+int leto_tlsStopToken( void * tls, unsigned char token[ 32 ] )
+{
+   static const char label[] = "EXPORTER-LetoDBf-local-shutdown-v1";
+   static const unsigned char context[] = LETO_PASSWORD;
+   return tls && SSL_export_keying_material( ( SSL * ) tls, token, 32,
+      label, sizeof( label ) - 1, context, sizeof( context ) - 1, 1 ) == 1;
+}
+
+int leto_tlsCheckStopToken( void * tls, const unsigned char token[ 32 ] )
+{
+   unsigned char expected[ 32 ];
+   int ok = leto_tlsStopToken( tls, expected ) &&
+            CRYPTO_memcmp( expected, token, sizeof( expected ) ) == 0;
+   OPENSSL_cleanse( expected, sizeof( expected ) );
+   return ok;
+}
 
 /* OpenSSL's socket BIO may raise SIGPIPE on Unix when a peer disconnects. */
 #if ! defined( HB_OS_WIN ) && defined( MSG_NOSIGNAL )

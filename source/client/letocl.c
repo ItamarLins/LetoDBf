@@ -1621,7 +1621,18 @@ static void leto_RecvFirst( LETOCONNECTION * pConnection, const char * szPass )
             char * szPassTmp = ( char * ) hb_xgrab( ulLen );
 
             leto_hexchar2byte( ptr, ulLen, szPassTmp );
-            leto_decrypt( szPassTmp, ulLen / 2, szPassTmp, &ulLen, szPass ? szPass : LETO_PASSWORD, HB_TRUE );
+            if( pConnection->pTls )
+            {
+               if( ! strstr( pConnection->szVersion, LETO_TLS_GREETING_SUFFIX ) )
+               {
+                  pConnection->iConnectRes = LETO_ERR_PROTO;
+                  ulLen = 0;
+               }
+               else
+                  ulLen /= 2;
+            }
+            else
+               leto_decrypt( szPassTmp, ulLen / 2, szPassTmp, &ulLen, szPass ? szPass : LETO_PASSWORD, HB_TRUE );
             if( ulLen == LETO_DOPCODE_LEN )  /* we urgent need that for encryption of user password */
                memcpy( pConnection->cDopcode, szPassTmp, LETO_DOPCODE_LEN );
             else  /* LETO_PASSWORD different to server --> leto_decrypt() fail about padded bytes -> 0 */
@@ -4186,10 +4197,17 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
    HB_ULONG         ulLen;
 
       /* Initialize descriptors before attempting to connect */
+      pConnection->pTls = NULL;
       pConnection->hSocket = HB_NO_SOCKET;
       pConnection->hSocketErr = HB_NO_SOCKET;
       pConnection->hSockPipe[ 0 ] = FS_ERROR;
       pConnection->hSockPipe[ 1 ] = FS_ERROR;
+
+   if( szUser && szPass && strlen( szPass ) > LETO_MAX_KEYLENGTH )
+   {
+      pConnection->iConnectRes = LETO_ERR_LOGIN;
+      return;
+   }
 
    hSocket = leto_ipConnect( szAddr, iPort, iTimeOut, pConnection );
 #if defined( LETO_TLS )
@@ -4288,8 +4306,8 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
          }
 
          /* "3.00+kit:<id>": servers read only the leading major.minor */
-         ptr += eprintf( ptr, "%c;%s+kit:%s;%s;%s;", LETOCMD_intro,
-                         LETO_VERSION_STRING, LETO_KIT_ID, szNetName,
+         ptr += eprintf( ptr, "%c;%s%s+kit:%s;%s;%s;", LETOCMD_intro,
+                         LETO_VERSION_STRING, pConnection->pTls ? LETO_TLS_CLIENT_SUFFIX : "", LETO_KIT_ID, szNetName,
                          szModName ? szModName + iMod : "LetoClient" );
 #if ! defined( __HARBOUR30__ ) && ! defined( __LETO_C_API__ )
          if( szModName )
@@ -4307,14 +4325,18 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
 
          if( szUser && szPass && ( ulLen = strlen( szPass ) ) > 0 )
          {
-            char * szKey = leto_localKey( pConnection->cDopcode, LETO_DOPCODE_LEN );
-            char * szBuf = ( char * ) hb_xgrab( ( strlen( szPass ) + 9 ) * 2 );
-
-            leto_encrypt( szPass, ulLen, szBuf, &ulLen, szKey, HB_FALSE );
-            leto_byte2hexchar( szBuf, ( int ) ulLen, ptr );
-            if( szKey )
-               hb_xfree( szKey );
-            hb_xfree( szBuf );
+            if( pConnection->pTls )
+               leto_byte2hexchar( szPass, ( int ) ulLen, ptr );
+            else
+            {
+               char * szKey = leto_localKey( pConnection->cDopcode, LETO_DOPCODE_LEN );
+               char * szBuf = ( char * ) hb_xgrab( ( ulLen + 9 ) * 2 );
+               leto_encrypt( szPass, ulLen, szBuf, &ulLen, szKey, HB_FALSE );
+               leto_byte2hexchar( szBuf, ( int ) ulLen, ptr );
+               if( szKey )
+                  hb_xfree( szKey );
+               hb_xfree( szBuf );
+            }
             ptr += ulLen * 2;
          }
          *ptr++ = ';';
@@ -4356,7 +4378,7 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
          }
 
 #ifdef LETO_CLIENTLOG
-         leto_clientlog( NULL, 0, "INTRO : %s", szData + 4 );
+         leto_clientlog( NULL, 0, "INTRO" );
 #endif
          if( ! leto_DataSendRecv( pConnection, szData + LETO_MSGSIZE_LEN, ulLen ) )
          {

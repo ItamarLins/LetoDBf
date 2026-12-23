@@ -810,13 +810,17 @@ void leto_Admin( PUSERSTRU pUStru, char * szData )
 
                   if( ulLen )
                   {
-                     char * szKey = leto_localKey( pUStru->cDopcode, LETO_DOPCODE_LEN );
-
                      szPass = ( char * ) hb_xgrab( ( ulLen / 2 ) + 1 );
                      leto_hexchar2byte( pp2, ulLen, szPass );
-                     leto_decrypt( szPass, ulLen / 2, szPass, &ulLen, szKey, HB_FALSE );
-                     if( szKey )
-                        hb_xfree( szKey );
+                     if( pUStru->pTls )
+                        szPass[ ulLen / 2 ] = '\0';
+                     else
+                     {
+                        char * szKey = leto_localKey( pUStru->cDopcode, LETO_DOPCODE_LEN );
+                        leto_decrypt( szPass, ulLen / 2, szPass, &ulLen, szKey, HB_FALSE );
+                        if( szKey )
+                           hb_xfree( szKey );
+                     }
                   }
                   if( *( szData + 1 ) == 'a' )
                   {
@@ -1024,7 +1028,7 @@ void leto_ToggleZip( PUSERSTRU pUStru, char * szData )
 #endif
 
       ulLen = pp1 ? strlen( pp1 ) : 0;
-      if( pUStru->zstream && ulLen )
+      if( pUStru->zstream && ulLen && ! pUStru->pTls )
       {
          char * szKey = leto_localKey( pUStru->cDopcode, LETO_DOPCODE_LEN );
          char * szPass = ( char * ) hb_xgrabz( ( ulLen / 2 ) + 1 );

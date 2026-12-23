@@ -14051,7 +14051,7 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
    int          nParam = leto_GetParam( szData, &pp1, &pp2, &pp3, &pp4, &pp5, &pp6, NULL );
    char         pBuf[ 256 ];
 
-   if( nParam < 3 )
+   if( nParam < 3 || ( pUStru->pTls && ! strstr( szData, LETO_TLS_CLIENT_SUFFIX ) ) )
       pData = szErr2;
    else
    {
@@ -14083,7 +14083,12 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
 
             ulLen = strlen( pp4 );
             szPass = ( char * ) hb_xgrab( ( ulLen / 2 ) + 1 );
-            if( ulLen > 0 && ulLen < 50 )
+            if( pUStru->pTls && ulLen > 0 && ulLen <= LETO_MAX_KEYLENGTH * 2 && !( ulLen % 2 ) )
+            {
+               leto_hexchar2byte( pp4, ( int ) ulLen, szPass );
+               szPass[ ulLen / 2 ] = '\0';
+            }
+            else if( ! pUStru->pTls && ulLen > 0 && ulLen < 50 )
             {
                char * szKey = leto_localKey( pUStru->cDopcode, LETO_DOPCODE_LEN );
 
@@ -14095,7 +14100,10 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
             else
                szPass[ 0 ] = '\0';
 
-            fAccepted = leto_acc_find( pUStru, szPass );
+            fAccepted = ( ! pUStru->pTls || ulLen == 0 ||
+                         ( ulLen <= LETO_MAX_KEYLENGTH * 2 && !( ulLen % 2 ) &&
+                           ! memchr( szPass, '\0', ulLen / 2 ) ) ) &&
+                        leto_acc_find( pUStru, szPass );
             hb_xfree( szPass );
          }
          if( ! fAccepted )
@@ -17047,13 +17055,22 @@ static void leto_Info( PUSERSTRU pUStru, char * szData )
             else if( pp1 && *pp1 )
             {
                PHB_ITEM  pPasswd = NULL;
-               char *    szKey = leto_localKey( pUStru->cDopcode, LETO_DOPCODE_LEN );
+               char *    szKey = NULL;
                char *    szPass;
                HB_ULONG  ulLen = strlen( pp1 );
 
                szPass = ( char * ) hb_xgrab( ulLen / 2 + 1 );
                leto_hexchar2byte( pp1, ( int ) ulLen, szPass );
-               leto_decrypt( szPass, ulLen / 2, szPass, &ulLen, szKey, HB_FALSE );
+               if( pUStru->pTls )
+               {
+                  ulLen /= 2;
+                  szPass[ ulLen ] = '\0';
+               }
+               else
+               {
+                  szKey = leto_localKey( pUStru->cDopcode, LETO_DOPCODE_LEN );
+                  leto_decrypt( szPass, ulLen / 2, szPass, &ulLen, szKey, HB_FALSE );
+               }
                if( szKey )
                   hb_xfree( szKey );
 
@@ -21086,12 +21103,28 @@ static void leto_StopServer( PUSERSTRU pUStru, char * szData )
    {
       char * szStop = ( char * ) hb_xgrabz( ulLen );
 
-      leto_hexchar2byte( szData, ( int ) ulLen, szStop );
-      leto_decrypt( szStop, ulLen / 2, szStop, &ulLen, pUStru->cDopcode, HB_TRUE );
-      if( ulLen && ! strcmp( "ShutDown", szStop ) )
-         leto_SrvShutDown( 0 );
+#if defined( LETO_TLS )
+      if( pUStru->pTls )
+      {
+         if( ulLen == 64 )
+         {
+            leto_hexchar2byte( szData, ( int ) ulLen, szStop );
+            if( leto_tlsCheckStopToken( pUStru->pTls, ( const unsigned char * ) szStop ) )
+               leto_SrvShutDown( 0 );
+            else
+               leto_wUsLog( pUStru, 0, "ERROR: wrong TLS shutdown token" );
+         }
+      }
       else
-         leto_wUsLog( pUStru, 0, "ERROR: wrong secret given to stop server" );
+#endif
+      {
+         leto_hexchar2byte( szData, ( int ) ulLen, szStop );
+         leto_decrypt( szStop, ulLen / 2, szStop, &ulLen, pUStru->cDopcode, HB_TRUE );
+         if( ulLen && ! strcmp( "ShutDown", szStop ) )
+            leto_SrvShutDown( 0 );
+         else
+            leto_wUsLog( pUStru, 0, "ERROR: wrong secret given to stop server" );
+      }
 
       memset( szStop, 0, ulLen );
       hb_xfree( szStop );

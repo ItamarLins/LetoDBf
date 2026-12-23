@@ -43,8 +43,16 @@ Esse modo permite comunicação sem TLS. A proteção do transporte legado
 depende da configuração de criptografia antiga, incluindo
 `Crypt_Traffic`. Use apenas durante a migração.
 
-TLS protege toda a conexão principal. A autenticação do protocolo
-LetoDBf ainda contém operações Blowfish legadas dentro do túnel TLS.
+TLS protege toda a conexão principal. No protocolo TLS atualizado, o
+desafio inicial e as senhas de login e administração seguem dentro do
+túnel autenticado, sem cifragem Blowfish adicional. A parada utiliza
+um token vinculado à sessão TLS. O protocolo legado continua disponível
+somente quando selecionado explicitamente.
+
+Cliente e servidor TLS precisam ser atualizados juntos. A versão nova
+recusa servidores TLS que não anunciem esse protocolo. A criptografia
+do arquivo de usuários no servidor permanece inalterada.
+
 A compactação LZ4 continua disponível. A conexão auxiliar legada de
 erros e verificação de processo não é utilizada no modo TLS.
 
