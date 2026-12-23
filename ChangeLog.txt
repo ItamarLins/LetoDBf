@@ -2,6 +2,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-23  Local fork validation
+  + docs/validacao-windows-wine.md
+    ; Built Windows x64 client, server and service with MinGW-w64.
+    ; Under Wine, currency, lost connections, transactions, crash
+      recovery and concurrent client tests passed.
+    ; Native Windows/NTFS validation and service execution remain pending.
+
 2026-12-23  Local fork integration
   * ChangeLog.txt
     ; Integrated Pritpal Bedi's PR #2 into the LetoDBf fork.
