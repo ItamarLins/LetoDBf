@@ -3,6 +3,15 @@
 */
 
 2026-12-23  Local fork validation
+  ; Windows 10 x64 native validation passed for currency fields,
+    lost connections, index opening, transaction appends and collation.
+  ; Two-client isolation passed in normal, locked and reserved modes.
+  ; Guard disconnect and journal recovery after injected crashes at
+    positions 1 and 4 passed. The subsequent commit was verified.
+  + docs/validacao-windows-nativo-20261223-162334/resultado.txt
+    ; Test results and logs from the Windows VM.
+
+2026-12-23  Local fork validation
   + docs/validacao-windows-wine.md
     ; Built Windows x64 client, server and service with MinGW-w64.
     ; Under Wine, currency, lost connections, transactions, crash
