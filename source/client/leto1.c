@@ -137,10 +137,32 @@ static HB_ERRCODE leto_ForceRel( AREAP area )
    return SELF_FORCEREL( area );
 }
 
+/* before an absolute move: the relation has no effect any more, except for the
+   new scope of a scoped one */
+static HB_ERRCODE leto_ResetRel( LETOAREAP pArea )
+{
+   HB_ERRCODE errCode = HB_SUCCESS;
+
+   if( pArea->lpdbPendingRel )
+   {
+      if( pArea->lpdbPendingRel->isScoped )
+         errCode = leto_ForceRel( ( AREAP ) pArea );
+      else
+         pArea->lpdbPendingRel = NULL;
+   }
+   return errCode;
+}
+
 static HB_ERRCODE leto_SyncChildren( AREAP area )
 {
    leto_mtxEnsureExclusive();
    return SELF_SYNCCHILDREN( area );
+}
+
+/* a request got no answer as the connection is lost, and no error was raised for that so far */
+static _HB_INLINE_ HB_BOOL leto_ConnLost( LETOCONNECTION * pConnection )
+{
+   return pConnection && pConnection->fMustResync && pConnection->iError == 1000;
 }
 
 static HB_ERRCODE commonError( LETOAREAP pArea, HB_ERRCODE uiGenCode, HB_ERRCODE uiSubCode,
@@ -157,7 +179,14 @@ static HB_ERRCODE commonError( LETOAREAP pArea, HB_ERRCODE uiGenCode, HB_ERRCODE
    if( hb_vmRequestQuery() == 0 )  /* avoid more errormessages, we want to quit */
    {
       LETOCONNECTION * pCurrentConn = letoGetCurrConn();
+      LETOCONNECTION * pAreaConn = pArea && pArea->pTable ? letoGetConnPool( pArea->pTable->uiConnection ) : pCurrentConn;
       PHB_ITEM pError = hb_errNew();
+
+      if( leto_ConnLost( pAreaConn ) )  /* the cause of any other error, nothing to retry or to default */
+      {
+         uiSubCode = 1000;
+         uiFlags = 0;
+      }
 
       hb_errPutGenCode( pError, uiGenCode );
       hb_errPutSubCode( pError, uiSubCode );
@@ -174,6 +203,8 @@ static HB_ERRCODE commonError( LETOAREAP pArea, HB_ERRCODE uiGenCode, HB_ERRCODE
       errCode = SUPER_ERROR( ( AREAP ) pArea, pError );
       if( pCurrentConn )
          pCurrentConn->iError = 0;
+      if( pAreaConn )
+         pAreaConn->iError = 0;
       hb_itemRelease( pError );
    }
 
@@ -182,6 +213,27 @@ static HB_ERRCODE commonError( LETOAREAP pArea, HB_ERRCODE uiGenCode, HB_ERRCODE
    if( szOperationCopy )
       hb_xfree( szOperationCopy );
    return errCode;
+}
+
+/* No method may end silently after the connection is lost: the workarea is then still at
+   the old record, or a file seems not to exist. Raise the error at once. */
+static HB_BOOL leto_LostError( LETOAREAP pArea, LETOCONNECTION * pConnection )
+{
+   if( ! leto_ConnLost( pConnection ) )
+      return HB_FALSE;
+   commonError( pArea, EG_DATAWIDTH, 1000, 0, NULL, 0, "CONNECTION ERROR" );
+   pConnection->iError = 0;
+   return HB_TRUE;
+}
+
+/* end of a workarea method */
+static HB_ERRCODE leto_UnlockArea( AREAP area )
+{
+   LETOTABLE * pTable = ( ( LETOAREAP ) area )->pTable;
+   HB_BOOL     fLost = pTable && leto_LostError( ( LETOAREAP ) area, letoGetConnPool( pTable->uiConnection ) );
+   HB_ERRCODE  errCode = leto_mtxUnlockArea();
+
+   return fLost ? 1000 : errCode;
 }
 
 static HB_LONG leto_SendRecv( LETOCONNECTION * pConnection, LETOAREAP pArea, const char * sData, HB_ULONG ulLen, int iErr )
@@ -532,7 +584,8 @@ static HB_ERRCODE letoGoBottom( LETOAREAP pArea )
 
    HB_TRACE( HB_TR_DEBUG, ( "letoGoBottom(%p)", pArea ) );
 
-   pArea->lpdbPendingRel = NULL;
+   if( leto_ResetRel( pArea ) != HB_SUCCESS )
+      return HB_FAILURE;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
    if( leto_UnsupportedLockedNavigation( pArea ) )
@@ -549,15 +602,10 @@ static HB_ERRCODE letoGoBottom( LETOAREAP pArea )
          leto_MoveTransFieldOrder( pArea, -1, HB_TRUE ) : LetoDbGoBottom( pTable ) ) != HB_SUCCESS )
       return HB_FAILURE;
    leto_SetAreaFlags( pArea );
-   if( SELF_SKIPFILTER( ( AREAP ) pArea, -1 ) == HB_SUCCESS )
-   {
-      if( pArea->area.lpdbRelations )
-         return leto_SyncChildren( ( AREAP ) pArea );
-   }
-   else
+   /* before the filter, as its expression may use fields of a child */
+   if( pArea->area.lpdbRelations && leto_SyncChildren( ( AREAP ) pArea ) != HB_SUCCESS )
       return HB_FAILURE;
-
-   return HB_SUCCESS;
+   return SELF_SKIPFILTER( ( AREAP ) pArea, -1 );
 }
 
 static HB_ERRCODE letoGoTo( LETOAREAP pArea, HB_ULONG ulRecNo )
@@ -566,7 +614,8 @@ static HB_ERRCODE letoGoTo( LETOAREAP pArea, HB_ULONG ulRecNo )
 
    HB_TRACE( HB_TR_DEBUG, ( "letoGoTo(%p, %lu)", pArea, ulRecNo ) );
 
-   pArea->lpdbPendingRel = NULL;
+   if( leto_ResetRel( pArea ) != HB_SUCCESS )
+      return HB_FAILURE;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
 
@@ -601,7 +650,8 @@ static HB_ERRCODE letoGoTop( LETOAREAP pArea )
 
    HB_TRACE( HB_TR_DEBUG, ( "letoGoTop(%p)", pArea ) );
 
-   pArea->lpdbPendingRel = NULL;
+   if( leto_ResetRel( pArea ) != HB_SUCCESS )
+      return HB_FAILURE;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
    if( leto_UnsupportedLockedNavigation( pArea ) )
@@ -619,14 +669,10 @@ static HB_ERRCODE letoGoTop( LETOAREAP pArea )
          leto_MoveTransFieldOrder( pArea, 1, HB_TRUE ) : LetoDbGoTop( pTable ) ) != HB_SUCCESS )
       return HB_FAILURE;
    leto_SetAreaFlags( pArea );
-   if( SELF_SKIPFILTER( ( AREAP ) pArea, 1 ) == HB_SUCCESS )
-   {
-      if( pArea->area.lpdbRelations )
-         return leto_SyncChildren( ( AREAP ) pArea );
-   }
-   else
+   /* before the filter, as its expression may use fields of a child */
+   if( pArea->area.lpdbRelations && leto_SyncChildren( ( AREAP ) pArea ) != HB_SUCCESS )
       return HB_FAILURE;
-   return HB_SUCCESS;
+   return SELF_SKIPFILTER( ( AREAP ) pArea, 1 );
 }
 
 
@@ -752,6 +798,15 @@ static PHB_ITEM leto_KeyEval( LETOAREAP pArea, LETOTAGINFO * pTagInfo )
       hb_rddSelectWorkAreaNumber( iArea );
    }
    return pItem;
+}
+
+/* to EOF, but as DBFCDX without BOF */
+static HB_ERRCODE leto_SeekFailed( LETOAREAP pArea )
+{
+   HB_ERRCODE errCode = SELF_GOTO( ( AREAP ) pArea, 0 );
+
+   pArea->pTable->fBof = pArea->area.fBof = HB_FALSE;
+   return errCode;
 }
 
 /* A server CDX cannot yet contain keys buffered by this connection. For
@@ -1360,7 +1415,8 @@ static HB_ERRCODE letoSeek( LETOAREAP pArea, HB_BOOL fSoftSeek, PHB_ITEM pKey, H
 
    HB_TRACE( HB_TR_DEBUG, ( "letoSeek(%p, %d, %p, %d)", pArea, ( int ) fSoftSeek, pKey, ( int ) fFindLast ) );
 
-   pArea->lpdbPendingRel = NULL;
+   if( leto_ResetRel( pArea ) != HB_SUCCESS )
+      return HB_FAILURE;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
    if( leto_UnsupportedLockedNavigation( pArea ) )
@@ -1375,7 +1431,7 @@ static HB_ERRCODE letoSeek( LETOAREAP pArea, HB_BOOL fSoftSeek, PHB_ITEM pKey, H
    /* ToDo timestamp behaviour for '0' and "" */
    cType = leto_ItemType( pKey );
    if( cType != pTagInfo->cKeyType )
-      return SELF_GOTO( ( AREAP ) pArea, 0 );
+      return leto_SeekFailed( pArea );
    else if( leto_UseTransFieldOrder( pArea ) )
    {
       if( leto_SeekTransFieldField( pArea, pKey, fFindLast ) != HB_SUCCESS )
@@ -1394,6 +1450,10 @@ static HB_ERRCODE letoSeek( LETOAREAP pArea, HB_BOOL fSoftSeek, PHB_ITEM pKey, H
    }
    leto_SetAreaFlags( pArea );
 
+   /* before the filter, as its expression may use fields of a child */
+   if( pArea->area.lpdbRelations && leto_SyncChildren( ( AREAP ) pArea ) != HB_SUCCESS )
+      return HB_FAILURE;
+
    if( pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.fOptimized )
    {
       if( SELF_SKIPFILTER( ( AREAP ) pArea, ( fFindLast ? -1 : 1 ) ) == HB_SUCCESS )
@@ -1401,14 +1461,12 @@ static HB_ERRCODE letoSeek( LETOAREAP pArea, HB_BOOL fSoftSeek, PHB_ITEM pKey, H
          PHB_ITEM pItem = leto_KeyEval( pArea, pTagInfo );
 
          if( ! fSoftSeek && leto_ItmCompare( pItem, pKey, HB_FALSE ) != 0 )
-            SELF_GOTO( ( AREAP ) pArea, 0 );
+            leto_SeekFailed( pArea );
       }
       else
          return HB_FAILURE;
    }
 
-   if( pArea->area.lpdbRelations )
-      return leto_SyncChildren( ( AREAP ) pArea );
    return HB_SUCCESS;
 }
 
@@ -1432,7 +1490,9 @@ static HB_ERRCODE letoSkipRaw( LETOAREAP pArea, HB_LONG lToSkip )
 
    HB_TRACE( HB_TR_DEBUG, ( "letoSkipRaw(%p, %ld)", pArea, lToSkip ) );
 
-   pArea->lpdbPendingRel = NULL;
+   /* skip from the record the relation goes to */
+   if( pArea->lpdbPendingRel && leto_ForceRel( ( AREAP ) pArea ) != HB_SUCCESS )
+      return HB_FAILURE;
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
    if( lToSkip && leto_UnsupportedLockedNavigation( pArea ) )
@@ -1463,7 +1523,17 @@ static HB_ERRCODE letoSkipRaw( LETOAREAP pArea, HB_LONG lToSkip )
          return HB_FAILURE;
    }
    else if( LetoDbSkip( pTable, lToSkip ) == HB_SUCCESS )
+   {
+      /* no move: keep also flags only set in the workarea, by a filter done at client */
+      const HB_BOOL fBof = pArea->area.fBof, fEof = pArea->area.fEof;
+
       leto_SetAreaFlags( pArea );
+      if( ! lToSkip )
+      {
+         pArea->area.fBof = fBof;
+         pArea->area.fEof = fEof;
+      }
+   }
    else
    {
       LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
@@ -1526,7 +1596,8 @@ static HB_ERRCODE letoAppend( LETOAREAP pArea, HB_BOOL fUnLockAll )
       commonError( pArea, EG_READONLY, EDBF_READONLY, 0, NULL, 0, NULL );
       return HB_FAILURE;
    }
-   pArea->lpdbPendingRel = NULL;
+   if( leto_ResetRel( pArea ) != HB_SUCCESS )
+      return HB_FAILURE;
 
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
@@ -1544,8 +1615,7 @@ static HB_ERRCODE letoAppend( LETOAREAP pArea, HB_BOOL fUnLockAll )
       return HB_FAILURE;
    }
 
-   if( pArea->area.lpdbRelations )
-      return leto_SyncChildren( ( AREAP ) pArea );
+   /* as in DBFCDX the children are not moved */
    return HB_SUCCESS;
 }
 
@@ -2207,6 +2277,7 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
          break;
 
       case HB_FT_INTEGER:
+      case HB_FT_CURRENCY:
       case HB_FT_AUTOINC:
          if( HB_IS_NUMBER( pItem ) )
          {
@@ -2719,6 +2790,10 @@ static HB_ERRCODE letoClose( LETOAREAP pArea )
       if( pTable->uiUpdated )
          leto_PutRec( pArea );
 
+      /* a child with a pending relation evaluates it now and needs the open parent */
+      if( pArea->area.lpdbRelations )
+         SUPER_CLEARREL( ( AREAP ) pArea );
+
       if( LetoDbCloseTable( pTable ) != HB_SUCCESS )  /* includes letoDbClearTagInfos() */
       {
          commonError( pArea, EG_SYNTAX, pConnection->iError, 0, NULL, 0, NULL );
@@ -2747,6 +2822,67 @@ static HB_ERRCODE letoClose( LETOAREAP pArea )
    pArea->fTemporary = HB_FALSE;
 
    return HB_SUCCESS;
+}
+
+/* Default index extension: RDDI_ORDBAGEXT, as in Harbour RDDs own value for each thread.
+   It belongs to the driver active when set, or to any if set before the connect. */
+typedef struct
+{
+   char szExt[ HB_MAX_FILE_EXT + 1 ];
+   char szDriver[ HB_RDD_MAX_DRIVERNAME_LEN + 1 ];
+} LETOBAGEXT;
+
+static HB_TSD_NEW( s_ordBagExt, sizeof( LETOBAGEXT ), NULL, NULL );
+
+static HB_BOOL leto_OrdBagExtValid( const char * szExt )
+{
+   return szExt[ 0 ] == '.' && szExt[ 1 ] && strlen( szExt ) <= HB_MAX_FILE_EXT &&
+          strpbrk( szExt + 1, "./\\:*?;" ) == NULL;
+}
+
+static void leto_OrdBagExtSet( LETOCONNECTION * pConnection, const char * szExt )
+{
+   LETOBAGEXT * pExt = ( LETOBAGEXT * ) hb_stackGetTSD( &s_ordBagExt );
+
+   strcpy( pExt->szExt, szExt );
+   hb_strncpy( pExt->szDriver, pConnection ? pConnection->szDriver : "", HB_RDD_MAX_DRIVERNAME_LEN );
+}
+
+static const char * leto_OrdBagExt( LETOCONNECTION * pConnection )
+{
+   LETOBAGEXT * pExt = ( LETOBAGEXT * ) hb_stackGetTSD( &s_ordBagExt );
+
+   if( pExt->szExt[ 0 ] && ( ! pConnection || ! pExt->szDriver[ 0 ] ||
+                             ! leto_stricmp( pExt->szDriver, pConnection->szDriver ) ) )
+      return pExt->szExt;
+   else if( ! pConnection || ! pConnection->szDriver[ 0 ] )
+      return ".cdx";  /* not connected yet: the default of LETO */
+   else if( strstr( pConnection->szDriver, "NTX" ) != NULL )
+      return ".ntx";
+   else if( strstr( pConnection->szDriver, "NSX" ) != NULL )
+      return ".nsx";
+   else if( strstr( pConnection->szDriver, "FPT" ) == NULL )
+      return ".cdx";
+   else
+      return "";
+}
+
+/* tell the server the extension if it knows another; not waiting for an answer.
+   An older server ignores it, then USE opens only a bag with its own extension. */
+static void leto_OrdBagExtSend( LETOCONNECTION * pConnection )
+{
+   LETOBAGEXT * pExt = ( LETOBAGEXT * ) hb_stackGetTSD( &s_ordBagExt );
+
+   if( pExt->szExt[ 0 ] || pConnection->szOrdBagExt[ 0 ] )
+   {
+      const char * szExt = leto_OrdBagExt( pConnection );
+      char         szNew[ sizeof( pConnection->szOrdBagExt ) ];
+
+      eprintf( szNew, "%s;%s", szExt, pConnection->szDriver );
+      if( *szExt && *pConnection->szDriver && strcmp( szNew, pConnection->szOrdBagExt ) &&
+          LetoSet( pConnection, 5, szNew ) == HB_SUCCESS )
+         strcpy( pConnection->szOrdBagExt, szNew );
+   }
 }
 
 static LETOCONNECTION * leto_OpenConn( LETOCONNECTION * pConnection, const char * szParam, char * szFile )
@@ -3132,7 +3268,7 @@ static HB_ERRCODE letoCreate( LETOAREAP pArea, LPDBOPENINFO pCreateInfo )
 
          if( ! pConnection->iError )
             pConnection->iError = EG_CREATE;
-         else if( pConnection->iError == 1 || pConnection->iError == 1000 )
+         else if( pConnection->iError == 1 || ( pConnection->iError == 1000 && ! leto_ConnLost( pConnection ) ) )
             pConnection->iError = EG_SYNTAX;
          else if( pConnection->iError == EDBF_SHARED )
             break;  /* with hb_rddSetNetErr() set soon */
@@ -3725,6 +3861,7 @@ static HB_ERRCODE letoOpen( LETOAREAP pArea, LPDBOPENINFO pOpenInfo )
    {
       while( HB_TRUE )
       {
+         leto_OrdBagExtSend( pConnection );
          /* sets pTable->pTagCurrent */
          pTable = LetoDbOpenTable( pConnection, szFile, szSendAlias,
                                    pOpenInfo->fShared, pOpenInfo->fReadonly,
@@ -4690,7 +4827,9 @@ static HB_ERRCODE letoSetRel( LETOAREAP pArea, LPDBRELINFO pRelInf )
    errCode = SUPER_SETREL( ( AREAP ) pArea, pRelInf );
    if( errCode == HB_SUCCESS )
    {
+      /* without a text the server can't know the relation, it is done at client */
       if( pConnection->uiServerMode >= 3 &&  /* only possible in No_Save_WA = 1 */
+          ( hb_itemGetCLen( pRelInf->abKey ) || ! HB_IS_BLOCK( pRelInf->itmCobExpr ) ) &&
           leto_CheckArea( ( LETOAREAP ) hb_rddGetWorkAreaPointer( pRelInf->lpaChild->uiArea ) ) )
       {
          char *   szData = NULL;
@@ -4758,8 +4897,26 @@ static HB_ERRCODE letoOrderListAdd( LETOAREAP pArea, LPDBORDERINFO pOrderInfo )
       leto_PutRec( pArea );
 
    leto_OpenConn( pConnection, leto_RemoveIpFromPath( hb_itemGetCPtr( pOrderInfo->atomBagName ) ), szIFileName );
-   if( LetoDbOrderListAdd( pTable, szIFileName ) != HB_SUCCESS )
-      return HB_FAILURE;
+   leto_OrdBagExtSend( pConnection );
+   while( LetoDbOrderListAdd( pTable, szIFileName ) != HB_SUCCESS )
+   {
+      const char * ptr = pConnection->szBuffer;
+      HB_ULONG     uiGenCode = 0, uiSubCode = 0, uiOsCode = 0, uiFlags = 0;
+
+      if( ! szIFileName[ 0 ] || pConnection->iError || *ptr != '-' )
+         return HB_FAILURE;
+      /* as DBFCDX: missing bag EG_OPEN/ 1003, damaged one EG_CORRUPTION/ 1012 */
+      if( ptr[ 4 ] == ':' )
+         sscanf( ptr + 5, "%lu-%lu-%lu-%lu", &uiGenCode, &uiSubCode, &uiOsCode, &uiFlags );
+      if( ! uiGenCode || ! uiSubCode )
+      {
+         uiGenCode = EG_OPEN;
+         uiSubCode = EDBF_OPEN_INDEX;
+      }
+      if( commonError( pArea, ( HB_ERRCODE ) uiGenCode, ( HB_ERRCODE ) uiSubCode, ( HB_USHORT ) uiOsCode,
+                       szIFileName, ( HB_USHORT ) uiFlags, NULL ) != E_RETRY )
+         return HB_FAILURE;
+   }
 
    leto_OrdKeyExpr( pArea, pTable );
    leto_SetAreaFlags( pArea );
@@ -4779,6 +4936,7 @@ static HB_ERRCODE letoOrderListClear( LETOAREAP pArea )  /* OrdListClear() */
    if( pTable->uiUpdated )
       leto_PutRec( pArea );
 
+   leto_OrdBagExtSend( letoGetConnPool( pTable->uiConnection ) );
    if( LetoDbOrderListClear( pTable ) != HB_SUCCESS )
       return HB_FAILURE;
    leto_OrdKeyExpr( pArea, pTable );
@@ -4802,6 +4960,7 @@ static HB_ERRCODE letoOrderListDelete( LETOAREAP pArea, LPDBORDERINFO pOrderInfo
    else
    {
       leto_OpenConn( pConnection, leto_RemoveIpFromPath( hb_itemGetCPtr( pOrderInfo->atomBagName ) ), szBagName );
+      leto_OrdBagExtSend( pConnection );
       if( LetoDbOrderListDelete( pTable, szBagName ) != HB_SUCCESS )
          return HB_FAILURE;
 
@@ -4897,6 +5056,7 @@ static HB_ERRCODE letoOrderCreate( LETOAREAP pArea, LPDBORDERCREATEINFO pOrderIn
       return HB_FAILURE;
    }
    szKey = hb_itemGetCPtr( pOrderInfo->abExpr );
+   leto_OrdBagExtSend( pConnection );
 
    if( pOrderInfo->abBagName )
    {
@@ -5100,20 +5260,7 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
    }
    else if( uiIndex == DBOI_BAGEXT )
    {
-      pConnection = letoGetCurrConn();
-      if( pConnection && *( pConnection->szDriver ) )
-      {
-         if( strstr( pConnection->szDriver, "NTX" ) != NULL )
-            hb_itemPutC( pOrderInfo->itmResult, ".ntx" );
-         else if( strstr( pConnection->szDriver, "NSX" ) != NULL )
-            hb_itemPutC( pOrderInfo->itmResult, ".nsx" );
-         else if( strstr( pConnection->szDriver, "FPT" ) == NULL )
-            hb_itemPutC( pOrderInfo->itmResult, ".cdx" );
-         else
-            hb_itemPutC( pOrderInfo->itmResult, "" );
-      }
-      else
-         hb_itemPutC( pOrderInfo->itmResult, "" );
+      hb_itemPutC( pOrderInfo->itmResult, leto_OrdBagExt( letoGetCurrConn() ) );
       return HB_SUCCESS;
    }
    else
@@ -5172,6 +5319,9 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
       {
          HB_ULONG ul = 0;
 
+         if( pArea->lpdbPendingRel && pArea->lpdbPendingRel->isScoped &&
+             leto_ForceRel( ( AREAP ) pArea ) != HB_SUCCESS )
+            return HB_FAILURE;
          if( ! pTagInfo )
          {
             LetoDbRecCount( pTable, ( unsigned long * ) &ul );
@@ -5205,6 +5355,9 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
       case DBOI_SCOPETOPCLEAR:
       case DBOI_SCOPEBOTTOMCLEAR:
       case DBOI_SCOPECLEAR:
+         if( pArea->lpdbPendingRel && pArea->lpdbPendingRel->isScoped &&
+             leto_ForceRel( ( AREAP ) pArea ) != HB_SUCCESS )
+            return HB_FAILURE;
          if( pTagInfo )  // TOFIX: pTagInfo->fUsrAscend - inverted TOP and BOTTOM!!!
          {
             HB_BOOL fClearTop = ( ( uiIndex == DBOI_SCOPETOPCLEAR ) || ( uiIndex == DBOI_SCOPECLEAR ) );
@@ -5374,13 +5527,27 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
          {
             HB_ULONG ulLen;
 
-            if( ! pTagInfo || ! HB_IS_NUMBER( pOrderInfo->itmNewVal ) )
+            /* as DBFCDX: with a filter count the visible records, the server may not know
+             * it or SET DELETED; without a tag the position is the record number */
+            if( ! pTagInfo || ( uiIndex == DBOI_POSITION && pArea->area.dbfi.fFilter ) )
             {
-               hb_itemPutL( pOrderInfo->itmResult, HB_FALSE );
+               HB_LONG    lKeyNo = hb_itemGetNL( pOrderInfo->itmNewVal );
+               HB_ERRCODE errCode;
+
+               if( lKeyNo && uiIndex == DBOI_POSITION && pArea->area.dbfi.fFilter )
+               {
+                  errCode = SELF_GOTOP( ( AREAP ) pArea );
+                  if( errCode == HB_SUCCESS && --lKeyNo )
+                     errCode = SELF_SKIP( ( AREAP ) pArea, lKeyNo );
+               }
+               else
+                  errCode = SELF_GOTO( ( AREAP ) pArea, lKeyNo );
+               hb_itemPutL( pOrderInfo->itmResult, errCode == HB_SUCCESS );
                break;
             }
 
-            pArea->lpdbPendingRel = NULL;
+            if( leto_ResetRel( pArea ) != HB_SUCCESS )
+               return HB_FAILURE;
             if( pTable->uiUpdated )
                leto_PutRec( pArea );
 
@@ -5441,7 +5608,8 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
             return errCode;
          }
 
-         pArea->lpdbPendingRel = NULL;
+         if( leto_ResetRel( pArea ) != HB_SUCCESS )
+            return HB_FAILURE;
          if( pTable->uiUpdated )
             leto_PutRec( pArea );
 
@@ -5479,7 +5647,8 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
       case DBOI_SKIPWILDBACK:
       case DBOI_SKIPREGEX:
       case DBOI_SKIPREGEXBACK:
-         pArea->lpdbPendingRel = NULL;
+         if( leto_ResetRel( pArea ) != HB_SUCCESS )
+            return HB_FAILURE;
          if( pTable->uiUpdated )
             leto_PutRec( pArea );
 
@@ -6344,10 +6513,14 @@ static HB_ERRCODE letoDrop( LPRDDNODE pRDD, PHB_ITEM pItemTable, PHB_ITEM pItemI
    hb_rddSetNetErr( HB_FALSE );
    if( pConnection != NULL )
    {
-      HB_ERRCODE errCode = LetoDbDrop( pConnection, szTFileName, szIFileName );
+      HB_ERRCODE errCode;
+
+      leto_OrdBagExtSend( pConnection );
+      errCode = LetoDbDrop( pConnection, szTFileName, szIFileName );
 
       if( pConnection->iError == EDBF_SHARED )
          hb_rddSetNetErr( HB_TRUE );
+      leto_LostError( NULL, pConnection );
       return errCode;
    }
 
@@ -6372,7 +6545,14 @@ static HB_ERRCODE letoExists( LPRDDNODE pRDD, PHB_ITEM pItemTable, PHB_ITEM pIte
    pConnection = leto_OpenConn( NULL, szTableFile, szTFileName );
    pConnection = leto_OpenConn( pConnection, szIndexFile, szIFileName );
    if( pConnection != NULL )
-      return LetoDbExists( pConnection, szTFileName, szIFileName );
+   {
+      HB_ERRCODE errCode;
+
+      leto_OrdBagExtSend( pConnection );
+      errCode = LetoDbExists( pConnection, szTFileName, szIFileName );
+      leto_LostError( NULL, pConnection );
+      return errCode;
+   }
 
    return HB_FAILURE;
 }
@@ -6401,7 +6581,10 @@ static HB_ERRCODE letoRename( LPRDDNODE pRDD, PHB_ITEM pItemTable, PHB_ITEM pIte
 
    if( pConnection != NULL )
    {
-      HB_ULONG ulLen = eprintf( szData, "%c;%s;%s;%s;", LETOCMD_rename, szTFileName, szIFileName, szFileNameNew );
+      HB_ULONG ulLen;
+
+      leto_OrdBagExtSend( pConnection );
+      ulLen = eprintf( szData, "%c;%s;%s;%s;", LETOCMD_rename, szTFileName, szIFileName, szFileNameNew );
 
       if( leto_SendRecv( pConnection, NULL, szData, ulLen, 0 ) )
       {
@@ -6733,20 +6916,16 @@ static HB_ERRCODE letoRddInfo( LPRDDNODE pRDD, HB_USHORT uiIndex, HB_ULONG ulCon
       case RDDI_ORDBAGEXT:      /* multi-TAG default */
       case RDDI_ORDEREXT:       /* single-TAG default */
       case RDDI_ORDSTRUCTEXT:   /* single-TAG default */
-         if( pConnection && *( pConnection->szDriver ) )
-         {
-            if( strstr( pConnection->szDriver, "NTX" ) != NULL )
-               hb_itemPutC( pItem, ".ntx" );
-            else if( strstr( pConnection->szDriver, "NSX" ) != NULL )
-               hb_itemPutC( pItem, ".nsx" );
-            else if( strstr( pConnection->szDriver, "FPT" ) == NULL )
-               hb_itemPutC( pItem, ".cdx" );
-            else
-               hb_itemPutC( pItem, "" );
-         }
-         else
-            hb_itemPutC( pItem, "" );
+      {
+         char szNewExt[ HB_MAX_FILE_EXT + 1 ] = { 0 };
+
+         if( leto_OrdBagExtValid( hb_itemGetCPtr( pItem ) ) )
+            strcpy( szNewExt, hb_itemGetCPtr( pItem ) );
+         hb_itemPutC( pItem, leto_OrdBagExt( pConnection ) );
+         if( *szNewExt )
+            leto_OrdBagExtSet( pConnection, szNewExt );
          break;
+      }
 
       case RDDI_MEMOEXT:  /* by intention not setable ! */
       {
@@ -7090,7 +7269,7 @@ static HB_ERRCODE w_letoBof( AREAP area, HB_BOOL * param )
    leto_LockArea( area );
    r = letoBof( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoBof", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7108,7 +7287,7 @@ static HB_ERRCODE w_letoEof( AREAP area, HB_BOOL * param )
    leto_LockArea( area );
    r = letoEof( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoEof", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7118,7 +7297,7 @@ static HB_ERRCODE w_letoFound( AREAP area, HB_BOOL * param )
    leto_LockArea( area );
    r = letoFound( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoFound", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7127,7 +7306,7 @@ static HB_ERRCODE w_letoGoBottom( AREAP area )
    HB_ERRCODE r;
    leto_LockArea( area );
    r = letoGoBottom( ( LETOAREAP ) area );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    if( r != HB_SUCCESS )
    {
       leto_mtxLock();
@@ -7142,7 +7321,7 @@ static HB_ERRCODE w_letoGoTo( AREAP area, HB_ULONG param )
    HB_ERRCODE r;
    leto_LockArea( area );
    r = letoGoTo( ( LETOAREAP ) area, param );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS )
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS )
       r = HB_FAILURE;
    if( r != HB_SUCCESS )
    {
@@ -7159,7 +7338,7 @@ static HB_ERRCODE w_letoGoToId( AREAP area, PHB_ITEM param )
    leto_LockArea( area );
    r = letoGoToId( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoGoToId", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7168,7 +7347,7 @@ static HB_ERRCODE w_letoGoTop( AREAP area )
    HB_ERRCODE r;
    leto_LockArea( area );
    r = letoGoTop( ( LETOAREAP ) area );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    if( r != HB_SUCCESS )
    {
       leto_mtxLock();
@@ -7184,7 +7363,7 @@ static HB_ERRCODE w_letoSeek( AREAP area, HB_BOOL p1, PHB_ITEM p2, HB_BOOL p3 )
    leto_LockArea( area );
    r = letoSeek( ( LETOAREAP ) area, p1, p2, p3 );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoSeek", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7194,7 +7373,7 @@ static HB_ERRCODE w_letoSkipFilter( AREAP area, HB_LONG param )
    leto_LockArea( area );
    r = letoSkipFilter( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoSkipFilter", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7204,7 +7383,7 @@ static HB_ERRCODE w_letoSkipRaw( AREAP area, HB_LONG param )
    leto_LockArea( area );
    r = letoSkipRaw( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoSkipRaw", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7224,7 +7403,7 @@ static HB_ERRCODE w_letoAppend( AREAP area, HB_BOOL param )
    leto_LockArea( area );
    r = letoAppend( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoAppend", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7234,7 +7413,7 @@ static HB_ERRCODE w_letoDeleteRec( AREAP area )
    leto_LockArea( area );
    r = letoDeleteRec( ( LETOAREAP ) area );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoDeleteRec", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7244,7 +7423,7 @@ static HB_ERRCODE w_letoDeleted( AREAP area, HB_BOOL * param )
    leto_LockArea( area );
    r = letoDeleted( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoDeleted", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7264,7 +7443,7 @@ static HB_ERRCODE w_letoFlush( AREAP area )
    leto_LockArea( area );
    r = letoFlush( ( LETOAREAP ) area );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoFlush", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7274,17 +7453,58 @@ static HB_ERRCODE w_letoGetRec( AREAP area, HB_BYTE ** param )
    leto_LockArea( area );
    r = letoGetRec( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoGetRec", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
+}
+
+/* A field of the record buffer can be read without the connection gate: the
+   buffer belongs to this workarea, and nothing has to be asked at the server.
+   Not for memo fields, nor when the record may have to be refreshed first. */
+static HB_BOOL leto_FieldIsLocal( LETOAREAP pArea, HB_USHORT uiIndex )
+{
+   const LETOTABLE * pTable = pArea->pTable;
+
+   if( ! pTable || pArea->lpdbPendingRel ||
+       ! uiIndex || uiIndex > pArea->area.uiFieldCount )
+      return HB_FALSE;
+   if( pTable->fAutoRefresh && pTable->iBufRefreshTime && pTable->fShared &&
+       ! pTable->fFLocked && ! pTable->fRecLocked && ! pTable->fReadonly )
+      return HB_FALSE;
+
+   /* letoGetValue() may have to merge or drop buffered transaction data */
+   if( pTable->fTransOverlay || letoGetConnPool( pTable->uiConnection )->fTransActive )
+      return HB_FALSE;
+
+   switch( pArea->area.lpFields[ uiIndex - 1 ].uiType )
+   {
+      case HB_FT_STRING:
+      case HB_FT_LONG:
+      case HB_FT_DATE:
+      case HB_FT_LOGICAL:
+      case HB_FT_FLOAT:
+      case HB_FT_INTEGER:
+      case HB_FT_CURRENCY:
+      case HB_FT_AUTOINC:
+      case HB_FT_ROWVER:
+      case HB_FT_DOUBLE:
+      case HB_FT_CURDOUBLE:
+      case HB_FT_TIME:
+      case HB_FT_MODTIME:
+      case HB_FT_TIMESTAMP:
+         return ! leto_mtxHasDelayedError();
+   }
+   return HB_FALSE;
 }
 
 static HB_ERRCODE w_letoGetValue( AREAP area, HB_USHORT index, PHB_ITEM param )
 {
    HB_ERRCODE r;
+   if( leto_FieldIsLocal( ( LETOAREAP ) area, index ) )
+      return letoGetValue( ( LETOAREAP ) area, index, param );
    leto_LockArea( area );
    r = letoGetValue( ( LETOAREAP ) area, index, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoGetValue", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7294,7 +7514,7 @@ static HB_ERRCODE w_letoPutRec( AREAP area, const HB_BYTE * param )
    leto_LockArea( area );
    r = letoPutRec( ( LETOAREAP ) area, ( HB_BYTE * ) HB_UNCONST( param ) );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoPutRec", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7304,7 +7524,7 @@ static HB_ERRCODE w_letoPutValue( AREAP area, HB_USHORT index, PHB_ITEM param )
    leto_LockArea( area );
    r = letoPutValue( ( LETOAREAP ) area, index, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoPutValue", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7314,7 +7534,7 @@ static HB_ERRCODE w_letoRecall( AREAP area )
    leto_LockArea( area );
    r = letoRecall( ( LETOAREAP ) area );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoRecall", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7324,7 +7544,7 @@ static HB_ERRCODE w_letoRecCount( AREAP area, HB_ULONG * param )
    leto_LockArea( area );
    r = letoRecCount( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoRecCount", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7344,7 +7564,7 @@ static HB_ERRCODE w_letoRecNo( AREAP area, HB_ULONG * param )
    leto_LockArea( area );
    r = letoRecNo( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoRecNo", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7354,7 +7574,7 @@ static HB_ERRCODE w_letoRecId( AREAP area, PHB_ITEM param )
    leto_LockArea( area );
    r = letoRecId( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoRecId", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7442,7 +7662,7 @@ static HB_ERRCODE w_letoPack( AREAP area )
    leto_LockArea( area );
    r = letoPack( ( LETOAREAP ) area );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoPack", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7452,7 +7672,7 @@ static HB_ERRCODE w_letoSort( AREAP area, LPDBSORTINFO param )
    leto_LockTransfer( area, &param->dbtri );
    r = letoSort( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoSort", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7462,7 +7682,7 @@ static HB_ERRCODE w_letoTrans( AREAP area, LPDBTRANSINFO param )
    leto_LockTransfer( area, param );
    r = letoTrans( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoTrans", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7472,7 +7692,7 @@ static HB_ERRCODE w_letoZap( AREAP area )
    leto_LockArea( area );
    r = letoZap( ( LETOAREAP ) area );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoZap", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7542,7 +7762,7 @@ static HB_ERRCODE w_letoOrderListAdd( AREAP area, LPDBORDERINFO param )
    leto_LockArea( area );
    r = letoOrderListAdd( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoOrderListAdd", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7552,7 +7772,7 @@ static HB_ERRCODE w_letoOrderListClear( AREAP area )
    leto_LockArea( area );
    r = letoOrderListClear( ( LETOAREAP ) area );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoOrderListClear", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7562,7 +7782,7 @@ static HB_ERRCODE w_letoOrderListDelete( AREAP area, LPDBORDERINFO param )
    leto_LockArea( area );
    r = letoOrderListDelete( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoOrderListDelete", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7572,7 +7792,7 @@ static HB_ERRCODE w_letoOrderListFocus( AREAP area, LPDBORDERINFO param )
    leto_LockArea( area );
    r = letoOrderListFocus( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoOrderListFocus", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7582,7 +7802,7 @@ static HB_ERRCODE w_letoOrderListRebuild( AREAP area )
    leto_LockArea( area );
    r = letoOrderListRebuild( ( LETOAREAP ) area );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoOrderListRebuild", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7592,7 +7812,7 @@ static HB_ERRCODE w_letoOrderCreate( AREAP area, LPDBORDERCREATEINFO param )
    leto_LockArea( area );
    r = letoOrderCreate( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoOrderCreate", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7602,7 +7822,7 @@ static HB_ERRCODE w_letoOrderDestroy( AREAP area, LPDBORDERINFO param )
    leto_LockArea( area );
    r = letoOrderDestroy( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoOrderDestroy", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7612,7 +7832,7 @@ static HB_ERRCODE w_letoOrderInfo( AREAP area, HB_USHORT index, LPDBORDERINFO pa
    leto_LockArea( area );
    r = letoOrderInfo( ( LETOAREAP ) area, index, param );
    leto_TraceRdd( "letoOrderInfo", index, r, param->itmResult );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7622,7 +7842,7 @@ static HB_ERRCODE w_letoClearFilter( AREAP area )
    leto_LockArea( area );
    r = letoClearFilter( ( LETOAREAP ) area );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoClearFilter", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7632,7 +7852,7 @@ static HB_ERRCODE w_letoSetFilter( AREAP area, LPDBFILTERINFO param )
    leto_LockArea( area );
    r = letoSetFilter( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoSetFilter", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7642,7 +7862,7 @@ static HB_ERRCODE w_letoLocate( AREAP area, HB_BOOL param )
    leto_LockArea( area );
    r = letoLocate( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoLocate", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7652,7 +7872,7 @@ static HB_ERRCODE w_letoRawLock( AREAP area, HB_USHORT action, HB_ULONG lRecord 
    leto_LockArea( area );
    r = letoRawLock( ( LETOAREAP ) area, action, lRecord );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoRawLock", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7662,7 +7882,7 @@ static HB_ERRCODE w_letoLock( AREAP area, LPDBLOCKINFO param )
    leto_LockArea( area );
    r = letoLock( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoLock", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7672,7 +7892,7 @@ static HB_ERRCODE w_letoUnLock( AREAP area, PHB_ITEM param )
    leto_LockArea( area );
    r = letoUnLock( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoUnLock", 0, r, NULL );
-   if( leto_mtxUnlockArea() && r == HB_SUCCESS ) r = HB_FAILURE;
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -8126,7 +8346,9 @@ static HB_ERRCODE leto_InitTransIdentity( AREAP pArea, void * cargo )
    LETOCONNECTION * pConnection = ( LETOCONNECTION * ) cargo;
    if( leto_CheckArea( pLetoArea ) && pLetoArea->pTable &&
        letoGetConnPool( pLetoArea->pTable->uiConnection ) == pConnection )
+   {
       leto_TableIdInit( pConnection, pLetoArea->pTable );
+   }
    return HB_SUCCESS;
 }
 
@@ -11599,6 +11821,36 @@ static void LETO_SETSKIPBUFFER_impl( void )
    }
    else
       hb_retni( 0 );
+}
+
+static void leto_SwitchFn( HB_BOOL * pfSwitch )
+{
+   if( pfSwitch )
+   {
+      HB_BOOL fOld = *pfSwitch;
+
+      if( HB_ISLOG( 1 ) )
+         *pfSwitch = hb_parl( 1 );
+      hb_retl( fOld );
+   }
+   else
+      hb_retl( HB_FALSE );
+}
+
+/* LETOF_BOTTOMPREFETCH( [ lSet ] ) --> lOldSet */
+static void LETOF_BOTTOMPREFETCH_impl( void );
+HB_FUNC( LETOF_BOTTOMPREFETCH )
+{
+   leto_mtxLock();
+   LETOF_BOTTOMPREFETCH_impl();
+   leto_TraceFn( "letof_bottomprefetch" );
+   leto_mtxUnlock();
+}
+static void LETOF_BOTTOMPREFETCH_impl( void )
+{
+   LETOCONNECTION * pConnection = letoGetCurrConn();
+
+   leto_SwitchFn( pConnection ? &pConnection->fBottomPrefetch : NULL );
 }
 
 /* deprecated */

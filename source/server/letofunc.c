@@ -9169,19 +9169,6 @@ static void leto_Skip( PUSERSTRU pUStru, char * szData )
       if( ! ( s_bNoSaveWA && ! pAStru->pTStru->bMemIO ) )
          leto_SetAreaEnv( pAStru, pArea, pUStru );
       leto_GotoIf( pArea, ulRecNo );
-      if( pArea->dbfi.fFilter )  /* adjust to next valid record one down, one up if EOF */
-      {
-         HB_BOOL  bFlag;
-
-         SELF_EOF( pArea, &bFlag );
-         if( ! bFlag )
-         {
-            SELF_SKIPFILTER( pArea, 1 );
-            SELF_EOF( pArea, &bFlag );
-            if( bFlag )
-               SELF_SKIP( pArea, -1 );
-         }
-      }
 
       /* Note: this is paradox: if *multiple* threads simultanous consecutive skip in same WA with filter condition,
        * it drastically improves performance to NOT let them do that simultanous */
@@ -11863,6 +11850,22 @@ HB_FUNC( LETO_DBJOIN )  /* ( cSlaveAlias, cDestAlias, aFields(*) , cFor ) - (*) 
    hb_itemRelease( pFields );
 }
 
+/* SET DELETED of the client, sent as "B0;"/"B1;" or "D0;"/"D1;" with USE and
+   ordListAdd: the first record depends on it, both go to the top.
+   Returns 0 or 1, or -1 if not sent ( older client ) */
+static int leto_DeletedParam( PUSERSTRU pUStru, const char * szParam )
+{
+   if( ( szParam[ 0 ] != 'B' && szParam[ 0 ] != 'D' ) ||
+       ( szParam[ 1 ] != '0' && szParam[ 1 ] != '1' ) || szParam[ 2 ] != ';' )
+      return -1;
+   if( pUStru->bDeleted != ( szParam[ 1 ] == '1' ) )
+   {
+      pUStru->bDeleted = ( szParam[ 1 ] == '1' );
+      leto_setSetDeleted( pUStru->bDeleted );
+   }
+   return szParam[ 1 ] - '0';
+}
+
 /* Bottom record prefetch: a client may ask, with "B0;" or "B1;" (its SET
    DELETED) at the end of a USE or ordListAdd request, for the bottom record of
    the active order to be added to the answer, marked with 'B', so that a
@@ -12438,19 +12441,34 @@ static void leto_Ordfunc( PUSERSTRU pUStru, char * szData )
          PINDEXSTRU pIStru;
          LETOTAG *  pTag = pAStru->pTag, * pTag1, * pTagPrev = NULL;
          HB_BOOL    bClear = HB_FALSE;
+         HB_BOOL    bOwnArea = ( s_bNoSaveWA && ! pTStru->bMemIO );
+         char       szKeep[ HB_PATH_MAX ];
          HB_USHORT  ui;
 
          HB_GC_LOCKT();
 
-         /* determine non production orders in list of used index, set marker if found one */
+         /* DBFCDX: SET AUTOPEN ON keeps the first bag, if it has the name of the table and the default extension */
+         szKeep[ 0 ] = '\0';
+         if( pTag && pTag->pIStru->bProduction && hb_setGetAutOpen() && leto_ProdSupport( pTStru->szDriver ) )
+         {
+            const char * ptr = strrchr( pTag->pIStru->szBagName, '.' );
+            char         szExt[ HB_MAX_FILE_EXT + 1 ];
+
+            szExt[ 0 ] = '\0';
+            leto_RddiGetValue( pTStru->szDriver, RDDI_ORDBAGEXT, szExt );
+            if( ptr && ! leto_stricmp( ptr, szExt ) )
+               hb_strncpy( szKeep, pTag->pIStru->szBagName, HB_PATH_MAX - 1 );
+         }
+
+         /* determine orders to close in list of used index, set marker if found one */
          ui = 0;
          while( ui < pTStru->uiIndexCount && ( pIStru = ( PINDEXSTRU ) letoGetListItem( &pTStru->IndexList, ui ) ) != NULL )
          {
-            if( ! pIStru->bProduction || ! leto_ProdSupport( pAStru->pTStru->szDriver ) || ! hb_setGetAutOpen() )
+            if( ! szKeep[ 0 ] || strcmp( pIStru->szBagName, szKeep ) )
             {
                if( s_iDebugMode > 20 )
                   leto_wUsLog( pUStru, -1, "DEBUG leto_OrdFunc OrdListClear (%s) order %s for table %s",
-                               pIStru->bProduction ? "prod." : "non-prod.",pTag->szTagName, pAStru->pTStru->szTable );
+                               pIStru->bProduction ? "prod." : "non-prod.", pIStru->szTagName, pAStru->pTStru->szTable );
                if( ! bClear )
                   bClear = HB_TRUE;
 
@@ -12497,10 +12515,11 @@ static void leto_Ordfunc( PUSERSTRU pUStru, char * szData )
                }
             }
 
-            /* no order closed --> no ORDLSTCLEAR need, just remove marker */
-            if( ! uiCleared || ( s_bNoSaveWA && ! pTStru->bMemIO ) )
+            /* shared area and no order closed --> no ORDLSTCLEAR need, just remove marker;
+               an own area must be cleared, also if other users still have the order open */
+            if( ! uiCleared || bOwnArea )
             {
-               if( uiCleared )
+               if( bOwnArea )
                {
                   hb_xvmSeqBegin();
                   SELF_ORDLSTCLEAR( pArea );
@@ -12575,6 +12594,10 @@ static void leto_Ordfunc( PUSERSTRU pUStru, char * szData )
                   hb_xfree( szMultiTags );
             }
          }
+
+         /* no order is active afterwards */
+         leto_SetFocus( pArea, "" );
+         pAStru->pTagCurrent = NULL;
 
          HB_GC_UNLOCKT();
          szData2 = leto_IndexesInfos( pUStru, &ulLen );
@@ -14154,7 +14177,7 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
       {
          char * szVersion = hb_verHarbour();
 
-         hb_snprintf( pBuf, 255, "+%c%c%c;%s;%s;%d;%d;%d;%d;%d;%c;%c;",
+         hb_snprintf( pBuf, 255, "+%c%c%c;%s;%s;%d;%d;%d;%d;%d;%c;%c;kit:%s;",
                       ( pUStru->szAccess[ 0 ] & 0x1 ) ? 'Y' : 'N',
                       ( pUStru->szAccess[ 0 ] & 0x2 ) ? 'Y' : 'N',
                       ( pUStru->szAccess[ 0 ] & 0x4 ) ? 'Y' : 'N',
@@ -14162,7 +14185,8 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
                       s_uiMemoType, s_uiMemoBlocksize, s_uiLockExtended, pUStru->iPort,
                       s_iAutOrder,
                       s_bNoSaveWA ? ( s_bShareTables ? '4' : '3' ) : ( s_bShareTables ? '2' : '1' ),
-                      s_bLowerPath ? '1' : '0' );
+                      s_bLowerPath ? '1' : '0',
+                      LETO_KIT_ID );  /* clients before LETOF_SERVERKIT() ignore it */
          hb_xfree( szVersion );
          pData = pBuf;
          letoSetUStru( pUStru );
@@ -14390,6 +14414,25 @@ static void leto_Set( PUSERSTRU pUStru, char * szData )
                   pUStru->bBufKeyNo = bSet;
                else
                   pUStru->bBufKeyCount = bSet;
+            }
+            break;
+
+         case 5:  /* RDDI_ORDBAGEXT: extension; driver. Harbour RDDs keep it per thread, here per connection */
+            if( nParam >= 3 && pAreaID[ 0 ] == '.' && pAreaID[ 1 ] &&
+                strlen( pAreaID ) <= HB_MAX_FILE_EXT && ! strpbrk( pAreaID + 1, "./\\:*?" ) )
+            {
+               HB_USHORT uiRddID;
+               LPRDDNODE pRDDNode = hb_rddFindNode( pSkipBuf, &uiRddID );
+
+               if( pRDDNode )
+               {
+                  PHB_ITEM pItem = hb_itemPutC( NULL, pAreaID );
+
+                  SELF_RDDINFO( pRDDNode, RDDI_ORDBAGEXT, 0, pItem );
+                  hb_itemRelease( pItem );
+                  if( s_iDebugMode >= 10 )
+                     leto_wUsLog( pUStru, -1, "DEBUG leto_Set: index extension %s for %s", pAreaID, pSkipBuf );
+               }
             }
             break;
 
@@ -17741,9 +17784,13 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
       if( ptr2 )
       {
          pp5 = ptr2 + 1;
-         if( ( ptr2 = strchr( pp5, ';' ) ) != NULL &&
-             ptr2[ 1 ] == 'B' && ( ptr2[ 2 ] == '0' || ptr2[ 2 ] == '1' ) && ptr2[ 3 ] == ';' )
-            iBottom = ptr2[ 2 ] - '0';  /* bottom record prefetch, see leto_BottomAppend() */
+         if( ( ptr2 = strchr( pp5, ';' ) ) != NULL )
+         {
+            int iDeleted = leto_DeletedParam( pUStru, ptr2 + 1 );
+
+            if( iDeleted >= 0 && ptr2[ 1 ] == 'B' )
+               iBottom = iDeleted;  /* bottom record prefetch, see leto_BottomAppend() */
+         }
          if( ptr2 && ptr2 - pp5 > 1 )
          {
             if( ! pUStru->szDateFormat || strncmp( pUStru->szDateFormat, pp5, ptr2 - pp5 ) ||
@@ -18948,9 +18995,13 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
          leto_wUsLog( pUStru, -1, "ERROR open index: path outside DataPath refused" );
          errcode = HB_FAILURE;
       }
-      else if( ( HB_ULONG ) ( pp1 - szRawData ) + 3 < ulRawLen && pp1[ 1 ] == 'B' &&
-               ( pp1[ 2 ] == '0' || pp1[ 2 ] == '1' ) && pp1[ 3 ] == ';' )
-         iBottom = pp1[ 2 ] - '0';  /* bottom record prefetch, see leto_BottomAppend() */
+      else if( ( HB_ULONG ) ( pp1 - szRawData ) + 3 < ulRawLen )
+      {
+         int iDeleted = leto_DeletedParam( pUStru, pp1 + 1 );
+
+         if( iDeleted >= 0 && pp1[ 1 ] == 'B' )
+            iBottom = iDeleted;  /* bottom record prefetch, see leto_BottomAppend() */
+      }
    }
 
    if( errcode == HB_FAILURE )
@@ -18963,6 +19014,9 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
    }
    else
    {
+      /* first of all, path and driver of its table are used below */
+      pArea = leto_SelectArea( pUStru, ulAreaID );
+
       memcpy( szFileRaw, szRawData, ( pp1 - szRawData ) );
       szFileRaw[ pp1 - szRawData ] = '\0';
       leto_StrTran( szFileRaw, DEF_CH_SEP, DEF_SEP, strlen( szFileRaw ) );
@@ -19017,7 +19071,7 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
          *ptr2 = '\0';
 
       /* add extension to filename if not given, for management */
-      if( strrchr( szFile, '.' ) == NULL )
+      if( pArea && strrchr( szFile, '.' ) == NULL )
       {
          char * szExt = ( char * ) hb_xgrab( HB_MAX_FILE_EXT + 1 );
 
@@ -19040,7 +19094,6 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
          hb_xfree( szFilePath );
       }
 
-      pArea = leto_SelectArea( pUStru, ulAreaID );
       if( ! pArea || ( ! bMemIO && ! leto_ResolvedPathOk( szFileName ) ) )
          errcode = HB_FAILURE;  /* ups, call Houston ... */
 
@@ -19049,8 +19102,10 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
       if( errcode == HB_SUCCESS )
       {
          HB_BOOL   bRegistered = HB_FALSE;
-         HB_USHORT uiOrdToSet = 0;
+         HB_USHORT ui = 0;
+         char      szFirstTag[ LETO_MAX_TAGNAME + 1 ];
 
+         szFirstTag[ 0 ] = '\0';
          hb_rddSetNetErr( HB_FALSE );
 
          if( ! ( s_bNoSaveWA && ! pUStru->pCurAStru->pTStru->bMemIO ) )
@@ -19061,12 +19116,12 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
             HB_GC_LOCKT();
 
             /* check if already known to table */
-            while( uiOrdToSet < pTStru->uiIndexCount &&
-                   ( pIStru = ( PINDEXSTRU ) letoGetListItem( &pTStru->IndexList, uiOrdToSet ) ) != NULL )
+            while( ui < pTStru->uiIndexCount &&
+                   ( pIStru = ( PINDEXSTRU ) letoGetListItem( &pTStru->IndexList, ui++ ) ) != NULL )
             {
-               uiOrdToSet++;
                if( ! strcmp( pIStru->szBagName, szFile ) )
                {
+                  hb_strncpy( szFirstTag, pIStru->szTagName, LETO_MAX_TAGNAME );
                   bRegistered = HB_TRUE;
                   break;
                }
@@ -19095,34 +19150,16 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
          }
          else  /* try to emulate Harbour behaviour -- what a fun ;-) */
          {
-            HB_USHORT uiDriver = ( strstr( pUStru->pCurAStru->pTStru->szDriver, "NTX" ) != NULL ) ? 1 : 0;
-            LETOTAG * pTag = pUStru->pCurAStru->pTagCurrent;
+            /* if no order is active: activate the first of this bag and go to its top, else stay */
+            PAREASTRU pAStru = pUStru->pCurAStru;
 
-            if( ! uiDriver )  /* CDX: set to order 1 if this is first opened, else stay */
+            leto_SetAreaEnv( pAStru, pArea, pUStru );
+            if( ! pAStru->pTagCurrent )
             {
-               if( ! pUStru->pCurAStru->pTag )
-                  uiOrdToSet = 1;
-               else if( pTag )
-                  uiOrdToSet = 0;
+               leto_SetFocus( pArea, szFirstTag );
+               SELF_GOTOP( pArea );
             }
-            else  /* NTX: if no active order, set to new opened, else stay  */
-            {
-               if( pTag )
-                  uiOrdToSet = 0;
-            }
-            if( uiOrdToSet )
-            {
-               DBORDERINFO pInfo;
-
-               memset( &pInfo, 0, sizeof( DBORDERINFO ) );
-               pInfo.itmOrder = hb_itemPutNI( NULL, uiOrdToSet );
-               pInfo.itmResult = hb_itemPutC( NULL, NULL );
-               SELF_ORDLSTFOCUS( pArea, &pInfo );
-               hb_itemRelease( pInfo.itmOrder );
-               hb_itemRelease( pInfo.itmResult );
-            }
-            else  /* set focus to the last active order */
-               leto_SetFocus( pArea, pTag ? pTag->szTagName : "" );
+            leto_ClearAreaEnv( pArea, pAStru->pTagCurrent );
          }
       }
 
