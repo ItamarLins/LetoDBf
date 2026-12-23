@@ -2,6 +2,29 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-23  Itamar Lins
+  + source/common/letotls.c
+  + include/letotls.h
+    ; Added TLS 1.3 transport using ChaCha20-Poly1305 by default.
+    ; Verify the server certificate and hostname. Legacy transport
+      requires LETO_TRANSPORT=legacy and has no automatic fallback.
+  * source/client/letocl.c
+  * source/server/leto_2.c
+  * source/server/letofunc.c
+    ; Route network traffic through TLS and preserve LZ4 compression.
+    ; Legacy authentication remains inside the TLS tunnel.
+  * letodb.hbp, letodbsvc.hbp, letodbaddon.hbp
+  * rddleto.hbp, rddletoaddon.hbp, apileto.hbp
+    ; Link OpenSSL for TLS-enabled builds.
+  + docs/transporte-tls.md
+  + tests/test_tls_transport.prg
+  + tests/bench_network_crypto.prg
+  + tests/bench_network_crypto_ciphers.c
+    ; Document configuration and add transport and cipher tests.
+    ; Linux tests passed with concurrent clients, compression,
+      certificate verification and explicit legacy mode.
+    ; Native Windows validation remains pending.
+
 2026-12-23  Local fork validation
   ; Windows 10 x64 native validation passed for currency fields,
     lost connections, index opening, transaction appends and collation.

@@ -1,0 +1,22 @@
+#ifndef LETO_TLS_H_
+#define LETO_TLS_H_
+
+#if defined( LETO_TLS )
+#include "hbsocket.h"
+#include <stdlib.h>
+#include <string.h>
+
+#if ! defined( USE_LZ4 )
+#error LETO_TLS requires the LZ4 transport
+#endif
+
+/* TLS is selected for the entire connection. There is no protocol fallback. */
+int leto_tlsEnabled( void );
+void * leto_tlsConnect( HB_SOCKET socket, const char * host, int timeout );
+void * leto_tlsAccept( HB_SOCKET socket, int timeout );
+long leto_tlsRead( void * tls, void * buffer, unsigned long size );
+long leto_tlsWrite( void * tls, const void * buffer, unsigned long size );
+int leto_tlsPending( void * tls );
+void leto_tlsClose( void * tls );
+#endif
+#endif

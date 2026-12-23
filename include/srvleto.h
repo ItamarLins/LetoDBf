@@ -223,6 +223,7 @@ typedef struct
 {
    int               iUserStru;
    HB_CRITICAL_T     pMutex;
+   void *            pTls;                    /* TLS session, NULL for legacy */
    HB_SOCKET         hSocket;                 /* socket for odinary communication */
    HB_SOCKET         hSocketErr;              /* second socket for delayed errors */
    PHB_ZNETSTREAM    zstream;                 /* structure used for compressed traffic */

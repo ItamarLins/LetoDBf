@@ -51,6 +51,7 @@
 #endif
 #include <setjmp.h>
 #include "srvleto.h"
+#include "letotls.h"
 #include "letotxid.h"
 #include "letotxjournal.h"
 #if defined( __linux__ )
@@ -4752,6 +4753,10 @@ void leto_CloseUS( PUSERSTRU pUStru )
       hb_socketClose( pUStru->hSocketErr );
       pUStru->hSocketErr = HB_NO_SOCKET;
    }
+#if defined( LETO_TLS )
+   leto_tlsClose( pUStru->pTls );
+   pUStru->pTls = NULL;
+#endif
    if( pUStru->hSocket != HB_NO_SOCKET )
    {
       hb_socketClose( pUStru->hSocket );
