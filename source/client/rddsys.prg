@@ -68,17 +68,6 @@ REQUEST RDDINFO
 #include "hbsocket.ch"
 #include "rddleto.ch"
 
-#ifdef __XHARBOUR__
-   #include "hbcompat.ch"
-   #define hb_BChar( x )          CHR( x )
-   #define hb_BLeft( text, len )  LEFT( text, len )
-
-   PROCEDURE hb_default( xRefPar, xDefault )
-      IF VALTYPE( xRefPar ) != VALTYPE( xDefault )
-	     xRefPar := xDefault
-	  ENDIF
-   RETURN
-#endif
 
 /* place holder to activate init functions here and in leto1.c */
 PROCEDURE LETO
@@ -90,11 +79,7 @@ PROCEDURE LETO
 #ifndef LETO_NO_THREAD
 INIT PROCEDURE LETO_INITERROR
 
-#ifndef __XHARBOUR__
    IF hb_mtVM()
-#else
-   IF .T.
-#endif
       hb_idleAdd( {|| leto_lookError() } )
    ENDIF
 
@@ -102,7 +87,6 @@ INIT PROCEDURE LETO_INITERROR
 #endif
 
 
-#ifndef __XHARBOUR__
 INIT PROCEDURE LETO_CONNECTAUTO
    LOCAL hIni, nConnection, cServer, cService
    LOCAL cUser, cPW, nTimeOut, nBufRefr
@@ -213,16 +197,10 @@ FUNCTION Leto_Detect( cService, nNrOfPossible, nPort )
       nIFace := 1
       DO WHILE nIFACE <= LEN( aIFace )
          /* outcomment last two conditions to use also interfaces without MAC address (e.g. loopback ) */
-#ifndef __XHARBOUR__
           IF ! EMPTY( aIFace[ nIFace, HB_SOCKET_IFINFO_ADDR ] ) .AND.;
                ! EMPTY( aIFace[ nIFace, HB_SOCKET_IFINFO_NETMASK ] ) .AND.;
                  ! EMPTY( aIFace[ nIFace, HB_SOCKET_IFINFO_HWADDR ] ) .AND.;
                    ! aIFace[ nIFace, HB_SOCKET_IFINFO_HWADDR ] == "00:00:00:00:00:00"
-#else  /* misses the MAC address */
-         IF ! EMPTY( aIFace[ nIFace, HB_SOCKET_IFINFO_ADDR ] ) .AND.;
-              ! EMPTY( aIFace[ nIFace, HB_SOCKET_IFINFO_NETMASK ] ) .AND.;
-			    LEFT( aIFace[ nIFace, HB_SOCKET_IFINFO_ADDR ], 5 ) != "127.0"
-#endif
 
            cBroadcastIP := leto_broadcastIP( aIFace[ nIFace, HB_SOCKET_IFINFO_ADDR ],;
                                         aIFace[ nIFace, HB_SOCKET_IFINFO_NETMASK ] )
@@ -295,5 +273,4 @@ STATIC FUNCTION leto_BCRequest( nPort, cService, cBroadcastIP, lOnlyFirstAnswer 
    ENDIF
 
 RETURN aFoundIP
-#endif
 

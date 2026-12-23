@@ -4,8 +4,6 @@
 
 #.SUFFIXESS: .prg .lib .c .obj
 
-# uncomment this line if you want to build letodb with xharbour
-XHARBOUR = yes
 
 !ifndef HRB_DIR
 HRB_DIR = $(HB_PATH)
@@ -25,26 +23,16 @@ COMMON_DIR = source\common
 CFLAGS = -Ot2b1 -EHs-c- -FD -Gs -W3 -nologo -D__WINDOWS__ -DWIN32 -D__WIN32__ -D_CRT_SECURE_NO_DEPRECATE -DUSE_PMURHASH=1 -DUSE_LZ4=1
 CAPIFLAGS = $(CFLAGS) -DUSE_LZ4=1 -D__LETO_C_API__=1 -DLETO_NO_MT=1 -DLETO_NO_THREAD=1
 
-#!if $d(XHARBOUR)
-#HARBOUR_LIBS = debug.lib vm.lib rtl.lib gtgui.lib lang.lib rdd.lib macro.lib pp.lib dbfntx.lib dbfcdx.lib dbffpt.lib hbsix.lib common.lib codepage.lib pcrepos.lib
-#!else
 HARBOUR_LIBS = hbdebug.lib hbvmmt.lib hbrtl.lib gtgui.lib hblang.lib hbrdd.lib hbmacro.lib hbpp.lib rddntx.lib rddcdx.lib rddfpt.lib hbsix.lib hbcommon.lib hbcpage.lib hbpcre.lib hbzlib.lib rddnsx.lib hbmemio.lib hbextern.lib hbhsx.lib
-#!endif
 
 WINDOWS_LIBS = user32.lib winspool.lib WSock32.lib WinMM.lib AdvApi32.lib IPHlpApi.lib Ws2_32.lib
 
 all: \
    $(LIB_DIR)\leto.lib
 
-#!if $d(XHARBOUR)
-#full: \
-#   $(LIB_DIR)\rddleto.lib \
-#   $(LIB_DIR)\leto.lib
-#!else
 full: \
    $(LIB_DIR)\rddleto.lib \
    $(LIB_DIR)\leto.lib
-#!endif
 
 
 $(BIN_DIR)\letodb.exe :  \

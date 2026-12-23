@@ -131,10 +131,8 @@ Function Main( cPath )
    ? DbFilter(), "; optimized:", LETO_ISFLTOPTIM()
 
    ?
-#ifndef __XHARBOUR__  /* -> RTE cause of missing filter sync */
    SET( _SET_FORCEOPT, .T. )
    ? "with FORCEOPT = .T."
-#endif
    SET FILTER TO NUM >= nNumTop .AND. NUM <= nNumBot
    ? DbFilter()
    ? "--> optimized:", LETO_ISFLTOPTIM()

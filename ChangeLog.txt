@@ -2,6 +2,15 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-23 10:09 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
+  - source, include, utils, tests
+    Remove xHarbour compiler branches and retain native Harbour APIs.
+    Remove legacy xHarbour build definitions. No xhb.hbc is required.
+  * source/client/letocl.c
+    Make the prefetch default declaration available to the C API build.
+  * Readme.txt
+    Document the Harbour-only build.
+
 2026-12-22  Itamar Lins (itamarlins @ gmail.com)
   + source/client/leto1.c
     Allow explicitly registered deterministic user functions in

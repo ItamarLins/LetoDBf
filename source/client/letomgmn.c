@@ -88,11 +88,7 @@
    #define HB_FUNC( funcname ) static LETOSPLIT_UNUSED HARBOUR HB_FUN_##funcname ( void )
 #endif
 
-#ifndef __XHARBOUR__
    #define LETOVAR_TYPES    ( HB_IT_LOGICAL | HB_IT_NUMERIC | HB_IT_STRING | HB_IT_ARRAY | HB_IT_DATE )
-#else
-   #define LETOVAR_TYPES    ( HB_IT_LOGICAL | HB_IT_NUMERIC | HB_IT_STRING | HB_IT_DATE )
-#endif
 
 
 LETOCONNECTION * leto_getConnection( const char * szAddress );
@@ -1051,7 +1047,6 @@ static void LETO_FILETIME_impl( void )  /* ( cFile[, [d|ts]Date][, cTime][, nRet
       PHB_ITEM pDate, pTime;
       HB_BOOL  fSuccess = HB_TRUE;
 
-#if ! defined( __XHARBOUR__ )
       if( HB_ISTIMESTAMP( 2 ) )
       {
          if( ! hb_partdt( &lJulian, &lMillis, 2 ) )
@@ -1061,7 +1056,6 @@ static void LETO_FILETIME_impl( void )  /* ( cFile[, [d|ts]Date][, cTime][, nRet
          }
       }
       else
-#endif
       {
          pDate = hb_param( 2, HB_IT_DATE );
          pTime = hb_param( 3, HB_IT_STRING );
@@ -1071,11 +1065,7 @@ static void LETO_FILETIME_impl( void )  /* ( cFile[, [d|ts]Date][, cTime][, nRet
             int hour = 0, minute = 0, second = 0, msec = 0;
 
             hb_timeStrGet( hb_itemGetCPtr( pTime ), &hour, &minute, &second, &msec );
-#if ! defined( __XHARBOUR__ )
             lMillis = hb_timeEncode( hour, minute, second, msec );
-#else
-            lMillis = 0;
-#endif
          }
          else
             lMillis = 0;
@@ -1100,11 +1090,7 @@ static void LETO_FILETIME_impl( void )  /* ( cFile[, [d|ts]Date][, cTime][, nRet
             break;
 
          case 1:  /* timestamp */
-#if ! defined( __XHARBOUR__ )
             hb_rettdt( lJulian, lMillis );
-#else
-            hb_itemPutTDT( hb_stackReturnItem(), lJulian, lMillis );
-#endif
             break;
 
          case 2:  /* date */
@@ -1116,18 +1102,9 @@ static void LETO_FILETIME_impl( void )  /* ( cFile[, [d|ts]Date][, cTime][, nRet
          {
             char szTime[ 18 ];
             int  iSeconds, iMSec;
-#if ! defined( __XHARBOUR__ ) /* hb_timeDecode( long, int *, int *, int *, int * ) */
             int iHour, iMinutes;
 
             hb_timeDecode( lMillis, &iHour, &iMinutes, &iSeconds, &iMSec );
-#else                         /* hb_timeDecode( long, int *, int *, double * )  Hecho */
-            int iHour, iMinutes;
-            double dSeconds;
-
-            hb_timeDecode( lMillis, &iHour, &iMinutes, &dSeconds);
-            iSeconds = ( int ) dSeconds;
-            iMSec = ( int ) ( dSeconds - iSeconds ) * 100;
-#endif
             sprintf( szTime, "%02d:%02d:%02d.%03d", iHour, iMinutes, iSeconds, iMSec );
             if( iRet == 4 )
                hb_retclen( szTime, 8 );
@@ -1147,7 +1124,6 @@ static void LETO_FILETIME_impl( void )  /* ( cFile[, [d|ts]Date][, cTime][, nRet
    hb_retl( HB_FALSE );
 }
 
-#if ! defined( __XHARBOUR__ )
 static void LETO_DIRECTORY_impl( void );
 HB_FUNC( LETO_DIRECTORY )
 {
@@ -1187,7 +1163,6 @@ static void LETO_DIRECTORY_impl( void )  /* ( cPathSpec, cnAttributes ) */
 
    hb_itemReturnRelease( hb_itemArrayNew( 0 ) );
 }
-#endif
 
 static void LETO_DIRMAKE_impl( void );
 LETOSPLIT_LETO_DIRMAKE
@@ -2801,7 +2776,6 @@ static char Leto_VarSet( LETOCONNECTION * pCurrentConn, const char * szGroup, co
       ulLen = hb_itemGetCLen( pValue );
       pVarItem = hb_itemPutCL( NULL, hb_itemGetCPtr( pValue), ulLen );
    }
-#if ! defined( __XHARBOUR__ )
    else if( HB_IS_ARRAY( pValue ) )
    {
       HB_SIZE nSize = 0;
@@ -2814,7 +2788,6 @@ static char Leto_VarSet( LETOCONNECTION * pCurrentConn, const char * szGroup, co
       if( pArr )
          hb_xfree( pArr );
    }
-#endif
    else if( HB_IS_DATE( pValue ) )
    {
       cType = LETOVAR_DAT;
@@ -2934,7 +2907,6 @@ static PHB_ITEM Leto_VarGet( LETOCONNECTION * pCurrentConn, const char * szGroup
             pValue = hb_itemPutCL( pValue, pData + 2, ulLen );
             break;
 
-#if ! defined( __XHARBOUR__ )
          case LETOVAR_ARR:
          {
             HB_SIZE nSize = ( HB_SIZE ) ulLen;
@@ -2943,7 +2915,6 @@ static PHB_ITEM Leto_VarGet( LETOCONNECTION * pCurrentConn, const char * szGroup
             pValue = hb_itemDeserialize( &pData, &nSize );
             break;
          }
-#endif
 
          case LETOVAR_DAT:
             pValue = hb_itemPutDS( pValue, pData + 2 );
@@ -3365,7 +3336,6 @@ static void LETO_VARGETLIST_impl( void )
                   case LETOVAR_ARR:
                      if( lMaxLen == 0 )
                      {
-#ifndef __XHARBOUR__
                         const char * ptrTmp = ptr;
                         HB_SIZE      nSize = ( HB_SIZE ) ulValLength;
                         PHB_ITEM     pArr = hb_itemDeserialize( &ptrTmp, &nSize );
@@ -3373,9 +3343,6 @@ static void LETO_VARGETLIST_impl( void )
                         hb_itemMove( hb_arrayGetItemPtr( aVar, 2 ), pArr );
                         if( pArr )
                            hb_itemRelease( pArr );
-#else
-                        hb_arrayNew( hb_arrayGetItemPtr( aVar, 2 ), 0 );
-#endif
                      }
                      else
                         hb_itemPutC( hb_arrayGetItemPtr( aVar, 2 ), "{ ... }" );
@@ -3406,7 +3373,6 @@ static void LETO_VARGETLIST_impl( void )
    hb_ret();
 }
 
-#ifndef __XHARBOUR__
 /* hb_socketGetIFaces() need two extern lib in Windows, e.g. iphlpapi and ws2_32  */
 static void LETO_GETLOCALIP_impl( void );
 HB_FUNC( LETO_GETLOCALIP )
@@ -3461,7 +3427,6 @@ static void LETO_GETLOCALIP_impl( void )
    else
       hb_retc( "" );
 }
-#endif
 
 static void LETO_ADDCDPTRANSLATE_impl( void );
 HB_FUNC( LETO_ADDCDPTRANSLATE )
@@ -3625,13 +3590,7 @@ static void leto_udp( HB_BOOL fInThread, PHB_ITEM pArray )
 
       if( ! pArray )
       {
-#ifdef __XHARBOUR__
-         PHB_ITEM * pBase = hb_stackGetBase( 0 );
-
-         pArray = hb_arrayFromParams( pBase );
-#else
          pArray = hb_arrayFromParams( 0 );
-#endif
       }
 
       uLen = ( HB_USHORT ) hb_arrayLen( pArray );
@@ -4475,11 +4434,9 @@ static HB_BOOL Leto_VarExprIsSync( PHB_ITEM pRef, PHB_ITEM pArr )
       case HB_IT_DOUBLE:
          fSync = hb_itemGetND( pRef ) == hb_itemGetND( pArr );
          break;
-   #ifndef __XHARBOUR__
       case HB_IT_TIMESTAMP:
          fSync = hb_itemGetTD( pRef ) == hb_itemGetTD( pArr );
          break;
-   #endif
       case HB_IT_ARRAY:
          nLen = hb_arrayLen( pRef );
          fSync = hb_arrayLen( pArr ) == nLen;
@@ -4527,11 +4484,9 @@ static void Leto_VarExprClone( PHB_ITEM pDst, PHB_ITEM pSrc )
       case HB_IT_DOUBLE:
          hb_itemPutND( pDst, hb_itemGetND( pSrc ) );
          break;
-   #ifndef __XHARBOUR__
       case HB_IT_TIMESTAMP:
          hb_itemPutTD( pDst, hb_itemGetTD( pSrc ) );
          break;
-   #endif
       case HB_IT_ARRAY:
          hb_arrayCloneTo( pDst, pSrc );
          break;
@@ -4655,17 +4610,7 @@ static void LETO_VAREXPRCREATE_impl( void )
       Leto_VarExprCreate( pCurrentConn, szSrc, hb_parclen( 1 ), &szDst, pArr );
 
       if( HB_ISBYREF( 2 ) )
-   #ifndef __XHARBOUR__
          hb_itemParamStoreRelease( 2, pArr );
-   #else
-      {
-         PHB_ITEM pRef = hb_stackItemFromBase( 2 );
-
-         pRef = hb_itemUnRef( pRef );
-         hb_itemCopy( pRef, pArr );
-         hb_itemRelease( pArr );
-      }      
-   #endif
       else
          hb_itemRelease( pArr );
       hb_retc_buffer( szDst );
@@ -4747,7 +4692,6 @@ static void LETO_VAREXPRSYNC_impl( void )
 
    hb_retl( fSuccess );
 }
-#if ! defined( __XHARBOUR__ )
 #ifdef LETO_SMBSERVER
    HB_BOOL LetoSetExclAddr( const char * szServer, int iPort, LETOCONNECTION * pConnection );
 #endif
@@ -4786,24 +4730,3 @@ static void LETO_SMBSERVER_impl( void )
    hb_retc_null();
 #endif
 }
-
-#else
-
-char * LetoSetModName( char * szModule );
-
-static void HB_PROGNAME_impl( void );
-HB_FUNC( HB_PROGNAME )
-{
-   leto_mtxLock();
-   HB_PROGNAME_impl();
-   leto_TraceFn( "hb_progname" );
-   leto_mtxUnlock();
-}
-static void HB_PROGNAME_impl( void )
-{
-   char * sFileDefault = LetoSetModName( NULL );
-
-   hb_retc_buffer( sFileDefault );
-}
-
-#endif  /* ! __XHARBOUR__ */

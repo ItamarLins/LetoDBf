@@ -59,12 +59,7 @@ Function Main( cPath )
               INFO  WITH "This is a record number " + Ltrim( Str( i ) ),;
               DINFO WITH Date() + i - 1,;
               MINFO WITH aNames[ i ]
-#ifndef __XHARBOUR__
       REPLACE TINFO WITH IIF( i == 6, HB_STRTOTS( "" ), hb_DToT( DATE() + i, TIME() ) )
-#else
-      REPLACE TINFO WITH IIF( i == 6, STOT( "00000000000000.000" ),;
-                                      STOT( DTOS( DATE() + i ) + LEFT( TIME(), 2 ) + SUBSTR( TIME(),4,2) + RIGHT(TIME(),2) + ".321" ) )
-#endif
    NEXT
    ? LEN( aNames ), "Records has been added"
    INDEX ON NAME TAG NAME
@@ -134,19 +129,11 @@ Function Main( cPath )
 
    DbSetOrder( 3 )
    DBGOBOTTOM()
-#ifndef __XHARBOUR__
    DBSeek( hb_DToT( DATE() + 5 ), .T. )
-#else
-   DBSeek( STOT( DTOS( DATE() + 5 ) + "000000.000" ), .T. )
-#endif
    ? "DbSeek( TS,.T. )      ", NUM, NAME, DINFO, Iif( NUM == 1005, "- Ok","- Failure" )
 
    DBGOBOTTOM()
-#ifndef __XHARBOUR__
    DBSeek( hb_DToT( DATE() + 5 ), .F. )
-#else
-   DBSeek( STOT( DTOS( DATE() + 5 ) + "000000.000" ), .F. )
-#endif
    ? "DbSeek( TS,.F. )      ", NUM, NAME, DINFO, Iif( EOF(), "- Ok","- Failure" )
    DbSetOrder( 1 )
 

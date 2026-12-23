@@ -7,7 +7,10 @@ REM SET PATH=F:\MsVc8\VC\bin;F:\MsVc8\SDK\v2.0\bin;f:\HbVc8\bin
 REM SET PATH=F:\MsVc9\VC\bin;F:\MsVc9\SDK\v3.5\bin;f:\HbVc9\bin
 
 REM SET HB_PATH=F:\HbVc8
-SET HB_PATH=C:\xharbour
+if not defined HB_PATH (
+   echo Set HB_PATH to the Harbour installation directory.
+   exit /b 1
+)
 
 @echo off
 if "%1" == "clean" goto CLEAN

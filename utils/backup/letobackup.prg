@@ -109,11 +109,7 @@ FUNCTION Main( cIniFile )
     * used for the backup.
     */
 
-#ifdef __XHARBOUR__
-   hb_FNameSplit( hb_CmdArgArgv(), /* @cPath */, @cAppIni, /* cExt */ )
-#else
    hb_FNameSplit( hb_ProgName(), /* @cPath */, @cAppIni, /* cExt */ )
-#endif
    cAppIni := hb_FNameMerge( /* cPath */, cAppIni, ".ini" )
    IF ! File( cAppIni )
       IF File( "rddleto.ini" )

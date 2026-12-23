@@ -23,11 +23,9 @@ FUNCTION LETO_BUGREPORT( cSrvAddr, cLogFile, cOptions )
    LOCAL cInfo := ""
    LOCAL cTmp, nTmp
 
-#ifndef __XHARBOUR__   /* there is no useable LETO_UDF :-( */
    IF nConnect < 0 .AND. ! EMPTY( cSrvAddr )
       nConnect := LETO_CONNECT( cSrvAddr )
    ENDIF
-#endif
 
    IF nConnect >= 0
       cTmp := leto_udf( "OS" )

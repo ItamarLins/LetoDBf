@@ -77,7 +77,7 @@
 
 
 #if defined( LZ4_DUMMY )
-   /* dummy funtions zo localize GPFs with xHarbour */
+   /* Stub functions used when LZ4_DUMMY is enabled. */
    int LZ4_compress_fast_extState( void * state, const char * source, char * dest, int inputSize, int maxDestSize, int acceleration )
    {
       HB_SYMBOL_UNUSED( state );

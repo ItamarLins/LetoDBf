@@ -19,10 +19,6 @@
 #define FIELD_IDS    1
 #define ROUNDS       10000
 
-#ifdef __XHARBOUR__
-   #define hb_milliseconds   LETO_MILLISEC
-   #define hb_BLen( cTest )  LEN( cTest )
-#endif
 
 REQUEST DBORDERINFO, ORDLISTCLEAR, ORDBAGCLEAR, ORDDESTROY
 REQUEST LETO

@@ -83,7 +83,6 @@ Function Main( cPath )
       ?? " fine"
    ENDIF
 
-#ifndef __XHARBOUR__
    ? 'leto_fCopyFromSrv( "test3.txt", "test2.txt" ) - '
    lTmp := leto_fCopyFromSrv( "test3.txt", "test2.txt", 1000 )
    ?? Iif( lTmp, "Ok", "Failure" )
@@ -101,7 +100,6 @@ Function Main( cPath )
       ?? FError(), Leto_FError( .F. ), Leto_Ferror( .T. )
    ENDIF
    FErase( "test3.txt" )
-#endif
 
    ? 'leto_memowrite( "test2.txt", 4095 * "B" ) - '
    ?? Iif( leto_memowrite( "test2.txt", REPLICATE( "B", 4095 ) ), "Ok", "Failure" )
@@ -115,7 +113,6 @@ Function Main( cPath )
       ?? " wrong"
    ENDIF
 
-#ifndef __XHARBOUR__
    ? 'leto_FCreate( "test3.txt" ) - '
    nHandle := leto_FCreate( "test3.txt" )
    ?? Iif( nHandle >= 0, "Ok", "Failure -- no further tests leto_F*() test" )
@@ -162,7 +159,6 @@ Function Main( cPath )
       Inkey( 0 )
       leto_FErase( "test3.txt" )
    ENDIF
-#endif
 
    ? 'leto_DirMake( "TEST" ) - '
    ?? Iif( leto_DirMake( "TEST" ) == 0, "Ok", "Failure" )
@@ -173,7 +169,6 @@ Function Main( cPath )
 
    ? "Press any key to continue..."
    ?
-#ifndef __XHARBOUR__
    arr := leto_directory( "*" )
    ? 'leto_directory(): (' + Ltrim(Str(Len(arr))) + ")"
    Inkey( 0 )
@@ -183,7 +178,6 @@ Function Main( cPath )
    NEXT
    ? "----------"
    ? "Press any key to continue..."
-#endif
 
    ? 'leto_ferase( "test2.txt" ) - '
    ?? Iif( leto_fErase( "test2.txt" ) == 0, "Ok", "Failure" )

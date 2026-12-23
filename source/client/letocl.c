@@ -52,6 +52,8 @@
 #include "rddleto.h"
 #include "letotxid.h"
 
+static HB_BOOL leto_BottomPrefetchDefault( void );
+
 #if defined( HB_OS_UNIX )
    #if defined( HB_OS_LINUX ) && ! defined( __USE_GNU )
       #define __USE_GNU
@@ -159,8 +161,7 @@ LETOCONNECTION * LetoConnection( unsigned int uiConnection, LETOTABLE * pTable )
 #endif
 #define LETO_POOL_CAPACITY  256
 
-#if ! defined( LETO_NO_MT ) && ! defined( LETO_NO_THREAD ) && \
-    ! defined( __LETO_C_API__ ) && ! defined( __XHARBOUR__ )
+#if ! defined( LETO_NO_MT ) && ! defined( LETO_NO_THREAD ) && ! defined( __LETO_C_API__ )
    #define LETO_CONNECTION_LOCKING
 #endif
 
@@ -544,7 +545,7 @@ static int      s_iSessions = 0;   /* a counter to control hb_socketInit() */
       return ( char * ) s_szModName;
    }
 
-   #if ! defined( __XHARBOUR__ ) && defined( __HARBOUR30__ )
+   #if defined( __HARBOUR30__ )
       HB_SIZE hb_fsPipeWrite( HB_FHANDLE hPipeHandle, const void * buffer, HB_SIZE nSize, HB_MAXINT nTimeOut );
    #endif
 
@@ -864,8 +865,6 @@ static PHB_ITEM leto_cloneError( PHB_ITEM pSourceError )
 
    return pDestError;
 }
-
-static HB_BOOL leto_BottomPrefetchDefault( void );
 
 #if ! defined( __LETO_C_API__ ) && ! defined( LETO_NO_MT )
 
@@ -3773,7 +3772,6 @@ static HB_THREAD_STARTFUNC( leto_elch )
 
          if( fPipeControl )  /* each action at pipe means to end this thread */
          {
-#ifndef __XHARBOUR__
             if( FD_ISSET( ( int ) hPipe, &readfds ) )
             {
                char c[ 1 ];
@@ -3781,7 +3779,6 @@ static HB_THREAD_STARTFUNC( leto_elch )
                hb_fsPipeRead( hPipe, &c, 1, 0 );
                break;
             }
-#endif
          }
 
          do
@@ -4197,7 +4194,6 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
 
                      /* now the second socket for errors if MT is supported */
 #ifndef LETO_NO_THREAD
-   #ifndef __XHARBOUR__
       #ifdef LETO_CLIENTLOG
                      leto_clientlog( NULL, 0,
                                      "DEBUG: multithread want %d can %d",
@@ -4205,7 +4201,6 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
                                      ( int ) hb_vmIsMt() );
       #endif
                      fZombieCheck = ( fZombieCheck && hb_vmIsMt() );
-   #endif
 
                      if( fZombieCheck )
                      {
@@ -4278,16 +4273,10 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
                                        pConnection->iElchStop = 0;
                                        pData->uiConnection = pConnection->iConnection;
 
-                                       #ifndef __XHARBOUR__
                                        pConnection->hThread = hb_threadCreate(
                                              &pConnection->hThreadID,
                                              leto_elch,
                                              ( void * ) pData );
-                                       #else
-                                       pConnection->hThread = ( HANDLE ) _beginthreadex(
-                                             NULL, 0, &leto_elch,
-                                             pData, 0, &pConnection->hThreadID );
-                                       #endif
 
                                        if( ! pConnection->hThread )
                                        {
@@ -4451,7 +4440,6 @@ void LetoConnectionClose( LETOCONNECTION * pConnection )
       {
             HB_BOOL fJoined;
 
-            #if ! defined( __XHARBOUR__ )
             if( pConnection->hSockPipe[ 1 ] != FS_ERROR )
             {
                   const char cToPipe[ 1 ] = { ' ' };
@@ -4459,7 +4447,6 @@ void LetoConnectionClose( LETOCONNECTION * pConnection )
                   hb_fsPipeWrite( pConnection->hSockPipe[ 1 ],
                                   cToPipe, 1, 0 );
             }
-            #endif
 
             pConnection->iElchStop = 1;
             /* Interrupt a pending socket receive or send */
@@ -4468,17 +4455,9 @@ void LetoConnectionClose( LETOCONNECTION * pConnection )
                   hb_socketShutdown( pConnection->hSocketErr,
                                      HB_SOCKET_SHUT_RDWR );
             }
-                  #ifndef __XHARBOUR__
                   hb_vmUnlock();
             fJoined = hb_threadJoin( pConnection->hThread );
             hb_vmLock();
-            #else
-            fJoined = WaitForSingleObject( pConnection->hThread,
-                                           INFINITE ) == WAIT_OBJECT_0;
-
-                                           if( fJoined )
-                                                 CloseHandle( pConnection->hThread );
-            #endif
 
             if( ! fJoined )
             {
@@ -6918,7 +6897,7 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
       return 1;
    }
 
-#if ! defined( __XHARBOUR__ ) && ! defined( __LETO_C_API__ )
+#if ! defined( __LETO_C_API__ )
    if( pParams )
    {
       HB_ULONG ulAvailable = ulReplyLen - 4 - ulRecLen;
@@ -8679,7 +8658,7 @@ HB_BOOL LetoUdf( LETOCONNECTION * pConnection, LETOTABLE * pTable, HB_BOOL fInTh
       HB_SIZE nSize = 0;
       HB_BOOL fExclusive = hb_setGetExclusive();
 
-#if ! defined( __XHARBOUR__ ) && ! defined( __LETO_C_API__ )
+#if ! defined( __LETO_C_API__ )
       if( pItem && hb_arrayLen( *pItem ) )
       {
          pParam = hb_itemSerialize( *pItem, HB_SERIALIZE_NUMSIZE, &nSize );  //  | HB_SERIALIZE_COMPRESS
@@ -8718,7 +8697,7 @@ HB_BOOL LetoUdf( LETOCONNECTION * pConnection, LETOTABLE * pTable, HB_BOOL fInTh
          else if( ptr[ 0 ] == '+' )  /* NEW: pre-leading '+' before valid [ zero ] result */
          {
             fSuccess = HB_TRUE;
-#if ! defined( __XHARBOUR__ ) && ! defined( __LETO_C_API__ )
+#if ! defined( __LETO_C_API__ )
             if( pItem )
             {
                PHB_ITEM     pResult;

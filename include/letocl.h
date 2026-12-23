@@ -50,11 +50,9 @@
 
 #include "hbdefs.h"
 #include "hbsocket.h"
-#ifndef __XHARBOUR__
    #include "hbznet.h"  /* for PHB_ZNETSTREAM pointer */
    #include "hbzlib.ch"
    #include "hbthread.h"
-#endif
 #include "hbapirdd.h"
 
 #define HB_MAX_FILE_EXT    10

@@ -62,7 +62,7 @@ typedef struct
 } LETO_BLOW2;
 
 
-#if ! defined( __XHARBOUR__ ) && ! defined( LETO_NO_MT )
+#if ! defined( LETO_NO_MT )
    #include "hbstack.h"
 
    /* thread local BlowFish data init */
@@ -107,7 +107,7 @@ typedef struct
 /* pSrc and pDest can be the same, but pDest must be long enough for padded bytes ( max + 8 ) */
 void leto_encrypt( const char * pSrc, HB_U32 ulLen, char * pDest, HB_ULONG * pLen, const char * szKey, HB_BOOL fGlobal )
 {
-#if ! defined( __XHARBOUR__ ) && ! defined( LETO_NO_MT )
+#if ! defined( LETO_NO_MT )
    LETO_BLOW2 *        s_bf2 = ( LETO_BLOW2 * ) hb_stackGetTSD( &s_BFData );
 #else
    LETO_BLOW2 *        s_bf2 = leto_BFInit();
@@ -187,7 +187,7 @@ void leto_encrypt( const char * pSrc, HB_U32 ulLen, char * pDest, HB_ULONG * pLe
 /* pszSource and pszData can be the same, but pszData will be 0 terminated => + 1 length */
 void leto_decrypt( const char * pSrc, const HB_SIZE nSize, char * pszData, HB_ULONG * pLen, const char * szKey, HB_BOOL fGlobal )
 {
-#if ! defined( __XHARBOUR__ ) && ! defined( LETO_NO_MT )
+#if ! defined( LETO_NO_MT )
    LETO_BLOW2 *        s_bf2 = ( LETO_BLOW2 * ) hb_stackGetTSD( &s_BFData );
 #else
    LETO_BLOW2 *        s_bf2 = leto_BFInit();
@@ -254,7 +254,7 @@ void leto_decrypt( const char * pSrc, const HB_SIZE nSize, char * pszData, HB_UL
 /* reset local key, for temporary using a different */
 void leto_cryptReset( HB_BOOL fGlobal )
 {
-#if ! defined( __XHARBOUR__ ) && ! defined( LETO_NO_MT )
+#if ! defined( LETO_NO_MT )
    LETO_BLOW2 * s_bf2 = ( LETO_BLOW2 * ) hb_stackGetTSD( &s_BFData );
 #else
    LETO_BLOW2 *        s_bf2 = leto_BFInit();
@@ -274,7 +274,7 @@ void leto_cryptReset( HB_BOOL fGlobal )
 
 void leto_random_block( char * sBuf, HB_USHORT uLen, HB_I32 llSeed )
 {
-#if defined( __HARBOUR30__ ) || defined( __XHARBOUR__ )
+#if defined( __HARBOUR30__ )
    HB_SYMBOL_UNUSED( llSeed );
 
    while( uLen-- )

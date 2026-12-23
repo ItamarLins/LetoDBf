@@ -49,10 +49,8 @@
 #include "hxml.ch"
 #include "rddleto.ch"
 
-#ifndef __XHARBOUR__
 ANNOUNCE HB_GTSYS
 REQUEST HB_GT_GUI_DEFAULT
-#endif
 
 Static CRLF
 Static aOpers[6], aSent[6], aRead[6]

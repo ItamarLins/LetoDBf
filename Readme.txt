@@ -237,21 +237,11 @@ A. Internals
  Scroll down, continue to read in section: 3. Running and stopping server
 
 
-      2.2 Borland Win32 C++ compiler
-      2.3 Old MS Visual C compiler
+      2.2 Legacy Microsoft Visual C build
+      2.3 Reserved
 
- If the above described way to compile with ".hbp" files does not work ( wrong setup ?, no hbmk2 ),
- for BCC and old older MsVc exists a make_b32.bat and a make_vc.bat. Look into, adapt OS search
- paths to point to Harbour and your C-compiler executable. Further important is to set:
- "HB_PATH" to point to the base! directory of Harbour, e.g. "C:\harbour"
- Called without argument these build the C-API client library, called with "full" as first argument
- they build LetoDBf server and Harbour client library.
- You will know what to do, are on your own. I use them only for sporadic compile tests.
-
- BCC55 and maybe also newer ones have a problem with compiling LZ4 compression library, you will
- get this case slower ZLib compression. This must fit together for client lib and server when you
- want to use network traffic compression. It is configured by this "{!bcc}" at top in the ".hbp" files.
-
+For supported builds use hbmk2 with letodb.hbp or rddleto.hbp.
+The legacy make_vc.bat requires HB_PATH to point to Harbour.
 
       2.4 Old Harbour 3.0
 
@@ -269,35 +259,11 @@ A. Internals
  by using harbour switch: "/u+rddleto.ch".
 
 
-      2.5 xHarbour
- 
- SERVER: the server itself must be build with Harbour, cannot be done with xHB.
- Same applies for utils like console monitor. Look chapter 2. how easy it is to build Harbour ...
+      2.5 Harbour compatibility
 
- CLIENT: client library (RDD) can be build with xHarbour, use the 'rddleto.lib.xbp' definition for
- xBuilder. For Windows ( but not for XCC ), it will by default use a second thread ( without HVM ),
- so the executable must be linked with a library containing '_beginthreadex()'.
- cFlag define: LETO_NO_THREAD=1 set for xHB will disable this and the need for threading function,
- [ C-compiler: note that xBuilder doesn't store used C-compiler -- change it on demand.
-   XCC: can't compile 3rd party 'lz4.c', compile it with PellesC >= 4.5 manually,
-        and replace it in list of files for xBuilder with resulting 'lz4.obj':
-        pocc.exe -Fo"obj\lz4.obj" -Ot -I"include" -I"source\3rd\lz4\lib" -I%PATH_XHB%"\include"
-                 -I%PATH_POCC%"\Include" -I%PATH_POCC%"\include\Win" "source\3rd\lz4\lib\lz4.c"
- ]
-
- DEMO: one single demo 'test_mem.exe.xbp' is designed and tested with PellesC ( POCC ) V8.0 [ >= 6.0 ]
- For this lib 'crtmt.lib' is in link list, other C-compiler may replace that "crtmt.lib" with one of
- their distribution ( cw32mt.lib, libcmt.lib .. )
- XCC, and RDD lib with disabled thread have to remove library from list.
- Same way you can build other examples "test_[func|filt|dbf|dbfe|var|file]"
-
- YOUR APP:
- like above demo: link a MultiThread C runtime lib,
- #include "rddleto.ch" for each '.prg' of a xHB LetoDBf project by xHB switch: "/u+rddleto.ch".
- One source file of your project, i suggest that with function main() and Leto_Connect(),
- should: REQUEST LETO
- (*) Codepage-names of xHB and server build with Harbour may be different, that needs to
- set up a 'name translation table' -- see LETO_ADDCDPTRANSLATE()
+ LetoDBf requires Harbour. The xHarbour compiler and xhb library are not
+ required. Build the server and client with hbmk2 letodb.hbp and
+ hbmk2 rddleto.hbp respectively.
 
 
       2.6 C-API library

@@ -47,9 +47,7 @@
 
 #include "letotxid.h"
 #include "rddleto.h"
-#if ! defined( __XHARBOUR__ )
 #include "hbapicdp.h"
-#endif
 
 #define SUPERTABLE   ( &s_letoSuper )
 
@@ -631,27 +629,6 @@ static HB_ERRCODE letoGoTop( LETOAREAP pArea )
    return HB_SUCCESS;
 }
 
-#ifdef __XHARBOUR__
-
-static char * hb_timeStampStrRawPut( char * szDateTime, long lJulian, long lMilliSec )
-{
-   int    iYear, iMonth, iDay, iHour, iMinutes;
-   double dSeconds;
-
-   hb_dateDecode( lJulian, &iYear, &iMonth, &iDay );
-   hb_dateStrPut( szDateTime, iYear, iMonth, iDay );
-   hb_timeDecode( lMilliSec, &iHour, &iMinutes, &dSeconds );
-   /* hb_dateStrPut rely on 8 + 1 bytes long, now adding 9 + \0 --> len 18 */
-   sprintf( szDateTime + 8, "%02d%02d%02d%03d", iHour, iMinutes, ( int ) dSeconds,
-            ( int ) ( ( dSeconds - ( int ) dSeconds ) * 1000 ) );
-
-   return szDateTime;
-}
-
-#define hb_itemGetTS( pKey, szKey )   hb_timeStampStrRawPut( szKey, hb_itemGetDL( pKey ), hb_itemGetT( pKey ) )
-#define hb_itemGetTD( pItem )         ( ( double ) hb_itemGetDL( pItem ) + ( ( double ) hb_itemGetT( pItem ) / 86400000 ) )
-
-#endif
 
 static HB_USHORT leto_KeyToStr( LETOAREAP pArea, char * szKey, char cType, PHB_ITEM pKey, HB_USHORT uiMaxLen )
 {
@@ -672,11 +649,6 @@ static HB_USHORT leto_KeyToStr( LETOAREAP pArea, char * szKey, char cType, PHB_I
       case 'C':
          if( ( uiKeyLen = ( HB_USHORT ) hb_itemGetCLen( pKey ) ) > uiMaxLen )
             uiKeyLen = uiMaxLen;
-#if defined ( __XHARBOUR__ )
-         memcpy( szKey, hb_itemGetCPtr( pKey ), uiKeyLen );
-         if( pArea->area.cdPage != HB_CDP_PAGE() )
-            hb_cdpnTranslate( szKey, HB_CDP_PAGE(), pArea->area.cdPage, uiKeyLen );
-#else
          if( pArea->area.cdPage != HB_CDP_PAGE() )
          {
             HB_SIZE nCdpLen = ( HB_SIZE ) uiKeyLen;
@@ -690,7 +662,6 @@ static HB_USHORT leto_KeyToStr( LETOAREAP pArea, char * szKey, char cType, PHB_I
          }
          else
             memcpy( szKey, hb_itemGetCPtr( pKey ), uiKeyLen );
-#endif
          break;
 
       case 'D':
@@ -1022,13 +993,11 @@ static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea )
    LETOTABLE * pTable = pArea->pTable;
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    HB_BOOL fText = HB_FALSE;
-#if ! defined( __XHARBOUR__ )
    /* Compare the fixed-width index bytes with the same Harbour codepage
       used to evaluate the key, including UTF-8 codepages. */
    fText = pTag && pTag->cKeyType == 'C' && pArea->area.cdPage &&
            pArea->area.cdPage == HB_CDP_PAGE() &&
            pTag->uiKeySize < LETO_MAX_KEY;
-#endif
    return pTag && ( pTag->cKeyType == 'N' || pTag->cKeyType == 'D' || pTag->cKeyType == 'L' || fText ) &&
           ( pTag->uiFieldTag || ( pArea->area.cdPage == HB_CDP_PAGE() &&
                                   leto_TransFieldExpression( pArea, pTag ) ) ) &&
@@ -1044,7 +1013,6 @@ static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea )
 static int leto_TransTextCompare( LETOAREAP pArea, const char * a, HB_SIZE nA,
                                   const char * b, HB_SIZE nB )
 {
-#if ! defined( __XHARBOUR__ )
    PHB_CODEPAGE cdp = pArea->area.cdPage;
    if( cdp && ! HB_CDP_ISBINSORT( cdp ) )
    {
@@ -1062,9 +1030,6 @@ static int leto_TransTextCompare( LETOAREAP pArea, const char * a, HB_SIZE nA,
          return nA < nB ? -1 : 0;
       }
    }
-#else
-   ( void ) pArea;
-#endif
    {
       HB_SIZE n = nA < nB ? nA : nB;
       int cmp = memcmp( a, b, n );
@@ -1761,22 +1726,6 @@ static HB_ERRCODE leto_GetMemoValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITE
       hb_itemPutC( pItem, "" );
    else
    {
-#if defined ( __XHARBOUR__ )
-      char * pBuff = NULL;
-
-      if( uiType == HB_FT_MEMO && pArea->area.cdPage != HB_CDP_PAGE() )
-      {
-         pBuff = ( char * ) hb_xgrab( ulLen + 1 );
-         memcpy( pBuff, ptr, ulLen );
-         pBuff[ ulLen ] = '\0';
-
-         hb_cdpnTranslate( pBuff, pArea->area.cdPage, HB_CDP_PAGE(), ulLen );
-         ptr = pBuff;
-      }
-      hb_itemPutCL( pItem, ptr, ulLen );
-	  if( pBuff )
-	     hb_xfree( pBuff );
-#else
       if( uiType == HB_FT_MEMO && pArea->area.cdPage != HB_CDP_PAGE() )
       {
          char *  pBuff;
@@ -1788,7 +1737,6 @@ static HB_ERRCODE leto_GetMemoValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITE
       }
       else
          hb_itemPutCL( pItem, ptr, ulLen );
-#endif
    }
    return HB_SUCCESS;
 }
@@ -1823,20 +1771,11 @@ static HB_ERRCODE letoGetValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
       case HB_FT_STRING:
          if( ! pField->uiFlags && pArea->area.cdPage != HB_CDP_PAGE() )
          {
-#if defined ( __XHARBOUR__ )
-            char * pVal = ( char * ) hb_xgrab( pField->uiLen + 1 );
-            memcpy( pVal, pTable->pRecord + pTable->pFieldOffset[ uiIndex ], pField->uiLen );
-            pVal[ pField->uiLen ] = '\0';
-            hb_cdpnTranslate( pVal, pArea->area.cdPage, HB_CDP_PAGE(), pField->uiLen );
-            hb_itemPutCL( pItem, pVal, pField->uiLen );
-            hb_xfree( pVal );
-#else
             char *  pVal;
             HB_SIZE uiKeyLen = ( HB_SIZE ) pField->uiLen;
 
             pVal = hb_cdpnDup( ( const char * ) pTable->pRecord + pTable->pFieldOffset[ uiIndex ], &uiKeyLen, pArea->area.cdPage, HB_CDP_PAGE() );
             hb_itemPutCLPtr( pItem, pVal, uiKeyLen );
-#endif
          }
          else
             hb_itemPutCL( pItem, ( char * ) pTable->pRecord + pTable->pFieldOffset[ uiIndex ],
@@ -2130,14 +2069,7 @@ static HB_ERRCODE leto_PutMemoValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITE
 
    if( ! uiFlags && pArea->area.cdPage != HB_CDP_PAGE() )  /* only possible for HB_FT_MEMO without field flags */
    {
-#if defined ( __XHARBOUR__ )
-      pBuff = ( char * ) hb_xgrab( ulLenMemo + 1 );
-      memcpy( pBuff, ptr, ulLenMemo );
-      pBuff[ ulLenMemo ] = '\0';
-      hb_cdpnTranslate( pBuff, HB_CDP_PAGE(), pArea->area.cdPage, ulLenMemo );
-#else
       pBuff = hb_cdpnDup( ptr, &ulLenMemo, HB_CDP_PAGE(), pArea->area.cdPage );
-#endif
       ptr = pBuff;
    }
    errCode = LetoDbPutMemo( pArea->pTable, uiIndex + 1, ptr, ulLenMemo );
@@ -2177,16 +2109,6 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
       case HB_FT_STRING:
          if( HB_IS_STRING( pItem ) || HB_IS_MEMO( pItem ) )
          {
-#if defined ( __XHARBOUR__ )
-            HB_USHORT uiSize = ( HB_USHORT ) hb_itemGetCLen( pItem );
-
-            if( uiSize > pField->uiLen )
-               uiSize = pField->uiLen;
-            memcpy( pTable->pRecord + pTable->pFieldOffset[ uiIndex ], hb_itemGetCPtr( pItem ), uiSize );
-            if( pArea->area.cdPage != HB_CDP_PAGE() )
-               hb_cdpnTranslate( ( char * ) pTable->pRecord + pTable->pFieldOffset[ uiIndex ], HB_CDP_PAGE(), pArea->area.cdPage, uiSize );
-            memset( pTable->pRecord + pTable->pFieldOffset[ uiIndex ] + uiSize, ' ', pField->uiLen - uiSize );
-#else
             HB_SIZE ulLen1 = hb_itemGetCLen( pItem );
 
             if( ! pField->uiFlags && pArea->area.cdPage != HB_CDP_PAGE() )
@@ -2205,7 +2127,6 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
                memcpy( pTable->pRecord + pTable->pFieldOffset[ uiIndex ], hb_itemGetCPtr( pItem ), ulLen1 );
             }
             memset( pTable->pRecord + pTable->pFieldOffset[ uiIndex ] + ulLen1, ' ', pField->uiLen - ulLen1 );
-#endif
          }
          else
             fTypeError = HB_TRUE;
@@ -2232,11 +2153,7 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
          break;
 
       case HB_FT_DATE:
-#if defined ( __XHARBOUR__ )  /* keep it as was, slightly different item API */
-         if( HB_IS_DATE( pItem ) )
-#else
          if( HB_IS_DATETIME( pItem ) )
-#endif
          {
             if( pField->uiLen == 3 )
             {
@@ -2421,10 +2338,6 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
 
          if( pField->uiLen == 4 )
          {
-#ifdef __XHARBOUR__
-            if( HB_IS_DATE( pItem ) || HB_IS_DATETIME( pItem ) )
-               HB_PUT_LE_UINT32( ptr, hb_itemGetT( pItem ) );
-#else
             if( HB_IS_DATETIME( pItem ) )
             {
                HB_LONG lDate, lTime;
@@ -2440,22 +2353,11 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
                hb_timeStampStrGetDT( hb_itemGetCPtr( pItem ), &lJulian, &lMillisec );
                HB_PUT_LE_UINT32( ptr, lMillisec );
             }
-#endif
             else
                fTypeError = HB_TRUE;
          }
          else
          {
-#ifdef __XHARBOUR__
-            if( HB_IS_DATE( pItem ) || HB_IS_DATETIME( pItem ) )
-            {
-               HB_PUT_LE_UINT32( ptr, hb_itemGetDL( pItem ) );
-               if( HB_IS_DATETIME( pItem ) )
-                  HB_PUT_LE_UINT32( ptr + 4, hb_itemGetT( pItem ) );
-               else
-                  HB_PUT_LE_UINT32( ptr + 4, 0 );
-            }
-#else
             if( HB_IS_DATETIME( pItem ) )
             {
                HB_LONG lDate, lTime;
@@ -2472,7 +2374,6 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
                HB_PUT_LE_UINT32( ptr, lJulian );
                HB_PUT_LE_UINT32( ptr + 4, lMillisec );
             }
-#endif
             else
                fTypeError = HB_TRUE;
          }
@@ -2484,16 +2385,6 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
       {
          HB_BYTE * ptr = pTable->pRecord + pTable->pFieldOffset[ uiIndex ];
 
-#ifdef __XHARBOUR__
-         if( HB_IS_DATE( pItem ) || HB_IS_DATETIME( pItem ) )
-         {
-            HB_PUT_LE_UINT32( ptr, hb_itemGetDL( pItem ) );
-            if( HB_IS_DATETIME( pItem ) )
-               HB_PUT_LE_UINT32( ptr + 4, hb_itemGetT( pItem ) );
-            else
-               HB_PUT_LE_UINT32( ptr + 4, 0 );
-         }
-#else
          if( HB_IS_DATETIME( pItem ) )
          {
             HB_LONG lDate, lTime;
@@ -2510,7 +2401,6 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
             HB_PUT_LE_UINT32( ptr, lJulian );
             HB_PUT_LE_UINT32( ptr + 4, lMillisec );
          }
-#endif
          else
             fTypeError = HB_TRUE;
          break;
@@ -2560,16 +2450,11 @@ static HB_ERRCODE letoPutValue( LETOAREAP pArea, HB_USHORT uiIndex, PHB_ITEM pIt
                *pData++ = ( HB_UCHAR ) ( ulLen >> 8 ) & 0xFF;
                if( pArea->area.cdPage != HB_CDP_PAGE() )
                {
-#if defined ( __XHARBOUR__ )
-                  memcpy( pData, hb_itemGetCPtr( pItem ), ulLen );
-                  hb_cdpnTranslate( pData, HB_CDP_PAGE(), pArea->area.cdPage, ulLen );
-#else
                   HB_SIZE ulLen1 = ulLen;
                   char *  pBuff = hb_cdpnDup( hb_itemGetCPtr( pItem ), &ulLen1, HB_CDP_PAGE(), pArea->area.cdPage );
 
                   memcpy( pData, pBuff, ulLen1 );
                   hb_xfree( pBuff );
-#endif
                }
                else
                   memcpy( pData, hb_itemGetCPtr( pItem ), ulLen );
@@ -4249,7 +4134,6 @@ static char * leto_PutTransInfo( LETOAREAP pArea, LETOAREAP pAreaDst, LPDBTRANSI
 
    if( pArr )
    {
-#if ! defined( __XHARBOUR__ )
       LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
       HB_SIZE nLen = szFor ? strlen( szFor ) : 0;
 
@@ -4269,7 +4153,6 @@ static char * leto_PutTransInfo( LETOAREAP pArea, LETOAREAP pAreaDst, LPDBTRANSI
          Leto_VarExprCreate( pConnection, szWhile, nLen, &szWhileOpt, *pArr );
          szWhile = szWhileOpt;
       }
-#endif
    }
 
    ptr += eprintf( pData, "%lu;%lu;%c;%lu;%s;%s;%lu;%lu;%c;%c;%c;%c;%c;%c;%c;%d;%d;",
@@ -6018,7 +5901,6 @@ static HB_ERRCODE letoClearFilter( LETOAREAP pArea )
       {
          if( LetoDbClearFilter( pTable ) )
             return HB_FAILURE;
-#if ! defined(  __XHARBOUR__ )
          if( pTable->pFilterVar )
          {
             LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
@@ -6027,7 +5909,6 @@ static HB_ERRCODE letoClearFilter( LETOAREAP pArea )
             hb_itemRelease( pTable->pFilterVar );
             pTable->pFilterVar = NULL;
          }
-#endif
       }
    }
 
@@ -10526,10 +10407,8 @@ static void LETO_DBJOIN_impl( void )
       memset( &pDArea, 0, sizeof( JOINAREASTRU ) );
       memset( &pInfo, 0, sizeof( DBOPENINFO ) );
       hb_rddSelectWorkAreaNumber( 0 );
-#if ! defined( __XHARBOUR__ )
       if( *szFile )
          szDriver = hb_rddFindDrv( szDriver, szFile );
-#endif
       if( ! szDriver || ! hb_rddInsertAreaNode( szDriver ) )
       {
          hb_rddSelectWorkAreaNumber( pMArea.iArea );
@@ -10542,11 +10421,7 @@ static void LETO_DBJOIN_impl( void )
          pInfo.uiArea = pDArea.pArea->uiArea;
          pInfo.abName = *szFile ? szFile : NULL;
          /* pInfo.atomAlias = ""; */
-#if ! defined( __XHARBOUR__ )
          pInfo.cdpId = szCdp ? szCdp : hb_setGetDBCODEPAGE();
-#else
-         pInfo.cdpId = szCdp ? szCdp : NULL;  /* ToFix how */
-#endif
          pInfo.ulConnection = 0;
          if( ! *szFile || hb_parldef( 8, HB_FALSE ) )
          {
@@ -11135,11 +11010,7 @@ static void LETO_DBCREATETEMP_impl( void )
             pInfo.uiArea       = pArea->uiArea;
             pInfo.abName       = HB_ISCHAR( 1 ) ? hb_parc( 1 ) : "";
             pInfo.atomAlias    = HB_ISCHAR( 5 ) ? hb_parc( 5 ) : "";
-#if ! defined( __XHARBOUR__ )
             pInfo.cdpId        = HB_ISCHAR( 7 ) ? hb_parc( 7 ) : hb_setGetDBCODEPAGE();
-#else
-            pInfo.cdpId        = HB_ISCHAR( 7 ) ? hb_parc( 7 ) : "";
-#endif
             pInfo.ulConnection = ( HB_ULONG ) hb_parnl( 8 );
 
             errCode = SELF_CREATEFIELDS( pArea, pStruct );
