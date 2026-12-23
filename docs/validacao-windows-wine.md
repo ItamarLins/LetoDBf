@@ -28,3 +28,27 @@ serviço do sistema.
 
 Em Windows, o teste de recuperação específico do projeto está em
 `tests/run_transaction_crash_windows.py`. Compile `rddleto.hbp` antes de executá-lo.
+
+## Transporte TLS 1.3 em Wine
+
+Em 23/12/2026, o commit `12aa649` foi compilado para Windows x64 com
+MinGW-w64 GCC 16 e OpenSSL 3.5.4 estático. Cliente e servidor foram
+executados em um prefixo Wine descartável.
+
+| Teste | Resultado |
+| --- | --- |
+| TLS com certificado confiável | Passou |
+| TLS com compactação LZ4 | Passou |
+| Certificado não confiável | Conexão recusada |
+| Cliente legado contra servidor TLS | Conexão recusada |
+| Conexão por nome DNS | Passou |
+| Três clientes simultâneos | Passou |
+| Abertura de tabelas e índices | Passou |
+| Transações de append e collation tcheca | Passou |
+
+O linker MinGW gerou uma seção `.comment` incompatível com o Wine
+no executável do servidor. A seção foi removida da cópia de teste com
+`objcopy` antes da execução.
+
+A recuperação durável exige um volume NTFS e não foi validada neste
+ensaio Wine. A execução em Windows nativo permanece pendente.

@@ -3,6 +3,14 @@
 */
 
 2026-12-23  Itamar Lins
+  * docs/validacao-windows-wine.md
+    ; Windows x64 TLS validation passed under Wine with OpenSSL 3.5.4.
+    ; Verified TLS, LZ4 compression, DNS, rejected untrusted certificates
+      and legacy clients, and three simultaneous clients.
+    ; Index opening, transaction appends and Czech collation passed.
+    ; Durable recovery on NTFS and native Windows validation remain pending.
+
+2026-12-23  Itamar Lins
   + source/common/letotls.c
   + include/letotls.h
     ; Added TLS 1.3 transport using ChaCha20-Poly1305 by default.
