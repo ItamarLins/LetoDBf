@@ -4,6 +4,13 @@
 
 2026-12-23  Pritpal Bedi
   * source/server/letofunc.c
+    % leto_Skip(): shared table, no filter: one index read lock over the
+      whole read-ahead block instead of lock, check and unlock per record
+      ( DBOI_READLOCK ). Walk of 20000 records, Linux loopback: about 20 %
+      faster; other processes write to the index between two blocks.
+
+2026-12-23  Pritpal Bedi
+  * source/server/letofunc.c
     ! leto_PathHasNoLinks(): stop at a directory mask ( '*' or '?' ). On
       Windows GetFileAttributesW() fails a mask with ERROR_INVALID_NAME, so
       every directory listing with a mask through the DataPath jail was
