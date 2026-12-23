@@ -3,6 +3,40 @@
 */
 
 2026-12-23  Pritpal Bedi
+  * source/server/letofunc.c
+    ! leto_PathHasNoLinks(): stop at a directory mask ( '*' or '?' ). On
+      Windows GetFileAttributesW() fails a mask with ERROR_INVALID_NAME, so
+      every directory listing with a mask through the DataPath jail was
+      refused and came back empty ( e.g. Directory( "data\*.dbf" ) ). The
+      folders above the mask are still checked, and each matched name is
+      checked again when it is opened.
+    % DataPath jail, fewer link checks. Measured on Windows: a report which
+      sends about 6100 open requests spent 11.9 s of 28 s in 125600 link
+      checks. With this change 17 s, without the jail 16 s, same machine.
+      - leto_InitIndex() built the table's path with leto_DataPath(), which
+        walked every folder again for each tag of each opened index bag; the
+        table name was already confined and checked at open, so it is no
+        longer checked there ( 10 walks per open for a 10 tag bag ).
+      - open/create table and index: the client name is checked once; the
+        in-place rewrite after that check no longer repeats the link walk.
+      - leto_PathJailOk() ( table and index open/create only ) checks the
+        client name for DataPath confinement but no longer for links: the
+        final file name is checked for links right after, so each name is
+        checked once instead of twice.
+      - leto_PathHasNoLinks(): each connection thread remembers the last 4
+        folders it walked without finding a link, and for a name in such a
+        folder checks only the name itself. Missing folders are not kept.
+        Limit: a folder replaced by a link by another local process while
+        a connection is open is not seen by that connection; new
+        connections walk it again.
+      - leto_TablePathOk(): the companion names ( .cdx, .fpt ... ) are
+        checked by their own name only, their folders are the table's and
+        already walked. On Windows one FindFirstFileExW( "name.*" ) returns
+        all companions with their attributes, instead of six
+        GetFileAttributesW() calls; falls back to the per-name check if the
+        lookup fails.
+
+2026-12-23  Pritpal Bedi
   * letodbsvc.hbp
     ! the service build did not link: letotxjournal.c and letotxjournal_win.c
       were only added to letodb.hbp
