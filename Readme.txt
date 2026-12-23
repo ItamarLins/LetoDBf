@@ -1892,6 +1892,21 @@ The legacy make_vc.bat requires HB_PATH to point to Harbour.
  with the name of the table and the default extension stays open with SET AUTOPEN ON. A missing bag raises
  error 1003, a damaged one 1012. OrdListClear() is sent with the next request.
 
+      LETOF_OPENBAG( [ <lSet> ] )                              ==> lOldSet
+
+ By default .F.; can also be switched on for a test with environment LETO_OPEN_BAG=1 on the client.
+ For applications which with SET AUTOPEN OFF open the index bag by themselves, always beside the table and with
+ the same extension: USE t, dbExists( "t.z01" ), OrdListAdd( "t.z01" ). If set, the client notes this extension
+ when OrdListAdd() follows a USE, and from the next shared USE on the server opens this bag in the same request.
+ The application does not see this: after USE no order is open. If dbExists() and OrdListAdd() of this bag follow,
+ they need no request, but only if no other request was sent through the connection meanwhile, SET DELETED is the
+ same, no transaction is active, and the skip buffer refresh time ( RDDI_BUFREFRESHTIME ) has not run out.
+ Else the bag is closed with the next request, and OrdListAdd() asks the server as before.
+ If the bag is missing or damaged, dbExists() and OrdListAdd() ask the server as before, with the same result.
+ Together with LETOF_BOTTOMPREFETCH() a DbGoBottom() after OrdListAdd() needs no request, too.
+ After three bags opened in vain in a row, USE does it no more until OrdListAdd() again follows a USE.
+ The server has the bag open from USE until the next request of the client. An older server ignores this, and
+ also one with No_Save_WA = 0 in letodb.ini, where the open bags of a table are shared by the users.
 
       RddInfo( RDDI_BUFKEYNO[, <lSet> ] )                      ==> lOldSet
 
