@@ -2,6 +2,182 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-23  Local fork integration
+  * ChangeLog.txt
+    ; Integrated Pritpal Bedi's PR #2 into the LetoDBf fork.
+    ; Preserved the fork's transaction and recovery code.
+    ; Linux builds and tests for lost connections, index opening,
+      transaction appends and Czech collation passed.
+    ; Currency tests passed with Harbour fork-master (0496126).
+    ; Windows validation remains pending.
+
+2026-12-23  Pritpal Bedi
+  * include/letocl.h
+  * source/client/leto1.c
+  * source/client/letocl.c
+  * source/server/letofunc.c
+  * Readme.txt
+  + tests/test_open.prg
+    + LETOF_OPENBAG( [ lSet ] ), or environment LETO_OPEN_BAG=1, OFF by default:
+      USE lets the server open the index bag too, for applications which with
+      SET AUTOPEN OFF do it by themselves: USE t, dbExists( "t.z01" ),
+      ordListAdd( "t.z01" ). The extension is learned from ordListAdd(), and
+      asked with "I<ext>;" at the end of LETOCMD_open. dbExists() and
+      ordListAdd() of this bag then need no request, if no other was sent
+      meanwhile and at most RDDI_BUFREFRESHTIME ( 1 s ) passed. Shared tables
+      and No_Save_WA = 1 only. Older servers ignore it, older clients do not
+      ask for it.
+    + tests/test_open.prg opens tables as an application with SET AUTOPEN OFF
+      does, one source for LETO and DBFCDX, prints the result and the time per
+      table.
+
+2026-12-23  Pritpal Bedi
+  * include/letocl.h
+  * source/client/letocl.c
+  * source/client/leto1.c
+  * source/client/letomgmn.c
+  * source/common/common_c.c
+  * source/server/letofunc.c
+  * Readme.txt
+  + tests/test_currency.prg
+  + tests/test_lost_connection.prg
+  + tests/test_kit.prg
+    Results as with DBFCDX. Each "!" below was found by comparing LETO with
+    DBFCDX step by step, the same program for both.
+    ! after a lost connection error 1000 is raised at the first call which
+      needs the server. Before many calls failed without any error, among them
+      DbGoTop(), DbGoBottom(), DbGoto(), DbSeek(), DbAppend(), LastRec(),
+      DbEval(), OrdListAdd(), DbExists() and DbDrop(): the application went on
+      at the old record, or as if a file is missing. The error can not be
+      retried or defaulted, now also not for USE and DbCreate(). It is raised
+      at the end of the workarea methods, so no method can miss it. Values
+      which are at the client are still available. LETO_*() functions report
+      by their return value as before, and LETO_RECONNECT() works as before.
+    ! a value can be assigned to a currency field ( type Y ), as in DBFCDX
+      since Harbour 2026-12-22 06:51 UTC+0100. Before error 1020 was raised.
+      Client and server must both be built with that Harbour or newer: an
+      older DBFCDX at the server refuses the value when the record is written.
+    ! moves as in DBFCDX:
+      dbSkip( 0 ), ordSetFocus() and ordListAdd() keep Bof() and Eof();
+      dbSkip() after a change of SET DELETED does not use records read ahead
+      with the old setting; dbSkip() with a filter starts at the current
+      record also if that does not match the filter; ordKeyGoto() without an
+      order goes to the record, with a filter it counts the visible records.
+      One more round trip for the first dbSkip() after SET DELETED changed
+      and for ordKeyGoto() with a filter.
+    ! USE and ordListAdd() went to a first record chosen with the SET DELETED
+      of the last move, not with the current one. It is now sent with both, as
+      "D0;"/"D1;" at the end where no bottom record is asked. Older servers
+      ignore it.
+    ! ordListAdd() with a bag name without path looked in the directory of the
+      table used by the last request, not of the table it is for.
+    ! OrdListClear(), SET INDEX TO as DBFCDX: a bag with the name of the table
+      but another extension than the default stayed open, and also with
+      AUTOPEN OFF, together with the active order; a following OrdListAdd()
+      or SET INDEX TO then kept the old order and record. Now no order is
+      active after it, and only the production bag stays with AUTOPEN ON.
+      The request is sent with the next one ( no wait ), and not at all if
+      the just opened bag is cleared and added again.
+    ! server, No_Save_WA = 1: OrdListClear() left the bag open in the own area
+      while another user had it open.
+    ! server, No_Save_WA = 0: OrdListAdd() of a bag known to the table did not
+      go to the top of the new active order.
+    ! OrdListAdd() raises an error for a missing ( 1003 ) or damaged ( 1012 )
+      bag, before it was silent. With an active order it does not move the
+      record any more to where the server stood, but clears Found().
+    ! DbSeek() with a key of a wrong type: EOF without BOF.
+    ! SET AUTOPEN reached the server only at connect or by LETO_SET(), which
+      needs rddleto.ch. Changed later by plain Set() it was ignored, and USE
+      looked for and opened a production index with AUTOPEN OFF. Now sent
+      before USE if the server does not know the setting; no extra wait.
+    ! SET AUTORDER changed by plain Set() is now also sent before USE.
+    ! RDDI_ORDBAGEXT, RDDI_ORDEREXT, RDDI_ORDSTRUCTEXT can be set; before a new
+      value was silently ignored and ".cdx" used. Per thread as in Harbour, at
+      the server per connection; sent before USE/ index functions if the
+      server has another value ( LETOCMD_set 5 ), without waiting. So with
+      SET AUTOPEN ON a USE opens e.g. "table.z01" in the same request.
+      Older servers ignore it.
+    ! relations:
+      - closing a table with a relation, also by dbCloseAll(), crashed if the
+        child was not read since the last move of the parent: the pending
+        relation was evaluated after the parent was closed.
+      - dbSetRelation() with a codeblock but without the text raised error
+        1020 with No_Save_WA = 1, DBFCDX accepts it. The relation is then
+        evaluated at the client only.
+      - dbGoTop(), dbGoBottom(), dbSeek(): a filter evaluated at the client
+        that uses fields of a related child was tested with the child still at
+        its old record, so the first records could be missed or wrongly shown.
+      - dbAppend() does not move related children, as in DBFCDX: a child read
+        before stays at its record.
+      - dbSkip() in a related child not read since the parent moved started at
+        the old record of the child, the relation was forgotten.
+      - a related child with a SCOPED relation not read since the parent
+        moved: dbGoTop(), dbGoBottom(), dbGoto(), dbSeek(), dbAppend(),
+        ordKeyGoto(), ordScope(), ordKeyCount() in the child used the scope
+        of the former parent record.
+    ! leto_MicroSec() for Windows; it returned 0 there.
+    % MT client: a field of the record buffer is read without the connection
+      gate, as Bof() and Eof(). Threads reading fields blocked each other:
+      Harbour tests/speedtst.prg --scale --thread=4 --only=013,014,015 needed
+      25 s, now 0.2 s as DBFCDX. Memo fields, a pending relation or DbGoto()
+      and DBI_AUTOREFRESH still use the gate. The check for a delayed error
+      no longer takes a lock.
+    % leto_TraceOn(): no critical section once the setting is known.
+    + LETOF_BOTTOMPREFETCH( [ lSet ] ), or environment LETO_BOTTOM_PREFETCH=1:
+      the switch of RDDI_BOTTOMPREFETCH as a function, so an application can
+      set it without a LETO constant at the RDD layer. RDDI_BOTTOMPREFETCH
+      stays as it is.
+    + LETOF_CLIENTKIT(), LETOF_SERVERKIT(): build id (-DLETO_KIT=<id>) of the
+      client library and of the connected server. The server adds "kit:<id>;"
+      at the end of its answer to LETOCMD_intro, older clients ignore it. With
+      an older server LETOF_SERVERKIT() is empty.
+
+2026-12-23  Pritpal Bedi
+  * source/server/letofunc.c
+    % leto_Skip(): shared table, no filter: one index read lock over the
+      whole read-ahead block instead of lock, check and unlock per record
+      ( DBOI_READLOCK ). Walk of 20000 records, Linux loopback: about 20 %
+      faster; other processes write to the index between two blocks.
+
+2026-12-23  Pritpal Bedi
+  * source/server/letofunc.c
+    ! leto_PathHasNoLinks(): stop at a directory mask ( '*' or '?' ). On
+      Windows GetFileAttributesW() fails a mask with ERROR_INVALID_NAME, so
+      every directory listing with a mask through the DataPath jail was
+      refused and came back empty ( e.g. Directory( "data\*.dbf" ) ). The
+      folders above the mask are still checked, and each matched name is
+      checked again when it is opened.
+    % DataPath jail, fewer link checks. Measured on Windows: a report which
+      sends about 6100 open requests spent 11.9 s of 28 s in 125600 link
+      checks. With this change 17 s, without the jail 16 s, same machine.
+      - leto_InitIndex() built the table's path with leto_DataPath(), which
+        walked every folder again for each tag of each opened index bag; the
+        table name was already confined and checked at open, so it is no
+        longer checked there ( 10 walks per open for a 10 tag bag ).
+      - open/create table and index: the client name is checked once; the
+        in-place rewrite after that check no longer repeats the link walk.
+      - leto_PathJailOk() ( table and index open/create only ) checks the
+        client name for DataPath confinement but no longer for links: the
+        final file name is checked for links right after, so each name is
+        checked once instead of twice.
+      - leto_PathHasNoLinks(): each connection thread remembers the last 4
+        folders it walked without finding a link, and for a name in such a
+        folder checks only the name itself. Missing folders are not kept.
+        Limit: a folder replaced by a link by another local process while
+        a connection is open is not seen by that connection; new
+        connections walk it again.
+      - leto_TablePathOk(): the companion names ( .cdx, .fpt ... ) are
+        checked by their own name only, their folders are the table's and
+        already walked. On Windows one FindFirstFileExW( "name.*" ) returns
+        all companions with their attributes, instead of six
+        GetFileAttributesW() calls; falls back to the per-name check if the
+        lookup fails.
+
+2026-12-23  Pritpal Bedi
+  * letodbsvc.hbp
+    ! the service build did not link: letotxjournal.c and letotxjournal_win.c
+      were only added to letodb.hbp
+
 2026-12-23 10:09 UTC-0300 Itamar Lins (itamarlins @ gmail.com)
   - source, include, utils, tests
     Remove xHarbour compiler branches and retain native Harbour APIs.

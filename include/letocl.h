@@ -157,6 +157,16 @@ typedef struct _LETOTAGINFO
    struct _LETOTAGINFO * pNext;
 } LETOTAGINFO;                        /* 112 */
 
+#define LETO_DEFER_MAX  8
+
+typedef struct _LETODEFER
+{
+   unsigned long     hTable;
+   char              szTag[ 11 ];          /* LETO_MAX_TAGNAME + 1 */
+   HB_BOOL           fClear;               /* OrdListClear(), comes before the order change */
+   HB_BOOL           fOrder;               /* change the active order to szTag */
+} LETODEFER;
+
 typedef struct _LETOTABLE
 {
    unsigned long     hTable;            /* workarea */
@@ -202,6 +212,7 @@ typedef struct _LETOTABLE
    unsigned char *   ptrBuf;            /* pointer into Buffer */
    unsigned int      uiRecInBuf;
    signed char       BufDirection;
+   HB_BOOL           fBufDeleted;       /* SET DELETED the skip buffer was read with */
    unsigned long     lLastUpdate;       /* from dbf header: last update */
    int               iBufRefreshTime;   /* cache refresh time in 1/1000 sec */
    HB_BOOL           fTemporary;        /* temporary file */
@@ -216,7 +227,13 @@ typedef struct _LETOTABLE
    HB_USHORT         uiLockScheme;      /* elch new */
    HB_U64            llCentiSec;        /* timepoint last access record[-buffer] data in 1/ 1000 s */
    PHB_ITEM          pFilterVar;        /* PHB_ITEM array with LETO_VAR in filter expression to sync */
-   HB_BOOL           fOrdListCleared;   /* last order request was a clear that left only production tags */
+   LETOTAGINFO *     pTagClosed;        /* tags just closed by OrdListClear(), see leto_ReopenBag() */
+   HB_USHORT         uiTagsClosed;
+   HB_BOOL           fAtTop;            /* USE/ OrdListAdd() came with the top record of the first tag */
+   HB_BOOL           fTopDeleted;       /* SET DELETED it was taken with */
+   HB_ULONG          ulTopSend;         /* connection request count when it arrived */
+   unsigned long     ulTopRecNo;
+   HB_U64            llTopTime;
    char *            pBottomRec;        /* bottom record sent with USE or ordListAdd, see LetoDbGoBottom() */
    HB_U64            llBottomTime;      /* when it arrived */
    HB_ULONG          ulBottomSend;      /* connection request count when it arrived */
@@ -339,6 +356,25 @@ typedef struct _LETOCONNECTION_
    PHB_ITEM          whoCares;             /* temporary tasks, e.g. collect WA relations for Leto_ReConnect() */
    HB_BOOL           fBottomPrefetch;      /* ask for the bottom record with USE and ordListAdd */
    HB_ULONG          ulSendCount;          /* requests sent, to tell if anything was asked since */
+   LETODEFER         aDefer[ LETO_DEFER_MAX ];  /* order [list] changes to send before the next request */
+   HB_USHORT         uiDefer;              /* used elements in aDefer */
+   HB_USHORT         uiDeferUnread;        /* order changes sent, answer not yet read */
+   HB_BOOL           fDeferFailed;         /* the server refused one of them */
+   HB_BOOL           fAutOpen;             /* SET AUTOPEN as the server knows it */
+   int               iAutOrder;            /* SET AUTORDER as the server knows it */
+   char              szOrdBagExt[ HB_MAX_FILE_EXT + HB_RDD_MAX_DRIVERNAME_LEN + 2 ];  /* "ext;driver" the server knows */
+   char              szKit[ 32 ];          /* build id of the server, empty if it does not send one */
+   HB_BOOL           fOpenBag;             /* let USE open the index bag too, see leto_BagHint() */
+   char              szBagExt[ HB_MAX_FILE_EXT + 1 ];  /* its extension, as learned from OrdListAdd() */
+   HB_USHORT         uiBagMiss;            /* bags opened by USE in vain, in a row */
+   char *            szBagUse;             /* last USE: table name as sent, */
+   unsigned long     hBagTable;            /* its workarea, */
+   HB_ULONG          ulBagSend;            /* and connection request count when it was answered */
+   HB_U64            llBagTime;            /* when it was answered */
+   HB_BOOL           fBagDeleted;          /* SET DELETED it was taken with */
+   unsigned long     ulBagRecNo;           /* record of the table after USE */
+   char *            pBagAnswer;           /* answer for OrdListAdd() that came with USE */
+   HB_ULONG          ulBagLen;
 } LETOCONNECTION;                          /* 408 */
 
 

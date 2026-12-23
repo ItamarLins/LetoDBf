@@ -1441,6 +1441,14 @@ The legacy make_vc.bat requires HB_PATH to point to Harbour.
  Returns version of LetoDBf server, with given .T. boolean parameter the version of Harbour at
  compile time.
 
+      LETOF_CLIENTKIT()                                        ==> cKit
+      LETOF_SERVERKIT()                                        ==> cKit
+ Return the build id of the linked client library, and of the server of the active connection, to see
+ if both come from the same kit. It is the id given at compile time with -DLETO_KIT=<id>, e.g. the git
+ commit, or "dev" if built without. The server sends its id once with the answer to the connect, so
+ there is no extra request. LETOF_SERVERKIT() is empty without a connection, or if the server is older
+ than this function.
+
       LETO_GETLOCALIP( [ lLocal ] )                            ==> IP address of client [ server ]
  Returns IP address of first found interface for subnet, which may be the wrong one,
  if you have multiple ( physical or logical like bridges ) NICs for that subnet.
@@ -1859,7 +1867,8 @@ The legacy make_vc.bat requires HB_PATH to point to Harbour.
  If not set, with record data transmitted values are used and are maybe slightly out-timed.
  If other applications are appending records to the table, new records count won't be immediately seen.
 
-      RddInfo( RDDI_BOTTOMPREFETCH[, <lSet> ] )                ==> lOldSet
+      LETOF_BOTTOMPREFETCH( [ <lSet> ] )                       ==> lOldSet
+      RddInfo( RDDI_BOTTOMPREFETCH[, <lSet> ] )                ==> lOldSet   ( older form )
 
  By default .F.; can also be switched on for a test with environment LETO_BOTTOM_PREFETCH=1 on the client.
  If set, USE and OrdListAdd() ask the server to send, with their answer, also the bottom record of the
@@ -1868,6 +1877,36 @@ The legacy make_vc.bat requires HB_PATH to point to Harbour.
  no transaction is active, and the skip buffer refresh time ( RDDI_BUFREFRESHTIME ) has not run out.
  Like the skip buffer, such a DbGoBottom() does not see records appended by other applications within
  that time. An older server ignores the request, then DbGoBottom() asks the server as before.
+
+      RddInfo( RDDI_ORDBAGEXT[, <cExt> ] )                     ==> cOldExt
+
+ Default extension of index bags, e.g. ".z01" instead of ".cdx", same as for DBFCDX. As there each thread has
+ its own value, and a new thread starts with the default of the driver. It is used for a bag name without
+ extension, and with SET AUTOPEN ON it names the bag which USE opens together with the table, in the same
+ request. With _SET_AUTORDER 1 the first order is then active as after OrdListAdd(). A damaged bag let USE
+ fail. Setting it needs no extra request; an older server ignores it and looks for its own default.
+ No driver needs to be named in the application: without third parameter it is set for the default driver.
+ With drivers mixed per table pass the variable which is used for the table: RddInfo( RDDI_ORDBAGEXT, cExt, cDriver ).
+
+ OrdListClear(), OrdListAdd() and SET INDEX TO act as with DBFCDX: after a clear no order is active, only a bag
+ with the name of the table and the default extension stays open with SET AUTOPEN ON. A missing bag raises
+ error 1003, a damaged one 1012. OrdListClear() is sent with the next request.
+
+      LETOF_OPENBAG( [ <lSet> ] )                              ==> lOldSet
+
+ By default .F.; can also be switched on for a test with environment LETO_OPEN_BAG=1 on the client.
+ For applications which with SET AUTOPEN OFF open the index bag by themselves, always beside the table and with
+ the same extension: USE t, dbExists( "t.z01" ), OrdListAdd( "t.z01" ). If set, the client notes this extension
+ when OrdListAdd() follows a USE, and from the next shared USE on the server opens this bag in the same request.
+ The application does not see this: after USE no order is open. If dbExists() and OrdListAdd() of this bag follow,
+ they need no request, but only if no other request was sent through the connection meanwhile, SET DELETED is the
+ same, no transaction is active, and the skip buffer refresh time ( RDDI_BUFREFRESHTIME ) has not run out.
+ Else the bag is closed with the next request, and OrdListAdd() asks the server as before.
+ If the bag is missing or damaged, dbExists() and OrdListAdd() ask the server as before, with the same result.
+ Together with LETOF_BOTTOMPREFETCH() a DbGoBottom() after OrdListAdd() needs no request, too.
+ After three bags opened in vain in a row, USE does it no more until OrdListAdd() again follows a USE.
+ The server has the bag open from USE until the next request of the client. An older server ignores this, and
+ also one with No_Save_WA = 0 in letodb.ini, where the open bags of a table are shared by the users.
 
       RddInfo( RDDI_BUFKEYNO[, <lSet> ] )                      ==> lOldSet
 

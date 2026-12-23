@@ -1723,15 +1723,37 @@ void leto_ReleaseConfinedThread( void )
 #endif
 }
 
+/* Folders a connection has already walked: each connection runs in its own
+ * thread, so a small per-thread list of checked folders spares the walk on the
+ * next names in the same folder. The leaf is checked on every call. Folders
+ * that were missing are not remembered. */
+#define LETO_LINKDIR_CACHE  4
+
+typedef struct
+{
+   int  iNext;
+   char szDir[ LETO_LINKDIR_CACHE ][ HB_PATH_MAX ];
+} LETO_LINKDIRS;
+
+static HB_TSD_NEW( s_TSDlinkDirs, sizeof( LETO_LINKDIRS ), NULL, NULL );
+
+static LETO_LINKDIRS * leto_LinkDirs( void )
+{
+   return hb_stackId() ? ( LETO_LINKDIRS * ) hb_stackGetTSD( &s_TSDlinkDirs ) : NULL;
+}
+
 /* Reject links and reparse points anywhere below the configured data root.
  * Check existing ancestors as well as the leaf, including dangling links.
  * This is a path check, not an atomic OS-level sandbox against concurrent
- * filesystem changes by another local process.
+ * filesystem changes by another local process; a folder this connection has
+ * checked before is not walked again (see LETO_LINKDIRS above).
  */
 static HB_BOOL leto_PathHasNoLinks( const char * szRelative )
 {
    char szFull[ HB_PATH_MAX ];
-   HB_SIZE nRoot, nRel, i;
+   HB_SIZE nRoot, nRel, i, nLastSep = 0;
+   HB_BOOL fRemember = HB_TRUE;
+   LETO_LINKDIRS * pDirs;
 
    if( ! s_pDataPath || ! *s_pDataPath || ! *szRelative )
       return HB_TRUE;
@@ -1748,9 +1770,42 @@ static HB_BOOL leto_PathHasNoLinks( const char * szRelative )
    if( s_bLowerPath )
       hb_strLower( szFull + nRoot, nRel );
 
-   for( i = 0; i <= nRel; ++i )
+   for( i = nRel; i > 0; --i )
+   {
+      if( szFull[ nRoot + i - 1 ] == DEF_SEP )
+      {
+         nLastSep = i - 1;
+         break;
+      }
+   }
+   if( strpbrk( szFull + nRoot, "*?" ) || ! nLastSep )
+      fRemember = HB_FALSE;
+   pDirs = fRemember ? leto_LinkDirs() : NULL;
+   i = 0;
+   if( pDirs )
+   {
+      int iDir;
+
+      szFull[ nRoot + nLastSep ] = '\0';
+      for( iDir = 0; iDir < LETO_LINKDIR_CACHE; ++iDir )
+      {
+         if( ! strcmp( pDirs->szDir[ iDir ], szFull ) )
+         {
+            i = nLastSep + 1;  /* folders known: check the leaf only */
+            fRemember = HB_FALSE;
+            break;
+         }
+      }
+      szFull[ nRoot + nLastSep ] = DEF_SEP;
+   }
+
+   for( ; i <= nRel; ++i )
    {
       char c = szFull[ nRoot + i ];
+      if( c == '*' || c == '?' )
+         break;  /* directory mask: the folders above were checked; a name it
+                    matches is checked again when it is opened. On Windows
+                    GetFileAttributesW() fails a mask with ERROR_INVALID_NAME */
       if( c != DEF_SEP && c != '\0' )
          continue;
       szFull[ nRoot + i ] = '\0';
@@ -1764,6 +1819,8 @@ static HB_BOOL leto_PathHasNoLinks( const char * szRelative )
          }
          else if( errno != ENOENT )
             return HB_FALSE;
+         else if( i < nLastSep )
+            fRemember = HB_FALSE;
       }
 #elif defined( HB_OS_WIN )
       {
@@ -1778,6 +1835,8 @@ static HB_BOOL leto_PathHasNoLinks( const char * szRelative )
          {
             if( err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND )
                return HB_FALSE;
+            if( i < nLastSep )
+               fRemember = HB_FALSE;
          }
          else if( attr & FILE_ATTRIBUTE_REPARSE_POINT )
             return HB_FALSE;
@@ -1788,6 +1847,12 @@ static HB_BOOL leto_PathHasNoLinks( const char * szRelative )
       szFull[ nRoot + i ] = c;
       if( c == '\0' )
          break;
+   }
+   if( fRemember && pDirs )
+   {
+      szFull[ nRoot + nLastSep ] = '\0';
+      hb_strncpy( pDirs->szDir[ pDirs->iNext ], szFull, HB_PATH_MAX - 1 );
+      pDirs->iNext = ( pDirs->iNext + 1 ) % LETO_LINKDIR_CACHE;
    }
    return HB_TRUE;
 }
@@ -1817,7 +1882,37 @@ static HB_BOOL leto_ResolvedPathOk( const char * szFull )
    return leto_PathHasNoLinks( szFull );
 }
 
-/* DBF drivers may open companion memo and production index files. */
+/* One name, no walk of its folders: HB_FALSE if it is a link or reparse
+ * point, or cannot be checked. A missing name is fine. */
+static HB_BOOL leto_LeafNotLink( const char * szFull )
+{
+#if defined( HB_OS_UNIX )
+   struct stat st;
+
+   if( lstat( szFull, &st ) == 0 )
+      return S_ISLNK( st.st_mode ) ? HB_FALSE : HB_TRUE;
+   return errno == ENOENT ? HB_TRUE : HB_FALSE;
+#elif defined( HB_OS_WIN )
+   HB_WCHAR * szWide = hb_fsNameConvU16( szFull );
+   DWORD attr, err;
+
+   if( ! szWide )
+      return HB_FALSE;
+   attr = GetFileAttributesW( ( LPCWSTR ) szWide );
+   err = attr == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+   hb_xfree( szWide );
+   if( attr == INVALID_FILE_ATTRIBUTES )
+      return ( err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND ) ? HB_TRUE : HB_FALSE;
+   return ( attr & FILE_ATTRIBUTE_REPARSE_POINT ) ? HB_FALSE : HB_TRUE;
+#else
+   HB_SYMBOL_UNUSED( szFull );
+   return HB_FALSE;
+#endif
+}
+
+/* DBF drivers may open companion memo and production index files.
+ * The companions share the folders of the table, which the first check
+ * walked, so only their own names are checked. */
 static HB_BOOL leto_TablePathOk( const char * szFull )
 {
    static const char * const extensions[] = { ".cdx", ".ntx", ".nsx", ".idx", ".fpt", ".dbt", NULL };
@@ -1833,10 +1928,67 @@ static HB_BOOL leto_TablePathOk( const char * szFull )
    if( ( HB_SIZE ) ( pDot - szFull ) + 5 >= sizeof( szCompanion ) )
       return HB_FALSE;
    memcpy( szCompanion, szFull, pDot - szFull );
+#if defined( HB_OS_WIN )
+   {
+      /* one directory lookup for "name.*" returns every companion with its
+       * attributes, instead of one GetFileAttributesW() per extension */
+      WIN32_FIND_DATAW fd;
+      HANDLE     hFind;
+      HB_WCHAR * szWide;
+      HB_SIZE    nBase = pDot - szFull, nDir = pSep ? ( HB_SIZE ) ( pSep - szFull ) + 1 : 0;
+      HB_BOOL    fOk = HB_TRUE;
+
+      strcpy( szCompanion + nBase, ".*" );
+      if( s_bLowerPath && strlen( szCompanion ) > strlen( s_pDataPath ) )
+         hb_strLower( szCompanion + strlen( s_pDataPath ), strlen( szCompanion + strlen( s_pDataPath ) ) );
+      szWide = hb_fsNameConvU16( szCompanion );
+      if( szWide )
+      {
+         hFind = FindFirstFileExW( ( LPCWSTR ) szWide, FindExInfoBasic, &fd, FindExSearchNameMatch, NULL, 0 );
+         hb_xfree( szWide );
+         if( hFind == INVALID_HANDLE_VALUE )
+         {
+            DWORD err = GetLastError();
+            if( err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND )
+               return HB_TRUE;
+         }
+         else
+         {
+            do
+            {
+               if( fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT )
+               {
+                  char * szName = hb_osStrU16Decode( ( const HB_WCHAR * ) fd.cFileName );
+                  HB_SIZE nName = szName ? strlen( szName ) : 0;
+
+                  /* only "base.ext" with a checked extension matters; a link
+                     under another name is checked when that name is opened */
+                  if( nName == nBase - nDir + 4 && ! hb_strnicmp( szName, szFull + nDir, nBase - nDir ) )
+                  {
+                     for( i = 0; extensions[ i ]; ++i )
+                        if( ! hb_stricmp( szName + nBase - nDir, extensions[ i ] ) )
+                           fOk = HB_FALSE;
+                  }
+                  else if( ! szName )
+                     fOk = HB_FALSE;
+                  if( szName )
+                     hb_xfree( szName );
+               }
+            }
+            while( fOk && FindNextFileW( hFind, &fd ) );
+            FindClose( hFind );
+            return fOk;
+         }
+      }
+      /* lookup failed: check each name below */
+   }
+#endif
    for( i = 0; extensions[ i ]; ++i )
    {
       strcpy( szCompanion + ( pDot - szFull ), extensions[ i ] );
-      if( ! leto_ResolvedPathOk( szCompanion ) )
+      if( s_bLowerPath && strlen( szCompanion ) > strlen( s_pDataPath ) )  /* as leto_PathHasNoLinks() */
+         hb_strLower( szCompanion + strlen( s_pDataPath ), strlen( szCompanion + strlen( s_pDataPath ) ) );
+      if( ! leto_LeafNotLink( szCompanion ) )
          return HB_FALSE;
    }
    return HB_TRUE;
@@ -1851,7 +2003,7 @@ static HB_BOOL leto_TablePathOk( const char * szFull )
    - HB_FALSE when ".." would leave DataPath, or a segment holds ':'
    On success the result keeps a leading separator only if the client path was
    absolute, so callers can still tell "\x.cdx" from "x.cdx". */
-static HB_BOOL leto_PathJail( char * szPath )
+static HB_BOOL leto_PathJailEx( char * szPath, HB_BOOL fLinks )
 {
    char         szOut[ HB_PATH_MAX ];
    const char * src = szPath;
@@ -1946,7 +2098,7 @@ static HB_BOOL leto_PathJail( char * szPath )
    if( ! strncmp( szOut, ".letodb-tx-", 11 ) )
 #endif
       return HB_FALSE;
-   if( ! leto_PathHasNoLinks( szOut ) )
+   if( fLinks && ! leto_PathHasNoLinks( szOut ) )
       return HB_FALSE;
 
    if( fAbs )
@@ -1960,7 +2112,15 @@ static HB_BOOL leto_PathJail( char * szPath )
    return HB_TRUE;
 }
 
-/* HB_TRUE when the first nLen chars of a client file name stay inside DataPath */
+static HB_BOOL leto_PathJail( char * szPath )
+{
+   return leto_PathJailEx( szPath, HB_TRUE );
+}
+
+/* HB_TRUE when the first nLen chars of a client file name stay inside DataPath.
+ * Used by table and index open/create only, which check the final file name
+ * for links with leto_TablePathOk() or leto_ResolvedPathOk() once the RDD
+ * has added its extension and path, so no link walk here. */
 static HB_BOOL leto_PathJailOk( const char * szName, HB_SIZE nLen )
 {
    char szJail[ HB_PATH_MAX ];
@@ -1969,10 +2129,10 @@ static HB_BOOL leto_PathJailOk( const char * szName, HB_SIZE nLen )
       return HB_FALSE;
    memcpy( szJail, szName, nLen );
    szJail[ nLen ] = '\0';
-   return leto_PathJail( szJail );
+   return leto_PathJailEx( szJail, HB_FALSE );
 }
 
-static HB_USHORT leto_DataPath( const char * szFilename, char * szBuffer )
+static HB_USHORT leto_DataPathEx( const char * szFilename, char * szBuffer, HB_BOOL fLinks )
 {
    int iLen = 0;
 
@@ -1984,7 +2144,7 @@ static HB_USHORT leto_DataPath( const char * szFilename, char * szBuffer )
       HB_BOOL      bMemIO;
 
       hb_strncpy( szJail, szFilename, HB_PATH_MAX - 1 );
-      if( ! leto_PathJail( szJail ) )
+      if( ! leto_PathJailEx( szJail, fLinks ) )
          return 0;  /* outside DataPath: empty name, any file access fails */
 
       bMemIO = ! strncmp( szJail + ( szJail[ 0 ] == DEF_SEP ? 1 : 0 ), "mem:", 4 );
@@ -2010,6 +2170,11 @@ static HB_USHORT leto_DataPath( const char * szFilename, char * szBuffer )
    }
 
    return ( HB_USHORT ) iLen;
+}
+
+static HB_USHORT leto_DataPath( const char * szFilename, char * szBuffer )
+{
+   return leto_DataPathEx( szFilename, szBuffer, HB_TRUE );
 }
 
 /* creates multiple DIR in sequence to get the wanted [sub-dir] path */
@@ -3250,7 +3415,8 @@ static PINDEXSTRU leto_InitIndex( PUSERSTRU pUStru, const char * szTagName, cons
       if( s_uiIndexCurr > s_uiIndexMax )
          s_uiIndexMax = s_uiIndexCurr;
 
-      leto_DataPath( ( const char * ) pUStru->pCurAStru->pTStru->szTable, szTable );
+      /* the table name was confined and checked when the table was opened */
+      leto_DataPathEx( ( const char * ) pUStru->pCurAStru->pTStru->szTable, szTable, HB_FALSE );
 
       memset( &pOrderInfo, 0, sizeof( DBORDERINFO ) );
       pOrderInfo.itmOrder = hb_itemPutNI( NULL, uiOrder );
@@ -8958,6 +9124,23 @@ static void leto_Scope( PUSERSTRU pUStru, char * szData )
    leto_SendAnswer( pUStru, pData, 4 );
 }
 
+/* One index read lock for a block of skips, instead of lock/ check/ unlock for each of them.
+ * Returns HB_TRUE if locked, then it must be unlocked before the answer is send */
+static HB_BOOL leto_OrdReadLock( AREAP pArea, HB_BOOL bLock )
+{
+   DBORDERINFO pInfo;
+   HB_BOOL     bLocked;
+
+   memset( &pInfo, 0, sizeof( DBORDERINFO ) );
+   pInfo.itmNewVal = hb_itemPutL( NULL, bLock );
+   pInfo.itmResult = hb_itemPutL( NULL, HB_FALSE );
+   bLocked = SELF_ORDINFO( pArea, DBOI_READLOCK, &pInfo ) == HB_SUCCESS && hb_itemGetL( pInfo.itmResult );
+   hb_itemRelease( pInfo.itmNewVal );
+   hb_itemRelease( pInfo.itmResult );
+
+   return bLocked;
+}
+
 static void leto_Skip( PUSERSTRU pUStru, char * szData )
 {
    AREAP        pArea = ( AREAP ) hb_rddGetCurrentWorkAreaPointer();
@@ -8986,19 +9169,6 @@ static void leto_Skip( PUSERSTRU pUStru, char * szData )
       if( ! ( s_bNoSaveWA && ! pAStru->pTStru->bMemIO ) )
          leto_SetAreaEnv( pAStru, pArea, pUStru );
       leto_GotoIf( pArea, ulRecNo );
-      if( pArea->dbfi.fFilter )  /* adjust to next valid record one down, one up if EOF */
-      {
-         HB_BOOL  bFlag;
-
-         SELF_EOF( pArea, &bFlag );
-         if( ! bFlag )
-         {
-            SELF_SKIPFILTER( pArea, 1 );
-            SELF_EOF( pArea, &bFlag );
-            if( bFlag )
-               SELF_SKIP( pArea, -1 );
-         }
-      }
 
       /* Note: this is paradox: if *multiple* threads simultanous consecutive skip in same WA with filter condition,
        * it drastically improves performance to NOT let them do that simultanous */
@@ -9018,6 +9188,9 @@ static void leto_Skip( PUSERSTRU pUStru, char * szData )
          {
             HB_USHORT i = 1;
             HB_ULONG  ulLenRec;
+            /* not with a filter: its expression may be slow or use the index itself */
+            HB_BOOL   bOrdLock = pAStru->uiSkipBuf > 2 && pAStru->pTStru->bShared && ! pArea->dbfi.itmCobExpr &&
+                                 ! pAStru->itmFltExpr && leto_OrdReadLock( pArea, HB_TRUE );
 
             ulRelPos += lSkip;
             while( i++ < pAStru->uiSkipBuf )
@@ -9056,6 +9229,8 @@ static void leto_Skip( PUSERSTRU pUStru, char * szData )
                   break;
                }
             }
+            if( bOrdLock )
+               leto_OrdReadLock( pArea, HB_FALSE );
 #if 0  /* re-sync with client ? */
             if( s_bNoSaveWA )
                leto_GotoIf( pArea, ulRecNo );
@@ -11675,6 +11850,22 @@ HB_FUNC( LETO_DBJOIN )  /* ( cSlaveAlias, cDestAlias, aFields(*) , cFor ) - (*) 
    hb_itemRelease( pFields );
 }
 
+/* SET DELETED of the client, sent as "B0;"/"B1;" or "D0;"/"D1;" with USE and
+   ordListAdd: the first record depends on it, both go to the top.
+   Returns 0 or 1, or -1 if not sent ( older client ) */
+static int leto_DeletedParam( PUSERSTRU pUStru, const char * szParam )
+{
+   if( ( szParam[ 0 ] != 'B' && szParam[ 0 ] != 'D' ) ||
+       ( szParam[ 1 ] != '0' && szParam[ 1 ] != '1' ) || szParam[ 2 ] != ';' )
+      return -1;
+   if( pUStru->bDeleted != ( szParam[ 1 ] == '1' ) )
+   {
+      pUStru->bDeleted = ( szParam[ 1 ] == '1' );
+      leto_setSetDeleted( pUStru->bDeleted );
+   }
+   return szParam[ 1 ] - '0';
+}
+
 /* Bottom record prefetch: a client may ask, with "B0;" or "B1;" (its SET
    DELETED) at the end of a USE or ordListAdd request, for the bottom record of
    the active order to be added to the answer, marked with 'B', so that a
@@ -11723,6 +11914,50 @@ static HB_ULONG leto_BottomAppend( PUSERSTRU pUStru, AREAP pArea, char ** pszRep
       hb_xfree( szTmp );
    }
    SELF_GOTO( pArea, ulRecNo );
+
+   return ulLenLen;
+}
+
+static HB_ULONG leto_OpenIndexAnswer( PUSERSTRU pUStru, char * szRawData, HB_ULONG ulDataLen, char ** pszReply );
+
+/* Index bag opened by USE: a client may name, with "I<ext>;" at the end of a USE
+   request, the extension of the bag it is expected to open next. If this bag is
+   beside the table, it is opened as for LETOCMD_open_i, and the answer for this
+   is added, marked with 'I' and its length; the client uses it for OrdListAdd(),
+   or closes the bag before its next request. If not opened, nothing is added.
+   Only with No_Save_WA = 1: else areas and open bags are shared by the users.
+   Returns the new used length of *pszReply. */
+static HB_ULONG leto_BagAppend( PUSERSTRU pUStru, HB_ULONG ulAreaID, const char * szBag, int iBottom,
+                                char ** pszReply, unsigned int * puiBufLen, HB_ULONG ulLenLen )
+{
+   char *   szData = ( char * ) hb_xgrab( HB_PATH_MAX + 32 );
+   char *   szAnswer = NULL;
+   HB_ULONG ulLen = eprintf( szData, "%lu;%s;", ulAreaID, szBag );
+
+   if( iBottom >= 0 )
+      ulLen += eprintf( szData + ulLen, "B%c;", iBottom ? '1' : '0' );
+   ulLen = leto_OpenIndexAnswer( pUStru, szData, ulLen, &szAnswer );
+   if( *szAnswer == '+' && ulLen < 0xFFFFFF )
+   {
+      if( ulLenLen + ulLen + 4 > *puiBufLen )
+      {
+         *puiBufLen = ulLenLen + ulLen + 4;
+         *pszReply = ( char * ) hb_xrealloc( *pszReply, *puiBufLen + 1 );
+      }
+      ( *pszReply )[ ulLenLen++ ] = 'I';
+      HB_PUT_LE_UINT24( ( HB_BYTE * ) *pszReply + ulLenLen, ulLen );
+      ulLenLen += 3;
+      memcpy( *pszReply + ulLenLen, szAnswer, ulLen );
+      ulLenLen += ulLen;
+      ( *pszReply )[ ulLenLen ] = '\0';
+   }
+   else  /* the client gets the error, if it does ask for the bag */
+   {
+      pUStru->iHbError = 0;
+      hb_rddSetNetErr( HB_FALSE );
+   }
+   hb_xfree( szAnswer );
+   hb_xfree( szData );
 
    return ulLenLen;
 }
@@ -12250,19 +12485,34 @@ static void leto_Ordfunc( PUSERSTRU pUStru, char * szData )
          PINDEXSTRU pIStru;
          LETOTAG *  pTag = pAStru->pTag, * pTag1, * pTagPrev = NULL;
          HB_BOOL    bClear = HB_FALSE;
+         HB_BOOL    bOwnArea = ( s_bNoSaveWA && ! pTStru->bMemIO );
+         char       szKeep[ HB_PATH_MAX ];
          HB_USHORT  ui;
 
          HB_GC_LOCKT();
 
-         /* determine non production orders in list of used index, set marker if found one */
+         /* DBFCDX: SET AUTOPEN ON keeps the first bag, if it has the name of the table and the default extension */
+         szKeep[ 0 ] = '\0';
+         if( pTag && pTag->pIStru->bProduction && hb_setGetAutOpen() && leto_ProdSupport( pTStru->szDriver ) )
+         {
+            const char * ptr = strrchr( pTag->pIStru->szBagName, '.' );
+            char         szExt[ HB_MAX_FILE_EXT + 1 ];
+
+            szExt[ 0 ] = '\0';
+            leto_RddiGetValue( pTStru->szDriver, RDDI_ORDBAGEXT, szExt );
+            if( ptr && ! leto_stricmp( ptr, szExt ) )
+               hb_strncpy( szKeep, pTag->pIStru->szBagName, HB_PATH_MAX - 1 );
+         }
+
+         /* determine orders to close in list of used index, set marker if found one */
          ui = 0;
          while( ui < pTStru->uiIndexCount && ( pIStru = ( PINDEXSTRU ) letoGetListItem( &pTStru->IndexList, ui ) ) != NULL )
          {
-            if( ! pIStru->bProduction || ! leto_ProdSupport( pAStru->pTStru->szDriver ) || ! hb_setGetAutOpen() )
+            if( ! szKeep[ 0 ] || strcmp( pIStru->szBagName, szKeep ) )
             {
                if( s_iDebugMode > 20 )
                   leto_wUsLog( pUStru, -1, "DEBUG leto_OrdFunc OrdListClear (%s) order %s for table %s",
-                               pIStru->bProduction ? "prod." : "non-prod.",pTag->szTagName, pAStru->pTStru->szTable );
+                               pIStru->bProduction ? "prod." : "non-prod.", pIStru->szTagName, pAStru->pTStru->szTable );
                if( ! bClear )
                   bClear = HB_TRUE;
 
@@ -12309,10 +12559,11 @@ static void leto_Ordfunc( PUSERSTRU pUStru, char * szData )
                }
             }
 
-            /* no order closed --> no ORDLSTCLEAR need, just remove marker */
-            if( ! uiCleared || ( s_bNoSaveWA && ! pTStru->bMemIO ) )
+            /* shared area and no order closed --> no ORDLSTCLEAR need, just remove marker;
+               an own area must be cleared, also if other users still have the order open */
+            if( ! uiCleared || bOwnArea )
             {
-               if( uiCleared )
+               if( bOwnArea )
                {
                   hb_xvmSeqBegin();
                   SELF_ORDLSTCLEAR( pArea );
@@ -12387,6 +12638,10 @@ static void leto_Ordfunc( PUSERSTRU pUStru, char * szData )
                   hb_xfree( szMultiTags );
             }
          }
+
+         /* no order is active afterwards */
+         leto_SetFocus( pArea, "" );
+         pAStru->pTagCurrent = NULL;
 
          HB_GC_UNLOCKT();
          szData2 = leto_IndexesInfos( pUStru, &ulLen );
@@ -13966,7 +14221,7 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
       {
          char * szVersion = hb_verHarbour();
 
-         hb_snprintf( pBuf, 255, "+%c%c%c;%s;%s;%d;%d;%d;%d;%d;%c;%c;",
+         hb_snprintf( pBuf, 255, "+%c%c%c;%s;%s;%d;%d;%d;%d;%d;%c;%c;kit:%s;",
                       ( pUStru->szAccess[ 0 ] & 0x1 ) ? 'Y' : 'N',
                       ( pUStru->szAccess[ 0 ] & 0x2 ) ? 'Y' : 'N',
                       ( pUStru->szAccess[ 0 ] & 0x4 ) ? 'Y' : 'N',
@@ -13974,7 +14229,8 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
                       s_uiMemoType, s_uiMemoBlocksize, s_uiLockExtended, pUStru->iPort,
                       s_iAutOrder,
                       s_bNoSaveWA ? ( s_bShareTables ? '4' : '3' ) : ( s_bShareTables ? '2' : '1' ),
-                      s_bLowerPath ? '1' : '0' );
+                      s_bLowerPath ? '1' : '0',
+                      LETO_KIT_ID );  /* clients before LETOF_SERVERKIT() ignore it */
          hb_xfree( szVersion );
          pData = pBuf;
          letoSetUStru( pUStru );
@@ -14202,6 +14458,25 @@ static void leto_Set( PUSERSTRU pUStru, char * szData )
                   pUStru->bBufKeyNo = bSet;
                else
                   pUStru->bBufKeyCount = bSet;
+            }
+            break;
+
+         case 5:  /* RDDI_ORDBAGEXT: extension; driver. Harbour RDDs keep it per thread, here per connection */
+            if( nParam >= 3 && pAreaID[ 0 ] == '.' && pAreaID[ 1 ] &&
+                strlen( pAreaID ) <= HB_MAX_FILE_EXT && ! strpbrk( pAreaID + 1, "./\\:*?" ) )
+            {
+               HB_USHORT uiRddID;
+               LPRDDNODE pRDDNode = hb_rddFindNode( pSkipBuf, &uiRddID );
+
+               if( pRDDNode )
+               {
+                  PHB_ITEM pItem = hb_itemPutC( NULL, pAreaID );
+
+                  SELF_RDDINFO( pRDDNode, RDDI_ORDBAGEXT, 0, pItem );
+                  hb_itemRelease( pItem );
+                  if( s_iDebugMode >= 10 )
+                     leto_wUsLog( pUStru, -1, "DEBUG leto_Set: index extension %s for %s", pAreaID, pSkipBuf );
+               }
             }
             break;
 
@@ -17426,6 +17701,7 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
    HB_ULONG     ulSelectID = 0;
    HB_ULONG     ulAreaID = 0;
    int          iBottom = -1;  /* -1 = not asked, else client SET DELETED */
+   char *       szBag = NULL;  /* index bag to open too, see leto_BagAppend() */
 
    szReply[ 0 ] = '\0';
    szDriver[ 0 ] = '\0';
@@ -17451,7 +17727,7 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
       memcpy( szFileRaw, szRawData, nLen );
       szFileRaw[ nLen ] = '\0';
       leto_StrTran( szFileRaw, DEF_CH_SEP, DEF_SEP, nLen );
-      leto_PathJail( szFileRaw );  /* checked above, rewrites in place */
+      leto_PathJailEx( szFileRaw, HB_FALSE );  /* checked above, rewrites in place */
       bLeadSep = ( szFileRaw[ 0 ] == DEF_SEP );
       pFilePath = hb_fsFNameSplit( szFileRaw );
       bMemIO = ! strncmp( szFileRaw + ( bLeadSep ? 1 : 0 ), "mem:", 4 );
@@ -17553,9 +17829,47 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
       if( ptr2 )
       {
          pp5 = ptr2 + 1;
-         if( ( ptr2 = strchr( pp5, ';' ) ) != NULL &&
-             ptr2[ 1 ] == 'B' && ( ptr2[ 2 ] == '0' || ptr2[ 2 ] == '1' ) && ptr2[ 3 ] == ';' )
-            iBottom = ptr2[ 2 ] - '0';  /* bottom record prefetch, see leto_BottomAppend() */
+         if( ( ptr2 = strchr( pp5, ';' ) ) != NULL )
+         {
+            int    iDeleted = leto_DeletedParam( pUStru, ptr2 + 1 );
+            char * szExt = ptr2 + ( iDeleted >= 0 ? 4 : 1 );
+            char * ptrEnd = strchr( szExt, ';' );
+
+            if( iDeleted >= 0 && ptr2[ 1 ] == 'B' )
+               iBottom = iDeleted;  /* bottom record prefetch, see leto_BottomAppend() */
+            if( ptrEnd && ptrEnd - szExt > 2 && ptrEnd - szExt <= HB_MAX_FILE_EXT + 1 &&
+                szExt[ 0 ] == 'I' && szExt[ 1 ] == '.' && bShared && ! bMemIO && s_bNoSaveWA )
+            {
+               const char * szSep = strrchr( szFileName, DEF_SEP );
+               const char * szDot = strrchr( szFileName, '.' );
+               HB_SIZE      nBase = ( szDot && szDot > szSep ) ? ( HB_SIZE ) ( szDot - szFileName ) : strlen( szFileName );
+
+               szExt++;
+               *ptrEnd = '\0';
+               if( ! strchr( szExt, DEF_SEP ) && ! strchr( szExt, DEF_CH_SEP ) &&
+                   nBase + HB_MAX_FILE_EXT < HB_PATH_MAX - 1 )
+               {
+                  szBag = ( char * ) hb_xgrab( HB_PATH_MAX );
+                  memcpy( szBag, szFileName, nBase );
+                  strcpy( szBag + nBase, szExt );
+                  if( s_bLowerPath )
+                     hb_strLower( szBag, strlen( szBag ) );
+                  if( hb_fileExists( szBag, NULL ) )
+                  {
+                     szDot = strrchr( szFile, '.' );
+                     szSep = strrchr( szFile, DEF_SEP );
+                     nBase = ( szDot && ( ! szSep || szDot > szSep ) ) ? ( HB_SIZE ) ( szDot - szFile ) : strlen( szFile );
+                     memcpy( szBag, szFile, nBase );
+                     strcpy( szBag + nBase, szExt );
+                  }
+                  else
+                  {
+                     hb_xfree( szBag );
+                     szBag = NULL;
+                  }
+               }
+            }
+         }
          if( ptr2 && ptr2 - pp5 > 1 )
          {
             if( ! pUStru->szDateFormat || strncmp( pUStru->szDateFormat, pp5, ptr2 - pp5 ) ||
@@ -17941,7 +18255,9 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
                ptr += ulRealLen;
                *ptr = '\0';
                ulLenLen += ulRealLen;
-               if( iBottom >= 0 )
+               if( szBag && ! hb_setGetAutOpen() )
+                  ulLenLen = leto_BagAppend( pUStru, ulAreaID, szBag, iBottom, &szReply, &uiReplyBufLen, ulLenLen );
+               else if( iBottom >= 0 )
                   ulLenLen = leto_BottomAppend( pUStru, pArea, &szReply, &uiReplyBufLen, ulLenLen, iBottom == 1 );
             }
             else  /* should not happen */
@@ -17957,6 +18273,8 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
 
    if( ! pUStru->bBeQuiet )
       leto_SendAnswer( pUStru, szReply, ulLenLen );
+   if( szBag )
+      hb_xfree( szBag );
    hb_xfree( szReply );
    hb_xfree( szFile );
    hb_xfree( szFileName );
@@ -18139,7 +18457,7 @@ static void leto_CreateTable( PUSERSTRU pUStru, char * szRawData )
          szFileRaw[ nLen ] = '\0';
       }
       leto_StrTran( szFileRaw, DEF_CH_SEP, DEF_SEP, nLen );
-      leto_PathJail( szFileRaw );  /* checked above, rewrites in place */
+      leto_PathJailEx( szFileRaw, HB_FALSE );  /* checked above, rewrites in place */
       bLeadSep = ( szFileRaw[ 0 ] == DEF_SEP );
       pFilePath = hb_fsFNameSplit( szFileRaw );
       bMemIO = ! strncmp( szFileRaw + ( bLeadSep ? 1 : 0 ), "mem:", 4 );
@@ -18721,7 +19039,8 @@ HB_FUNC( LETO_DBCREATE )
    hb_retl( bRet );
 }
 
-static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
+/* opens the bag; *pszReply is the answer for the client, to be freed, returns its length */
+static HB_ULONG leto_OpenIndexAnswer( PUSERSTRU pUStru, char * szRawData, HB_ULONG ulDataLen, char ** pszReply )
 {
    char *       szFileRaw = ( char * ) hb_xgrab( HB_PATH_MAX );
    char *       szFileName = ( char * ) hb_xgrab( HB_PATH_MAX );
@@ -18747,7 +19066,7 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
       errcode = HB_FAILURE;
    else
    {
-      HB_ULONG ulRawLen = pUStru->ulDataLen - 2 - ( ptr - szRawData );
+      HB_ULONG ulRawLen = ulDataLen - ( ptr - szRawData );
 
       szRawData = ptr;
       pp1 = szRawData;
@@ -18760,9 +19079,13 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
          leto_wUsLog( pUStru, -1, "ERROR open index: path outside DataPath refused" );
          errcode = HB_FAILURE;
       }
-      else if( ( HB_ULONG ) ( pp1 - szRawData ) + 3 < ulRawLen && pp1[ 1 ] == 'B' &&
-               ( pp1[ 2 ] == '0' || pp1[ 2 ] == '1' ) && pp1[ 3 ] == ';' )
-         iBottom = pp1[ 2 ] - '0';  /* bottom record prefetch, see leto_BottomAppend() */
+      else if( ( HB_ULONG ) ( pp1 - szRawData ) + 3 < ulRawLen )
+      {
+         int iDeleted = leto_DeletedParam( pUStru, pp1 + 1 );
+
+         if( iDeleted >= 0 && pp1[ 1 ] == 'B' )
+            iBottom = iDeleted;  /* bottom record prefetch, see leto_BottomAppend() */
+      }
    }
 
    if( errcode == HB_FAILURE )
@@ -18775,10 +19098,13 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
    }
    else
    {
+      /* first of all, path and driver of its table are used below */
+      pArea = leto_SelectArea( pUStru, ulAreaID );
+
       memcpy( szFileRaw, szRawData, ( pp1 - szRawData ) );
       szFileRaw[ pp1 - szRawData ] = '\0';
       leto_StrTran( szFileRaw, DEF_CH_SEP, DEF_SEP, strlen( szFileRaw ) );
-      leto_PathJail( szFileRaw );  /* checked above, rewrites in place */
+      leto_PathJailEx( szFileRaw, HB_FALSE );  /* checked above, rewrites in place */
       bLeadSep = ( szFileRaw[ 0 ] == DEF_SEP );
       bMemIO = ! strncmp( szFileRaw + ( bLeadSep ? 1 : 0 ), "mem:", 4 );
 
@@ -18829,7 +19155,7 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
          *ptr2 = '\0';
 
       /* add extension to filename if not given, for management */
-      if( strrchr( szFile, '.' ) == NULL )
+      if( pArea && strrchr( szFile, '.' ) == NULL )
       {
          char * szExt = ( char * ) hb_xgrab( HB_MAX_FILE_EXT + 1 );
 
@@ -18852,7 +19178,6 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
          hb_xfree( szFilePath );
       }
 
-      pArea = leto_SelectArea( pUStru, ulAreaID );
       if( ! pArea || ( ! bMemIO && ! leto_ResolvedPathOk( szFileName ) ) )
          errcode = HB_FAILURE;  /* ups, call Houston ... */
 
@@ -18861,8 +19186,10 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
       if( errcode == HB_SUCCESS )
       {
          HB_BOOL   bRegistered = HB_FALSE;
-         HB_USHORT uiOrdToSet = 0;
+         HB_USHORT ui = 0;
+         char      szFirstTag[ LETO_MAX_TAGNAME + 1 ];
 
+         szFirstTag[ 0 ] = '\0';
          hb_rddSetNetErr( HB_FALSE );
 
          if( ! ( s_bNoSaveWA && ! pUStru->pCurAStru->pTStru->bMemIO ) )
@@ -18873,12 +19200,12 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
             HB_GC_LOCKT();
 
             /* check if already known to table */
-            while( uiOrdToSet < pTStru->uiIndexCount &&
-                   ( pIStru = ( PINDEXSTRU ) letoGetListItem( &pTStru->IndexList, uiOrdToSet ) ) != NULL )
+            while( ui < pTStru->uiIndexCount &&
+                   ( pIStru = ( PINDEXSTRU ) letoGetListItem( &pTStru->IndexList, ui++ ) ) != NULL )
             {
-               uiOrdToSet++;
                if( ! strcmp( pIStru->szBagName, szFile ) )
                {
+                  hb_strncpy( szFirstTag, pIStru->szTagName, LETO_MAX_TAGNAME );
                   bRegistered = HB_TRUE;
                   break;
                }
@@ -18907,34 +19234,16 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
          }
          else  /* try to emulate Harbour behaviour -- what a fun ;-) */
          {
-            HB_USHORT uiDriver = ( strstr( pUStru->pCurAStru->pTStru->szDriver, "NTX" ) != NULL ) ? 1 : 0;
-            LETOTAG * pTag = pUStru->pCurAStru->pTagCurrent;
+            /* if no order is active: activate the first of this bag and go to its top, else stay */
+            PAREASTRU pAStru = pUStru->pCurAStru;
 
-            if( ! uiDriver )  /* CDX: set to order 1 if this is first opened, else stay */
+            leto_SetAreaEnv( pAStru, pArea, pUStru );
+            if( ! pAStru->pTagCurrent )
             {
-               if( ! pUStru->pCurAStru->pTag )
-                  uiOrdToSet = 1;
-               else if( pTag )
-                  uiOrdToSet = 0;
+               leto_SetFocus( pArea, szFirstTag );
+               SELF_GOTOP( pArea );
             }
-            else  /* NTX: if no active order, set to new opened, else stay  */
-            {
-               if( pTag )
-                  uiOrdToSet = 0;
-            }
-            if( uiOrdToSet )
-            {
-               DBORDERINFO pInfo;
-
-               memset( &pInfo, 0, sizeof( DBORDERINFO ) );
-               pInfo.itmOrder = hb_itemPutNI( NULL, uiOrdToSet );
-               pInfo.itmResult = hb_itemPutC( NULL, NULL );
-               SELF_ORDLSTFOCUS( pArea, &pInfo );
-               hb_itemRelease( pInfo.itmOrder );
-               hb_itemRelease( pInfo.itmResult );
-            }
-            else  /* set focus to the last active order */
-               leto_SetFocus( pArea, pTag ? pTag->szTagName : "" );
+            leto_ClearAreaEnv( pArea, pAStru->pTagCurrent );
          }
       }
 
@@ -18993,15 +19302,25 @@ static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
       }
    }
 
-   if( ! pUStru->bBeQuiet )
-      leto_SendAnswer( pUStru, szReply, ulLenLen );
-   hb_xfree( szReply );
    hb_xfree( szBagName );
    hb_xfree( szFile );
    hb_xfree( szFileName );
    hb_xfree( szFileRaw );
    if( errcode == HB_SUCCESS )
       pUStru->bLastAct = HB_TRUE;
+   *pszReply = szReply;
+
+   return ulLenLen;
+}
+
+static void leto_OpenIndex( PUSERSTRU pUStru, char * szRawData )
+{
+   char *   szReply;
+   HB_ULONG ulLen = leto_OpenIndexAnswer( pUStru, szRawData, pUStru->ulDataLen - 2, &szReply );
+
+   if( ! pUStru->bBeQuiet )
+      leto_SendAnswer( pUStru, szReply, ulLen );
+   hb_xfree( szReply );
 }
 
 /* leto_udf() leto_OrdListAdd( cBagName, ncWorkarea ) */
@@ -19102,7 +19421,7 @@ static void leto_CreateIndex( PUSERSTRU pUStru, char * szRawData )
       szFileRaw[ nLen ] = '\0';
 
       leto_StrTran( szFileRaw, DEF_CH_SEP, DEF_SEP, nLen );
-      leto_PathJail( szFileRaw );  /* checked above, rewrites in place */
+      leto_PathJailEx( szFileRaw, HB_FALSE );  /* checked above, rewrites in place */
       bLeadSep = ( szFileRaw[ 0 ] == DEF_SEP );
       pFilePath = hb_fsFNameSplit( szFileRaw );
       bMemIO = ! strncmp( szFileRaw + ( bLeadSep ? 1 : 0 ), "mem:", 4 );
