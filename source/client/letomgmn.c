@@ -1651,10 +1651,14 @@ static void LETO_MGGETINFO_impl( void )
          if( *( ptr - 1 ) == '+' )
          {
             const char * ptr2;
-            int          i;
+            int          i, fields = 0;
 
-            aInfo = hb_itemArrayNew( 18 );
-            for( i = 1; i <= 18; i++ )
+            for( ptr2 = ptr; *ptr2; ptr2++ )
+               if( *ptr2 == ';' )
+                  fields++;
+
+            aInfo = hb_itemArrayNew( fields );
+            for( i = 1; i <= fields; i++ )
             {
                if( ( ptr2 = LetoFindCmdItem( ptr ) ) == NULL )
                   break;

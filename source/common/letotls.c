@@ -1,11 +1,13 @@
 #include "hbapi.h"
 #include "funcleto.h"
 #include "letotls.h"
+#include "hbsocket.h"
 
 #if defined( LETO_TLS )
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 #include <openssl/x509v3.h>
+#include <openssl/sslerr.h>
 #include <openssl/crypto.h>
 #include <openssl/x509_vfy.h>
 #include <time.h>
@@ -153,7 +155,8 @@ static int leto_tlsNonblocking( HB_SOCKET socket, int enable
 #endif
 }
 
-static int leto_tlsHandshake( SSL * ssl, HB_SOCKET socket, int server, int timeout )
+static int leto_tlsHandshake( SSL * ssl, HB_SOCKET socket, int server, int timeout,
+                              LETO_TLS_ERROR * diagnostic )
 {
    int result = 0;
 #if ! defined( HB_OS_WIN )
@@ -182,7 +185,23 @@ static int leto_tlsHandshake( SSL * ssl, HB_SOCKET socket, int server, int timeo
       }
       err = SSL_get_error( ssl, rc );
       if( err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE )
+      {
+         if( diagnostic )
+         {
+            diagnostic->sslError = err;
+#if defined( HB_OS_WIN )
+            diagnostic->systemError = WSAGetLastError();
+#else
+            diagnostic->systemError = errno;
+#endif
+            diagnostic->opensslError = ERR_peek_last_error();
+            ERR_error_string_n( diagnostic->opensslError, diagnostic->opensslText,
+                                sizeof( diagnostic->opensslText ) );
+            hb_strncpy( diagnostic->sslState, SSL_state_string_long( ssl ),
+                        sizeof( diagnostic->sslState ) - 1 );
+         }
          break;
+      }
       FD_ZERO( &reads );
       FD_ZERO( &writes );
       if( err == SSL_ERROR_WANT_READ )
@@ -531,7 +550,11 @@ void * leto_tlsConnect( HB_SOCKET socket, const char * host, int timeout )
       return NULL;
    if( ! host || ! *host )
       goto fail;
+#if defined( HB_OS_WIN )
+   ip = InetPtonA( AF_INET, host, addr ) == 1 || InetPtonA( AF_INET6, host, addr ) == 1;
+#else
    ip = inet_pton( AF_INET, host, addr ) == 1 || inet_pton( AF_INET6, host, addr ) == 1;
+#endif
    if( ip )
    {
       if( ! X509_VERIFY_PARAM_set1_ip_asc( SSL_get0_param( ssl ), host ) )
@@ -545,7 +568,7 @@ void * leto_tlsConnect( HB_SOCKET socket, const char * host, int timeout )
       chain = leto_tlsOfferTicket( ssl, host, port );
    }
    if( ! leto_tlsSocket( ssl, socket ) ||
-       ! leto_tlsHandshake( ssl, socket, 0, timeout > 0 ? timeout : 10000 ) ||
+       ! leto_tlsHandshake( ssl, socket, 0, timeout > 0 ? timeout : 10000, NULL ) ||
        SSL_get_verify_result( ssl ) != X509_V_OK )
       goto fail;
    if( ! SSL_session_reused( ssl ) )
@@ -575,24 +598,37 @@ fail:
    return NULL;
 }
 
-void * leto_tlsAccept( HB_SOCKET socket, int timeout )
+void * leto_tlsAccept( HB_SOCKET socket, int timeout, LETO_TLS_ERROR * error )
 {
-   SSL_CTX * ctx = leto_tlsContext( 1 );
-   SSL * ssl = ctx ? SSL_new( ctx ) : NULL;
+   SSL_CTX * ctx;
+   SSL * ssl;
+   if( error )
+      memset( error, 0, sizeof( *error ) );
+   ctx = leto_tlsContext( 1 );
+   ssl = ctx ? SSL_new( ctx ) : NULL;
    if( ctx )
       SSL_CTX_free( ctx );
    if( ! ssl )
       return NULL;
    if( ! leto_tlsSocket( ssl, socket ) ||
-       ! leto_tlsHandshake( ssl, socket, 1, timeout > 0 ? timeout : 10000 ) )
+       ! leto_tlsHandshake( ssl, socket, 1, timeout > 0 ? timeout : 10000, error ) )
    {
+      if( error && ! error->opensslError )
+      {
+         error->opensslError = ERR_peek_last_error();
+         ERR_error_string_n( error->opensslError, error->opensslText,
+                             sizeof( error->opensslText ) );
+         if( ssl )
+            hb_strncpy( error->sslState, SSL_state_string_long( ssl ),
+                        sizeof( error->sslState ) - 1 );
+      }
       SSL_free( ssl );
       return NULL;
    }
    return ssl;
 }
 
-long leto_tlsRead( void * tls, void * buffer, unsigned long size )
+long leto_tlsRead( void * tls, void * buffer, unsigned long size, LETO_TLS_ERROR * error )
 {
    ERR_clear_error();
    int rc = SSL_read( ( SSL * ) tls, buffer, ( int ) ( size > 16384 ? 16384 : size ) );
@@ -601,6 +637,42 @@ long leto_tlsRead( void * tls, void * buffer, unsigned long size )
       if( ! SSL_is_server( ( SSL * ) tls ) )
          leto_tlsRememberTicket( ( SSL * ) tls );
       return rc;
+   }
+   {
+      int sslError = SSL_get_error( ( SSL * ) tls, rc );
+      unsigned long opensslError = ERR_peek_last_error();
+#if defined( HB_OS_WIN )
+      int systemError = WSAGetLastError();
+#else
+      int systemError = errno;
+#endif
+
+      if( error )
+      {
+         error->sslError = sslError;
+         error->systemError = systemError;
+         error->opensslError = opensslError;
+         ERR_error_string_n( opensslError, error->opensslText, sizeof( error->opensslText ) );
+         hb_strncpy( error->sslState, SSL_state_string_long( ( SSL * ) tls ), sizeof( error->sslState ) - 1 );
+      }
+      if( sslError == SSL_ERROR_ZERO_RETURN ||
+          ( SSL_is_server( ( SSL * ) tls ) && sslError == SSL_ERROR_SSL && opensslError &&
+            ERR_GET_LIB( opensslError ) == ERR_LIB_SSL &&
+#if defined( SSL_R_UNEXPECTED_EOF_WHILE_READING )
+            ERR_GET_REASON( opensslError ) == SSL_R_UNEXPECTED_EOF_WHILE_READING
+#else
+            HB_FALSE
+#endif
+          ) )
+      {
+         hb_socketSetError( 0 );
+#if defined( HB_OS_WIN )
+         WSASetLastError( 0 );
+#else
+         errno = 0;
+#endif
+         return 0;
+      }
    }
 #if defined( HB_OS_WIN )
    WSASetLastError( WSAECONNRESET );
@@ -645,6 +717,8 @@ void leto_tlsClose( void * tls )
             hb_xfree( client );
          }
       }
+      if( ! SSL_is_server( ssl ) && SSL_is_init_finished( ssl ) )
+         SSL_shutdown( ssl );
       SSL_free( ( SSL * ) tls );
    }
 }

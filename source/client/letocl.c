@@ -1521,7 +1521,7 @@ static long leto_ClientRead( LETOCONNECTION * connection, char * buffer, unsigne
 {
 #if defined( LETO_TLS )
    if( connection->pTls )
-      return leto_tlsRead( connection->pTls, buffer, size );
+      return leto_tlsRead( connection->pTls, buffer, size, NULL );
 #endif
    return recv( connection->hSocket, buffer, size, 0 );
 }
@@ -1557,7 +1557,7 @@ static void leto_RecvFirst( LETOCONNECTION * pConnection, const char * szPass )
       lRet = 0;
       while( lRet < LETO_MSGSIZE_LEN )
       {
-         long count = leto_tlsRead( pConnection->pTls, szRet + lRet, LETO_MSGSIZE_LEN - lRet );
+         long count = leto_tlsRead( pConnection->pTls, szRet + lRet, LETO_MSGSIZE_LEN - lRet, NULL );
          if( count <= 0 )
             break;
          lRet += count;
@@ -1579,7 +1579,7 @@ static void leto_RecvFirst( LETOCONNECTION * pConnection, const char * szPass )
       {
          #if defined( LETO_TLS )
          if( pConnection->pTls )
-            lRet = leto_tlsRead( pConnection->pTls, ptr, ulMsgLen );
+            lRet = leto_tlsRead( pConnection->pTls, ptr, ulMsgLen, NULL );
          else
 #endif
             lRet = hb_socketRecv( hSocket, ptr, ulMsgLen, 0, iTimeOut );

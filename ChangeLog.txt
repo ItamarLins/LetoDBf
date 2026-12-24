@@ -2,6 +2,51 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-24  Itamar Lins
+  * source/server/letofunc.c, utils/monitor/query.prg
+    + Report TCP payload counters for active and closed client sockets to the
+      monitor, including TLS records and connections from any address.
+    ; Sample socket statistics on management queries and connection close.
+      The request processing path remains unchanged.
+  * tests/bench_monitor_traffic.prg, tests/bench_monitor_traffic.py
+    + Add a disposable TLS benchmark for monitor polling with concurrent reads.
+  * docs/monitor-tcp-performance.md
+    ; Record Linux benchmark results and limitations.
+
+2026-12-23  Itamar Lins
+  * utils/monitor/query.prg, utils/monitor/plasmoid/contents/ui/main.qml
+    % Keep one TLS management connection open while the KDE Plasmoid is active
+      instead of reconnecting on each polling interval.
+    ; Reconnect after server or management-query failures and subtract the
+      monitor's persistent session from the displayed user count.
+  * utils/monitor/README.md, utils/monitor/README.txt
+    ; Document the persistent monitoring connection.
+
+2026-12-23  Itamar Lins
+  * source/common/letotls.c
+    ! Use Winsock InetPtonA for IP-literal certificate validation on Windows.
+  * source/server/leto_2.c
+    ! Clear stale socket errors on an orderly TCP EOF to avoid false connection
+      errors when a monitor session ends.
+  * docs/transporte-tls.md
+    ; Explain that MinGW applications must link OpenSSL libraries matching the
+      headers and target architecture used to build rddleto.
+
+2026-12-23  Itamar Lins
+  * source/server/leto_2.c, source/server/letofunc.c
+    ; Add application-only byte counters for monitor traffic rates while
+      preserving the existing total byte counters.
+  * source/client/letomgmn.c, utils/monitor/query.prg
+    ; Return and read the optional application counters, retaining compatibility
+      with servers that expose only the original management fields.
+  * source/common/letotls.c, source/server/leto_2.c
+    ; Add TLS read and malformed-frame diagnostics with OpenSSL state and
+      received frame prefix.
+    ; Send TLS close_notify on client shutdown and treat peer close_notify as
+      a normal disconnect instead of logging a stale socket error.
+  * utils/monitor/README.md
+    ; Document application-only traffic rates and legacy-server fallback.
+
 2026-12-23  Itamar Lins
   * utils/monitor/query.prg
     ; Pass a CA certificate path to the KDE helper and validate the server

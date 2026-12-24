@@ -124,6 +124,8 @@ static HB_U64 s_ullOperations = 0;
 static HB_U64 s_ullUDFOps = 0;
 static HB_U64 s_ullBytesRead = 0;
 static HB_U64 s_ullBytesSend = 0;
+static HB_U64 s_ullAppBytesRead = 0;
+static HB_U64 s_ullAppBytesSend = 0;
 static HB_U64 s_ullCPULoad = 0;          /* sum in us of CPU load for requests */
 
 
@@ -181,11 +183,32 @@ HB_U64 leto_Statistics( int iEntry )
       ullRet = s_ullBytesSend;
    else if( iEntry == 4 )
       ullRet = s_ullCPULoad / 1000000;
+   else if( iEntry == 5 )
+      ullRet = s_ullAppBytesRead;
+   else if( iEntry == 6 )
+      ullRet = s_ullAppBytesSend;
    else
       ullRet = 0;
    HB_GC_UNLOCKS();
 
    return ullRet;
+}
+
+static HB_BOOL leto_IsApplicationTraffic( char cCommand )
+{
+   switch( cCommand )
+   {
+      case LETOCMD_admin:
+      case LETOCMD_intro:
+      case LETOCMD_mgmt:
+      case LETOCMD_ping:
+      case LETOCMD_quit:
+      case LETOCMD_stop:
+      case LETOCMD_udf_rel:
+      case LETOCMD_zip:
+         return HB_FALSE;
+   }
+   return HB_TRUE;
 }
 
 static void leto_CommandDescInit( void )
@@ -513,7 +536,16 @@ static HB_ULONG leto_SockRecv( HB_SOCKET hSocket, char * pBuf, HB_ULONG ulLen, P
 #endif
       {
          lTmp = recv( hSocket, pBuf + ulRead, ulLen - ulRead, 0 );
-         if( lTmp < 1 )
+         if( lTmp == 0 )
+         {
+#if defined( HB_OS_WIN )
+            WSASetLastError( 0 );
+#else
+            errno = 0;
+#endif
+            bDoNotWait = HB_TRUE;
+         }
+         else if( lTmp < 0 )
          {
             if( LETO_SOCK_IS_EINTR( LETO_SOCK_GETERROR() ) )
                continue;
@@ -607,14 +639,14 @@ static HB_ULONG leto_UserSend( PUSERSTRU user, const char * buffer, HB_ULONG siz
    return sent;
 }
 
-static HB_ULONG leto_UserRecv( PUSERSTRU user, char * buffer, HB_ULONG size )
+static HB_ULONG leto_UserRecv( PUSERSTRU user, char * buffer, HB_ULONG size, LETO_TLS_ERROR * tlsError )
 {
    HB_ULONG received = 0;
    if( ! user->pTls )
       return leto_SockRecv( user->hSocket, buffer, size );
    while( received < size )
    {
-      long count = leto_tlsRead( user->pTls, buffer + received, size - received );
+      long count = leto_tlsRead( user->pTls, buffer + received, size - received, tlsError );
       if( count <= 0 )
          break;
       received += count;
@@ -624,7 +656,7 @@ static HB_ULONG leto_UserRecv( PUSERSTRU user, char * buffer, HB_ULONG size )
 }
 #elif defined( USE_LZ4 )
 #define leto_UserSend(u,b,n,f) leto_SockSend((u)->hSocket,b,n,f)
-#define leto_UserRecv(u,b,n) leto_SockRecv((u)->hSocket,b,n)
+#define leto_UserRecv(u,b,n,e) leto_SockRecv((u)->hSocket,b,n)
 #endif
 
 /* connection health check */
@@ -967,7 +999,7 @@ static HB_ULONG leto_AdminRead( void * tls, char * buffer, HB_ULONG size )
    HB_ULONG count = 0;
    while( count < size )
    {
-      long n = leto_tlsRead( tls, buffer + count, size - count );
+      long n = leto_tlsRead( tls, buffer + count, size - count, NULL );
       if( n <= 0 )
          break;
       count += n;
@@ -1727,6 +1759,9 @@ static HB_THREAD_STARTFUNC( thread2 )
    HB_U64    ullTimeElapse;
 #endif
    int       iChange;
+#if defined( LETO_TLS )
+   LETO_TLS_ERROR tlsError;
+#endif
 #ifdef USE_LZ4
    HB_BOOL   bCompressed = HB_FALSE;
 #else
@@ -1762,11 +1797,15 @@ static HB_THREAD_STARTFUNC( thread2 )
    if( leto_tlsEnabled() )
    {
       hb_vmUnlock();
-      pUStru->pTls = leto_tlsAccept( pUStru->hSocket, 10000 );
+      pUStru->pTls = leto_tlsAccept( pUStru->hSocket, 10000, &tlsError );
       hb_vmLock();
       if( ! pUStru->pTls )
       {
-         leto_writelog( NULL, -1, "TLS handshake failed for %s", pUStru->szAddr );
+         leto_writelog( NULL, -1,
+                        "TLS handshake failed for %s (ssl=%d, errno=%d, openssl=%s, state=%s)",
+                        pUStru->szAddr, tlsError.sslError, tlsError.systemError,
+                        tlsError.opensslText[ 0 ] ? tlsError.opensslText : "none",
+                        tlsError.sslState[ 0 ] ? tlsError.sslState : "unknown" );
          goto close_connection;
       }
    }
@@ -1925,7 +1964,12 @@ static HB_THREAD_STARTFUNC( thread2 )
       else if( iChange > 0 )
       {
 #ifdef USE_LZ4
-         ulRecvLen = leto_UserRecv( pUStru, ( char * ) pUStru->pBuffer, LETO_MSGSIZE_LEN );
+#if defined( LETO_TLS )
+         memset( &tlsError, 0, sizeof( tlsError ) );
+         ulRecvLen = leto_UserRecv( pUStru, ( char * ) pUStru->pBuffer, LETO_MSGSIZE_LEN, &tlsError );
+#else
+         ulRecvLen = leto_UserRecv( pUStru, ( char * ) pUStru->pBuffer, LETO_MSGSIZE_LEN, NULL );
+#endif
 #else
          ulRecvLen = leto_SockRecv( pUStru->hSocket, ( char * ) pUStru->pBuffer, LETO_MSGSIZE_LEN, pUStru );
          if( bCheckForNext && ! ulRecvLen )
@@ -1964,8 +2008,22 @@ static HB_THREAD_STARTFUNC( thread2 )
                leto_writelog( NULL, 0, ( const char * ) pUStru->pBuffer );
             }
             else if( iErr && iErr != 2 )
+#if defined( LETO_TLS )
+            {
+               if( pUStru->pTls )
+                  leto_writelog( NULL, -1, "ERROR thread2() TLS read failed: ssl_error=%d openssl=%s state=%s errno_at_read=%d errno_after=%d [%s:%s:%d, socket=%d]",
+                                 tlsError.sslError, tlsError.opensslText, tlsError.sslState,
+                                 tlsError.systemError, iErr, pUStru->szAddr, pUStru->szExename,
+                                 pUStru->iPort, ( int ) pUStru->hSocket );
+               else
+                  leto_writelog( NULL, -1, "ERROR thread2() Socket error: %s [%s:%s (%d), port=%d, socket=%d]",
+                                 hb_socketErrorStr( iErr ), pUStru->szAddr, pUStru->szExename,
+                                 iErr, pUStru->iPort, ( int ) pUStru->hSocket );
+            }
+#else
                leto_writelog( NULL, -1, "ERROR thread2() Socket error: %s [%s:%s (%d)]",
                               hb_socketErrorStr( iErr ), pUStru->szAddr, pUStru->szExename, iErr );
+#endif
             else if( iDebugMode() > 0 && pUStru->bCloseConnection )
                leto_writelog( NULL, -1, "DEBUG thread2() %s:%d (%s) terminated by management",
                               pUStru->szAddr, pUStru->iPort, pUStru->szExename );
@@ -2014,16 +2072,24 @@ static HB_THREAD_STARTFUNC( thread2 )
                ( ! pUStru->szVersion && ulRecvLen > LETO_SENDRECV_BUFFSIZE ) )
       {
          hb_vmLock();
+#if defined( LETO_TLS )
+         leto_writelog( NULL, -1, "ERROR thread2() oversized frame: length=%lu%s prefix=%02X%02X%02X%02X tls=%s peer=%s:%d socket=%d",
+                        ulRecvLen, pUStru->szVersion ? "" : " before intro",
+                        ( unsigned char ) pUStru->pBuffer[ 0 ], ( unsigned char ) pUStru->pBuffer[ 1 ],
+                        ( unsigned char ) pUStru->pBuffer[ 2 ], ( unsigned char ) pUStru->pBuffer[ 3 ],
+                        pUStru->pTls ? "yes" : "no", pUStru->szAddr, pUStru->iPort, ( int ) pUStru->hSocket );
+#else
          leto_writelog( NULL, -1, "ERROR thread2() %s:%d too big packet size %lu%s",
                         pUStru->szAddr, pUStru->iPort, ulRecvLen,
                         pUStru->szVersion ? "" : " before intro" );
+#endif
          break;
       }
       else if( pUStru->ulBufferLen <= ulRecvLen )
          leto_ReallocUSbuff( pUStru, ulRecvLen );
 
 #ifdef USE_LZ4
-      ulTmp = leto_UserRecv( pUStru, ( char * ) pUStru->pBuffer, ulRecvLen );
+      ulTmp = leto_UserRecv( pUStru, ( char * ) pUStru->pBuffer, ulRecvLen, NULL );
 #else
       ulTmp = leto_SockRecv( pUStru->hSocket, ( char * ) pUStru->pBuffer, ulRecvLen, pUStru );
 #endif
@@ -2189,6 +2255,11 @@ static HB_THREAD_STARTFUNC( thread2 )
       }
       s_ullBytesRead += ulRecvLen + LETO_MSGSIZE_LEN;
       s_ullBytesSend += pUStru->ulBytesSend;
+      if( leto_IsApplicationTraffic( ( char ) *pUStru->pBuffer ) )
+      {
+         s_ullAppBytesRead += ulRecvLen + LETO_MSGSIZE_LEN;
+         s_ullAppBytesSend += pUStru->ulBytesSend;
+      }
 #ifdef LETO_CPU_STATISTIC
       s_ullCPULoad += ullTimeElapse;  /* result in us */
 #endif

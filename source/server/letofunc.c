@@ -61,12 +61,16 @@
 #include <sys/syscall.h>
 #include <sys/prctl.h>
 #include <linux/landlock.h>
+#include <linux/tcp.h>
+#include <netinet/in.h>
+#include <stddef.h>
 #endif
 #if defined( HB_OS_UNIX )
 #include <sys/stat.h>
 #include <errno.h>
 #elif defined( HB_OS_WIN )
 #include <windows.h>
+#include <mstcpip.h>
 #endif
 #if defined( LETO_SQLITE )
 #include "letosqlt.h"
@@ -95,6 +99,41 @@ static DATABASE *  s_pDB = NULL;
 static AVAILAREAID s_AvailIDS = { NULL, 0, 0, 0 };
 
 static PUSERSTRU  s_users = NULL;         /* the users array, one entry for each thread2/ threadx */
+static HB_U64 s_ullClosedSocketRead = 0;
+static HB_U64 s_ullClosedSocketSend = 0;
+
+/* Read TCP payload counters from the kernel only when statistics are requested
+ * or a connection closes. No work is added to the send/receive path. */
+static HB_BOOL leto_SocketCounters( HB_SOCKET socket, HB_U64 * read, HB_U64 * sent )
+{
+#if defined( __linux__ ) && defined( TCP_INFO )
+   struct tcp_info info;
+   socklen_t size = sizeof( info );
+   if( getsockopt( socket, IPPROTO_TCP, TCP_INFO, &info, &size ) == 0 &&
+       size >= offsetof( struct tcp_info, tcpi_bytes_sent ) + sizeof( info.tcpi_bytes_sent ) )
+   {
+      *read = ( HB_U64 ) info.tcpi_bytes_received;
+      *sent = ( HB_U64 ) info.tcpi_bytes_sent;
+      return HB_TRUE;
+   }
+#elif defined( HB_OS_WIN ) && defined( SIO_TCP_INFO )
+   TCP_INFO_v0 info;
+   DWORD version = 0, returned = 0;
+   if( WSAIoctl( socket, SIO_TCP_INFO, &version, sizeof( version ), &info,
+                 sizeof( info ), &returned, NULL, NULL ) == 0 )
+   {
+      *read = ( HB_U64 ) info.BytesIn;
+      *sent = ( HB_U64 ) info.BytesOut;
+      return HB_TRUE;
+   }
+#else
+   ( void ) socket;
+   ( void ) read;
+   ( void ) sent;
+#endif
+   return HB_FALSE;
+}
+
 static HB_USHORT  s_uiUsersAlloc = 99;    /* Number of allocated user structures */
 static HB_USHORT  s_uiUsersMax = 0;       /* Higher index of user structure, which was busy -- now static */
 static HB_USHORT  s_uiUsersFree = 0;      /* first free connection structure */
@@ -318,6 +357,32 @@ static __thread int s_iHeldT = 0, s_iHeldU = 0;   /* locks held by this thread: 
    #define HB_GC_LOCKU()       do { hb_threadEnterCriticalSection( &s_UStruMtx ); s_iHeldU++; } while( 0 )
    #define HB_GC_UNLOCKU()     do { s_iHeldU--; hb_threadLeaveCriticalSection( &s_UStruMtx ); } while( 0 )
 #endif
+
+static HB_BOOL leto_SocketTraffic( HB_U64 * read, HB_U64 * sent )
+{
+   HB_USHORT i, remaining;
+   HB_BOOL available = HB_FALSE;
+   HB_GC_LOCKU();
+   *read = s_ullClosedSocketRead;
+   *sent = s_ullClosedSocketSend;
+   remaining = s_uiUsersCurr;
+   for( i = 0; s_users && remaining && i < s_uiUsersAlloc; ++i )
+   {
+      HB_U64 r, w;
+      PUSERSTRU user = s_users + i;
+      if( user->iUserStru )
+         --remaining;
+      if( user->iUserStru && user->hSocket != HB_NO_SOCKET &&
+          leto_SocketCounters( user->hSocket, &r, &w ) )
+      {
+         *read += r;
+         *sent += w;
+         available = HB_TRUE;
+      }
+   }
+   HB_GC_UNLOCKU();
+   return available;
+}
 
 /* called after an internal error ended a request: give back what the failing thread still holds */
 void leto_ReleaseHeldLocks( void )
@@ -4765,6 +4830,12 @@ void leto_CloseUS( PUSERSTRU pUStru )
 #endif
    if( pUStru->hSocket != HB_NO_SOCKET )
    {
+      HB_U64 read, sent;
+      if( leto_SocketCounters( pUStru->hSocket, &read, &sent ) )
+      {
+         s_ullClosedSocketRead += read;
+         s_ullClosedSocketSend += sent;
+      }
       hb_socketClose( pUStru->hSocket );
       pUStru->hSocket = HB_NO_SOCKET;
    }
@@ -12977,7 +13048,9 @@ static void leto_Mgmt( PUSERSTRU pUStru, char * szData )
          case '0':   /* LETO_MGGETINFO */
          {
             char      s[ HB_PATH_MAX + HB_PATH_MAX ];
-            char      s1[ 21 ], s2[ 21 ], s3[ 21 ], s4[ 21 ];
+            char      s1[ 21 ], s2[ 21 ], s3[ 21 ], s4[ 21 ], s5[ 21 ], s6[ 21 ];
+            char      s7[ 21 ] = "-1", s8[ 21 ] = "-1";
+            HB_U64    socketRead, socketSent;
             HB_UINT   uiTablesCurr, uiTablesMax, uiIndexCurr, uiIndexMax;
             HB_USHORT uiUsersCurr, uiUsersMax;
             HB_ULONG  ulLen;
@@ -12986,6 +13059,12 @@ static void leto_Mgmt( PUSERSTRU pUStru, char * szData )
             uiUsersCurr = s_uiUsersCurr;
             uiUsersMax = s_uiUsersMax;
             HB_GC_UNLOCKU();
+
+            if( leto_SocketTraffic( &socketRead, &socketSent ) )
+            {
+               ultostr( socketRead, s7 );
+               ultostr( socketSent, s8 );
+            }
 
             HB_GC_LOCKT();
             uiTablesCurr = s_uiTablesCurr;
@@ -12997,14 +13076,16 @@ static void leto_Mgmt( PUSERSTRU pUStru, char * szData )
             ultostr( leto_Statistics( 2 ), s2 );
             ultostr( leto_Statistics( 3 ), s3 );
             ultostr( leto_Statistics( 4 ), s4 );
+            ultostr( leto_Statistics( 5 ), s5 );
+            ultostr( leto_Statistics( 6 ), s6 );
             /* ToDo: divide these values into high and low frequent changing */
-            ulLen = sprintf( s, "+%d;%d;%d;%d;%f;%s;%s;%s;%u;%u;%s;%s;%d;%lu;%lu;%d;%d;%d;",
+            ulLen = sprintf( s, "+%d;%d;%d;%d;%f;%s;%s;%s;%u;%u;%s;%s;%d;%lu;%lu;%d;%d;%d;%s;%s;%s;%s;",
                              uiUsersCurr, uiUsersMax, uiTablesCurr, uiTablesMax,
                              0.0,
                              s1, s3, s2, uiIndexCurr, uiIndexMax,
                              ( s_pDataPath ? s_pDataPath : "" ), s4, leto_CPUCores(),
                              s_ulTransAll, s_ulTransOK, 0 /*ullFreeRam*/, 0 /*hb_xquery( 1002 )*/,
-                             leto_CPULoad() );
+                             leto_CPULoad(), s5, s6, s7, s8 );
             HB_GC_UNLOCKT();
             leto_SendAnswer( pUStru, s, ulLen );
             break;

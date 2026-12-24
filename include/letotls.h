@@ -12,9 +12,17 @@
 
 /* TLS is selected for the entire connection. There is no protocol fallback. */
 int leto_tlsEnabled( void );
+typedef struct
+{
+   int sslError;
+   int systemError;
+   unsigned long opensslError;
+   char opensslText[ 192 ];
+   char sslState[ 48 ];
+} LETO_TLS_ERROR;
 void * leto_tlsConnect( HB_SOCKET socket, const char * host, int timeout );
-void * leto_tlsAccept( HB_SOCKET socket, int timeout );
-long leto_tlsRead( void * tls, void * buffer, unsigned long size );
+void * leto_tlsAccept( HB_SOCKET socket, int timeout, LETO_TLS_ERROR * error );
+long leto_tlsRead( void * tls, void * buffer, unsigned long size, LETO_TLS_ERROR * error );
 long leto_tlsWrite( void * tls, const void * buffer, unsigned long size );
 int leto_tlsPending( void * tls );
 void leto_tlsClose( void * tls );

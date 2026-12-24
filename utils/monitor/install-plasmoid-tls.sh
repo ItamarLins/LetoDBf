@@ -21,6 +21,7 @@ fi
 cd "$repo_dir"
 hbmk2 rddleto.hbp
 hbmk2 "$script_dir/query.hbp"
+"$script_dir/plasmoid/build-native.sh"
 
 install -d "$HOME/.local/bin"
 install -m 755 "$repo_dir/bin/leto_monitor_query" "$HOME/.local/bin/leto_monitor_query"

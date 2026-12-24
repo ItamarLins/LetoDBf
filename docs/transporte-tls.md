@@ -34,6 +34,19 @@ confiança ou o arquivo indicado em `LETO_TLS_CA`. Os comandos de
 administração do servidor também precisam confiar no certificado e
 usar um endereço presente nele.
 
+Em builds MinGW de 32 bits, informe tanto o diretório de headers quanto o de
+bibliotecas da mesma instalação OpenSSL x86 ao compilar o RDD e a aplicação:
+
+```sh
+hbmk2 rddleto.hbp -I<CAMINHO_OPENSSL_X86>/include -L<CAMINHO_OPENSSL_X86>/lib -rebuild
+hbmk2 aplicacao.hbp -I<CAMINHO_OPENSSL_X86>/include -L<CAMINHO_OPENSSL_X86>/lib -rebuild
+```
+
+`-I` escolhe os headers, mas não escolhe a biblioteca usada no link. Se os
+headers e as bibliotecas vierem de versões ou arquiteturas diferentes, o
+arquivo estático do RDD pode ser criado, mas o link final falha em símbolos
+OpenSSL, como `SSL_SESSION_get_time_ex`.
+
 Não há fallback automático. Certificados inválidos, nomes incorretos
 e ausência de chave ou certificado no servidor impedem a conexão.
 
