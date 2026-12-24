@@ -192,7 +192,22 @@ static HB_BOOL leto_hasDelayedError( void )
    static HB_TSD_NEW( s_letoDepth, sizeof( int ) * 2, NULL, NULL );
    static unsigned int s_activeConnections = 0, s_waitingLegacy = 0;
    static HB_BOOL s_legacyActive = HB_FALSE;
-   static HB_BOOL s_connectionBusy[ LETO_POOL_CAPACITY ];
+   static LETOCONNECTION * s_connectionBusy[ LETO_POOL_CAPACITY ];
+
+   /* Connection numbers are local to a thread's pool. Reserve by address so
+      separate pools using the same number can proceed independently. */
+   static int leto_mtxFreeSlot( LETOCONNECTION * connection )
+   {
+      int i, available = -1;
+      for( i = 0; i < LETO_POOL_CAPACITY; ++i )
+      {
+         if( s_connectionBusy[ i ] == connection )
+            return -1;
+         if( ! s_connectionBusy[ i ] && available < 0 )
+            available = i;
+      }
+      return available;
+   }
 
    static void leto_mtxWait( void )
    {
@@ -222,18 +237,20 @@ static HB_BOOL leto_hasDelayedError( void )
    void leto_mtxLockConnection( unsigned int uiConnection )
    {
       int * state = ( int * ) hb_stackGetTSD( &s_letoDepth );
-      if( state[ 0 ] || uiConnection >= LETO_POOL_CAPACITY )
+      LETOCONNECTION * connection;
+      int slot;
+      if( state[ 0 ] || !( connection = letoGetConnPool( uiConnection ) ) )
       {
          leto_mtxLock();
          return;
       }
-      state[ 0 ] = 1;
       hb_threadEnterCriticalSectionGC( &s_letoMtx );
-      while( s_legacyActive || s_waitingLegacy || s_connectionBusy[ uiConnection ] )
+      while( s_legacyActive || s_waitingLegacy || ( slot = leto_mtxFreeSlot( connection ) ) < 0 )
          leto_mtxWait();
-      s_connectionBusy[ uiConnection ] = HB_TRUE;
+      s_connectionBusy[ slot ] = connection;
       ++s_activeConnections;
-      state[ 1 ] = ( int ) uiConnection;
+      state[ 0 ] = 1;
+      state[ 1 ] = slot;
       hb_threadLeaveCriticalSection( &s_letoMtx );
    }
 
@@ -241,34 +258,16 @@ static HB_BOOL leto_hasDelayedError( void )
    {
       int * state = ( int * ) hb_stackGetTSD( &s_letoDepth );
       LETOCONNECTION * connection;
-
       if( state[ 0 ] )
       {
          leto_mtxLock();
          return;
       }
-      hb_threadEnterCriticalSectionGC( &s_letoMtx );
-      for( ;; )
-      {
-         if( ! s_legacyActive && ! s_waitingLegacy )
-         {
-            connection = letoGetCurrConn();
-            if( ! connection || connection->iConnection >= LETO_POOL_CAPACITY )
-               break;
-            if( ! s_connectionBusy[ connection->iConnection ] )
-            {
-               state[ 0 ] = 1;
-               state[ 1 ] = ( int ) connection->iConnection;
-               s_connectionBusy[ state[ 1 ] ] = HB_TRUE;
-               ++s_activeConnections;
-               hb_threadLeaveCriticalSection( &s_letoMtx );
-               return;
-            }
-         }
-         leto_mtxWait();
-      }
-      hb_threadLeaveCriticalSection( &s_letoMtx );
-      leto_mtxLock();
+      connection = letoGetCurrConn();
+      if( connection )
+         leto_mtxLockConnection( connection->iConnection );
+      else
+         leto_mtxLock();
    }
 
    /* Release the slot before invoking application error handlers. */
@@ -278,7 +277,7 @@ static HB_BOOL leto_hasDelayedError( void )
       if( state[ 0 ] && state[ 1 ] >= 0 )
       {
          hb_threadEnterCriticalSectionGC( &s_letoMtx );
-         s_connectionBusy[ state[ 1 ] ] = HB_FALSE;
+         s_connectionBusy[ state[ 1 ] ] = NULL;
          --s_activeConnections;
          ++s_waitingLegacy;
          hb_threadCondBroadcast( &s_letoMtxChanged );
@@ -307,7 +306,7 @@ static HB_BOOL leto_hasDelayedError( void )
             s_legacyActive = HB_FALSE;
          else
          {
-            s_connectionBusy[ state[ 1 ] ] = HB_FALSE;
+            s_connectionBusy[ state[ 1 ] ] = NULL;
             --s_activeConnections;
          }
          hb_threadCondBroadcast( &s_letoMtxChanged );

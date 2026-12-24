@@ -46,6 +46,7 @@
  */
 
 #include "letotxid.h"
+#include "letocloseareas.h"
 #include "rddleto.h"
 #include "hbapicdp.h"
 
@@ -3002,23 +3003,35 @@ static struct
 } s_areaReg[ LETO_AREAREG_MAX ];
 static HB_USHORT s_uiVirtArea = 2000;
 
+/* Open/close can run on independent connections while a selective batch
+ * releases local areas. Keep the registry lock short and never hold it
+ * across network I/O or calls into the VM. */
+static HB_CRITICAL_NEW( s_areaRegMutex );
+
 static HB_BOOL leto_AreaRegBusy( LETOCONNECTION * pConn, HB_USHORT uiArea, const char * szAlias )
 {
    int i;
+   HB_BOOL found = HB_FALSE;
 
+   hb_threadEnterCriticalSectionGC( &s_areaRegMutex );
    for( i = 0; i < LETO_AREAREG_MAX; i++ )
    {
       if( s_areaReg[ i ].pTable && s_areaReg[ i ].pConn == pConn &&
           ( s_areaReg[ i ].uiArea == uiArea || ( szAlias && *szAlias && ! hb_stricmp( s_areaReg[ i ].szAlias, szAlias ) ) ) )
-         return HB_TRUE;
+      {
+         found = HB_TRUE;
+         break;
+      }
    }
-   return HB_FALSE;
+   hb_threadLeaveCriticalSection( &s_areaRegMutex );
+   return found;
 }
 
 static void leto_AreaRegAdd( LETOCONNECTION * pConn, HB_USHORT uiArea, const char * szAlias, void * pTable )
 {
    int i;
 
+   hb_threadEnterCriticalSectionGC( &s_areaRegMutex );
    for( i = 0; i < LETO_AREAREG_MAX; i++ )
    {
       if( ! s_areaReg[ i ].pTable )
@@ -3027,23 +3040,26 @@ static void leto_AreaRegAdd( LETOCONNECTION * pConn, HB_USHORT uiArea, const cha
          s_areaReg[ i ].uiArea = uiArea;
          hb_strncpy( s_areaReg[ i ].szAlias, szAlias ? szAlias : "", HB_RDD_MAX_ALIAS_LEN );
          s_areaReg[ i ].pTable = pTable;
-         return;
+         break;
       }
    }
+   hb_threadLeaveCriticalSection( &s_areaRegMutex );
 }
 
 static void leto_AreaRegDel( void * pTable )
 {
    int i;
 
+   hb_threadEnterCriticalSectionGC( &s_areaRegMutex );
    for( i = 0; i < LETO_AREAREG_MAX; i++ )
    {
       if( s_areaReg[ i ].pTable == pTable )
       {
          s_areaReg[ i ].pTable = NULL;
-         return;
+         break;
       }
    }
+   hb_threadLeaveCriticalSection( &s_areaRegMutex );
 }
 
 static HB_ERRCODE letoCreate( LETOAREAP pArea, LPDBOPENINFO pCreateInfo )
@@ -11745,6 +11761,118 @@ static void LETO_TABLEUNLOCK_impl( void )
       hb_itemRelease( pItem );
    }
    hb_retl( fRet );
+}
+
+/* Conservative explicit batch close. All aliases must belong to this thread
+ * and one connection, with no pending writes, relations or transaction.
+ * FALSE before the batch is sent leaves all areas unchanged. */
+static HB_ERRCODE leto_CloseAreasCheckRelations( AREAP pArea, void * cargo )
+{
+   if( pArea->lpdbRelations )
+      *( ( HB_BOOL * ) cargo ) = HB_TRUE;
+   return HB_SUCCESS;
+}
+
+HB_FUNC( LETO_CLOSEAREAS )
+{
+   PHB_ITEM aliases = hb_param( 1, HB_IT_ARRAY );
+   LETOCONNECTION * connection = NULL;
+   HB_AREANO areas[ LETO_CLOSEAREAS_MAX ];
+   HB_SIZE count = aliases ? hb_arrayLen( aliases ) : 0, i, j;
+   HB_BOOL ok = HB_FALSE, relations = HB_FALSE;
+   int active;
+   char request[ 4096 ], * dst;
+   if( ! count || count > LETO_CLOSEAREAS_MAX )
+   {
+      hb_retl( HB_FALSE );
+      return;
+   }
+   /* Resolve the first area in this thread before reserving its connection.
+    * All remaining aliases are checked again while that slot is held. */
+   {
+      const char * alias = hb_arrayGetCPtr( aliases, 1 );
+      int number = 0;
+      LETOAREAP area;
+      if( ! alias || ! *alias || hb_rddGetAliasNumber( alias, &number ) != HB_SUCCESS || number <= 0 )
+      {
+         hb_retl( HB_FALSE );
+         return;
+      }
+      area = ( LETOAREAP ) hb_rddGetWorkAreaPointer( ( HB_AREANO ) number );
+      if( ! leto_CheckArea( area ) || ! area->pTable )
+      {
+         hb_retl( HB_FALSE );
+         return;
+      }
+      leto_mtxLockConnection( area->pTable->uiConnection );
+   }
+   active = hb_rddGetCurrentWorkAreaNumber();
+   hb_rddIterateWorkAreas( leto_CloseAreasCheckRelations, &relations );
+   if( relations )
+      goto done;
+   dst = request;
+   dst += sprintf( dst, "%s", LETO_CLOSEAREAS_PREFIX );
+   for( i = 0; i < count; ++i )
+   {
+      int number = 0;
+      AREAP raw;
+      LETOAREAP area;
+      const char * alias = hb_arrayGetCPtr( aliases, i + 1 );
+      if( ! alias || ! *alias || hb_rddGetAliasNumber( alias, &number ) != HB_SUCCESS || number <= 0 )
+         goto done;
+      raw = ( AREAP ) hb_rddGetWorkAreaPointer( ( HB_AREANO ) number );
+      if( ! leto_CheckArea( ( LETOAREAP ) raw ) || !( area = ( LETOAREAP ) raw )->pTable ||
+          area->pTable->uiUpdated || ! area->pTable->hTable )
+         goto done;
+      for( j = 0; j < i && areas[ j ] != ( HB_AREANO ) number; ++j )
+         ;
+      if( j != i )
+         goto done;
+      if( ! connection )
+         connection = letoGetConnPool( area->pTable->uiConnection );
+      if( ! connection || connection->iConnection != area->pTable->uiConnection || connection->fTransActive )
+         goto done;
+      areas[ i ] = ( HB_AREANO ) number;
+      if( ( HB_SIZE ) ( dst - request ) + 32 >= sizeof( request ) )
+         goto done;
+      dst += sprintf( dst, "%lu;", area->pTable->hTable );
+   }
+   if( connection->iCloseAreasSupport == 0 )
+   {
+      long len = leto_DataSendRecv( connection, LETO_CLOSEAREAS_PROBE, sizeof( LETO_CLOSEAREAS_PROBE ) - 1 );
+      connection->iCloseAreasSupport = len == sizeof( LETO_CLOSEAREAS_REPLY ) - 1 &&
+         ! memcmp( connection->szBuffer, LETO_CLOSEAREAS_REPLY, sizeof( LETO_CLOSEAREAS_REPLY ) - 1 ) ? 1 : -1;
+   }
+   if( connection->iCloseAreasSupport != 1 )
+      goto done;
+   {
+      long len = leto_DataSendRecv( connection, request, ( unsigned long ) ( dst - request ) );
+      if( len == sizeof( LETO_CLOSEAREAS_REJECT ) - 1 &&
+          ! memcmp( connection->szBuffer, LETO_CLOSEAREAS_REJECT, sizeof( LETO_CLOSEAREAS_REJECT ) - 1 ) )
+         goto done; /* server rejected before closing anything */
+      if( len != sizeof( LETO_CLOSEAREAS_REPLY ) - 1 ||
+          memcmp( connection->szBuffer, LETO_CLOSEAREAS_REPLY, sizeof( LETO_CLOSEAREAS_REPLY ) - 1 ) )
+      {
+         /* The server may have closed some areas. Never reuse this connection
+          * or retry individual closes after an ambiguous response. */
+         /* Connection teardown also touches process-wide state. */
+         leto_mtxEnsureExclusive();
+         leto_ConnectionClose( connection );
+         goto done;
+      }
+   }
+   connection->fCloseAll = HB_TRUE;
+   for( i = 0; i < count; ++i )
+   {
+      hb_rddSelectWorkAreaNumber( areas[ i ] );
+      hb_rddReleaseCurrentArea();
+   }
+   connection->fCloseAll = HB_FALSE;
+   ok = HB_TRUE;
+done:
+   hb_rddSelectWorkAreaNumber( active );
+   leto_mtxUnlock();
+   hb_retl( ok );
 }
 
 static void LETO_CLOSEALL_impl( void );

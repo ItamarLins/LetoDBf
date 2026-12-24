@@ -296,6 +296,7 @@ typedef struct _LETOCONNECTION_
    char *            szVerHarbour;         /* Harbour version of LetoDB server build */
    char              szAccess[ 8 ];
    char              cDopcode[ LETO_DOPCODE_LEN + 1 ];   /* bytes > 0 for mixed into LETO_PASSWORD */
+   int               iCloseAreasSupport;   /* 0 unknown, 1 supported, -1 unsupported */
    HB_BOOL           fCloseAll;
    HB_BOOL           fTryOtherConn;        /* if table opening at current fails, try other available */
    PCDPSTRU          pCdpTable;

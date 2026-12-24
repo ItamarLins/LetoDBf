@@ -54,6 +54,7 @@
 #include "letotls.h"
 #include "letoscram.h"
 #include "letotxid.h"
+#include "letocloseareas.h"
 #include "letotxjournal.h"
 #if defined( __linux__ )
 #include <unistd.h>
@@ -21340,9 +21341,69 @@ void leto_CommandSetInit( void )
 }
 
 /* the beloved heart: central command dispatcher */
+/* Close only IDs owned by this connection. Validate the complete list before
+ * changing any area. A failure after closing starts terminates the connection:
+ * the client must not continue with an uncertain set of open areas. */
+static void leto_CloseAreasBatch( PUSERSTRU pUStru )
+{
+   HB_ULONG ids[ LETO_CLOSEAREAS_MAX ];
+   HB_SIZE count = 0, i;
+   const char * p = ( const char * ) pUStru->pBuffer + sizeof( LETO_CLOSEAREAS_PREFIX ) - 1;
+   const char * end = ( const char * ) pUStru->pBuffer + pUStru->ulDataLen;
+
+   if( letoGetUStru() != pUStru || pUStru->bTransGuard )
+   {
+      leto_SendAnswer( pUStru, LETO_CLOSEAREAS_REJECT, sizeof( LETO_CLOSEAREAS_REJECT ) - 1 );
+      return;
+   }
+   while( p < end && count < LETO_CLOSEAREAS_MAX )
+   {
+      char * next;
+      HB_ULONG id;
+      if( *p < '1' || *p > '9' )
+         break;
+      id = strtoul( p, &next, 10 );
+      if( ! id || next >= end || *next != ';' || ! leto_FindArea( pUStru, id ) )
+         break;
+      for( i = 0; i < count && ids[ i ] != id; ++i )
+         ;
+      if( i != count )
+         break;
+      ids[ count++ ] = id;
+      p = next + 1;
+   }
+   if( ! count || p != end )
+   {
+      leto_SendAnswer( pUStru, LETO_CLOSEAREAS_REJECT, sizeof( LETO_CLOSEAREAS_REJECT ) - 1 );
+      return;
+   }
+   for( i = 0; i < count; ++i )
+   {
+      PAREASTRU area = leto_FindArea( pUStru, ids[ i ] );
+      if( ! area || ! leto_SelectArea( pUStru, ids[ i ] ) || ! leto_CloseArea( pUStru, area ) )
+      {
+         pUStru->bCloseConnection = HB_TRUE;
+         pUStru->bNoAnswer = HB_TRUE;
+         return;
+      }
+   }
+   leto_SendAnswer( pUStru, LETO_CLOSEAREAS_REPLY, sizeof( LETO_CLOSEAREAS_REPLY ) - 1 );
+}
+
 HB_BOOL leto_ParseCommand( PUSERSTRU pUStru )
 {
    const unsigned int iCmd = *pUStru->pBuffer - LETOCMD_OFFSET;
+   if( iCmd == LETOCMD_rddinfo - LETOCMD_OFFSET &&
+       pUStru->ulDataLen >= sizeof( LETO_CLOSEAREAS_PREFIX ) - 1 &&
+       ! memcmp( pUStru->pBuffer, LETO_CLOSEAREAS_PREFIX, sizeof( LETO_CLOSEAREAS_PREFIX ) - 1 ) )
+   {
+      if( pUStru->ulDataLen == sizeof( LETO_CLOSEAREAS_PROBE ) - 1 &&
+          ! memcmp( pUStru->pBuffer, LETO_CLOSEAREAS_PROBE, sizeof( LETO_CLOSEAREAS_PROBE ) - 1 ) )
+         leto_SendAnswer( pUStru, LETO_CLOSEAREAS_REPLY, sizeof( LETO_CLOSEAREAS_REPLY ) - 1 );
+      else
+         leto_CloseAreasBatch( pUStru );
+      return HB_TRUE;
+   }
    if( iCmd == LETOCMD_rddinfo - LETOCMD_OFFSET &&
        pUStru->ulDataLen == sizeof( LETO_TXAPP_PROBE ) - 1 &&
        ! memcmp( pUStru->pBuffer, LETO_TXAPP_PROBE, sizeof( LETO_TXAPP_PROBE ) - 1 ) )

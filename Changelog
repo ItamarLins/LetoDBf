@@ -4,6 +4,28 @@
    2002-12-01 23:12 UTC+0100 Foo Bar <foo.bar@foobar.org>
 */
 
+2026-12-24 12:30 UTC-0300 Codex
+  * source/client/letocl.c
+  * source/client/leto1.c
+  * docs/closeareas.md
+  * tests/test_closeareas_parallel.prg
+  * tests/run_closeareas_parallel.py
+    ! Scope selective closing to the connection and protect the area registry
+      separately. Identify connections by address across thread-local pools.
+      Add a TLS test for concurrent indexed reads and updates during a close.
+      SQL paths that open work areas may still wait on the legacy gate.
+
+2026-12-24 12:03 UTC-0300 Codex
+  * include/letocloseareas.h
+  * source/client/leto1.c
+  * source/server/letofunc.c
+  * docs/closeareas.md
+  * tests/test_closeareas.prg
+  * tests/run_closeareas.py
+    + Add an explicit selective close operation for LETO work areas.
+      Negotiate server support and reject pending writes, transactions,
+      relations and mixed connections. Keep ordinary closes unchanged.
+
 2026-12-24 10:32 UTC-0300 Itamar Lins (itamarlins@gmail.com)
   * Readme.txt
   * README.md
