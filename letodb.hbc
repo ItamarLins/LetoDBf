@@ -5,5 +5,7 @@ headers=include/rddleto.ch include/leto_std.ch
 requests=LETO
 
 libs=${_HB_DYNPREF}rddleto${_HB_DYNSUFF}
+# Required by the default TLS-enabled RDD when linking statically.
+libs=ssl crypto
 
 mt=yes

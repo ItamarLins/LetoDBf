@@ -3,6 +3,21 @@
 */
 
 2026-12-23  Itamar Lins
+  * source/common/letotls.c, letodb.hbc, utils/olesrv/letosrv.hbp
+    ; Enable TLS 1.3 session tickets and bounded client-side resumption.
+    ; Revalidate the cached certificate chain against the current trust
+      store and hostname before offering a ticket. Keep 0-RTT disabled.
+    ; Set LETO_TLS_RESUMPTION=0 to disable resumption.
+  + tests/test_tls_resumption.c, tests/run_tls_resumption.py
+  + tests/test_tls_browse.prg, tests/tls_record_probe.c
+    ; Test resumption and trust changes against a disposable server.
+    ; Measure TLS record sizes for DBSeek and DBSkip.
+  * docs/transporte-tls.md
+    ; Record local measurements. Median connection time was 20.199 ms
+      without resumption and 20.154 ms with resumption in one Linux run.
+    ; Document isolated cipher throughput and test commands.
+
+2026-12-23  Itamar Lins
   + source/common/letoscram.c, include/letoscram.h
     ; Add SCRAM-SHA-256 verifier generation and challenge verification
       for TLS logins.

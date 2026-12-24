@@ -41,6 +41,15 @@ invalidam o contexto para novas conexões. Conexões existentes continuam
 usando a sessão já estabelecida. A cadeia de confiança padrão do sistema
 é carregada a cada conexão quando `LETO_TLS_CA` não está definido.
 
+A retomada TLS 1.3 usa tickets em memória, com até 16 endpoints por
+processo cliente. O servidor emite dois tickets por sessão. Antes de
+oferecer um ticket, o cliente verifica novamente a cadeia e o nome do
+servidor com a confiança atual. Se a retomada não estiver disponível,
+a conexão faz um handshake completo. Não há envio de dados 0-RTT.
+
+Para desativar a retomada, configure `LETO_TLS_RESUMPTION=0` no processo
+cliente ou servidor antes de iniciá-lo. Os tickets não são gravados em disco.
+
 ## Compatibilidade
 
 Para conectar a uma instalação antiga, configure explicitamente
@@ -115,3 +124,42 @@ cc -DLETO_TLS=1 -Iinclude source/common/letoscram.c tests/test_scram.c -lcrypto 
 O teste de login em `tests/test_tls_auth.prg` cobre senha válida e
 inválida. Use apenas um servidor de teste e um arquivo de contas
 descartável.
+
+## Medição de retomada e registros
+
+No Linux, compile a sonda de transporte com os cabeçalhos do Harbour.
+Substitua o caminho de inclusão conforme a instalação.
+
+```bash
+cc -DLETO_TLS=1 -DUSE_LZ4=1 -Iinclude -I/caminho/harbour/include \
+  source/common/letotls.c tests/test_tls_resumption.c -lssl -lcrypto -o /tmp/test-tickets
+python3 tests/run_tls_resumption.py /tmp/test-tickets --server /caminho/letodb --bench
+```
+
+O teste cria um servidor e certificados temporários. Verifica a retomada,
+a rejeição de uma CA diferente e de um nome incorreto. A medição inclui
+conexão TCP, handshake e primeira resposta, sem login da aplicação.
+
+Para medir os registros de operações reais, compile a sonda com a
+biblioteca RDD e execute em um servidor de teste sem exigência de login.
+
+```bash
+hbmk2 tests/test_tls_browse.prg tests/tls_record_probe.c -mt -Iinclude \
+  -L/caminho/da/lib -lrddleto -lssl -lcrypto
+./test_tls_browse 127.0.0.1:2812
+```
+
+Os tamanhos incluem o cabeçalho TLS de 5 bytes e a sobrecarga da cifra,
+sem os cabeçalhos TCP/IP. A sonda é exclusiva de testes de uma thread.
+
+Em um teste Linux local, 100 buscas produziram 100 registros de entrada
+de 44 a 46 bytes e 100 de saída de 46 bytes. Os 99 `DBSkip()` produziram
+10 registros em cada direção, com pré-busca. A mediana de 51 conexões
+ao servidor foi 20,374 ms sem retomada e 20,247 ms com retomada.
+Esse ensaio não demonstrou ganho relevante no tempo total local.
+Em um par TLS independente, as medianas foram 3,478 ms e 1,483 ms.
+
+No mesmo equipamento, o `openssl speed -aead` mediu AES-128-GCM e
+ChaCha20-Poly1305 em 865 e 896 MB/s para 1 KiB, respectivamente.
+Para 16 KiB, foram 1.308 e 960 MB/s. São resultados de cifra isolada.
+ChaCha20-Poly1305 permanece como cifra padrão.

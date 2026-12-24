@@ -7,6 +7,8 @@
 #include <openssl/err.h>
 #include <openssl/x509v3.h>
 #include <openssl/crypto.h>
+#include <openssl/x509_vfy.h>
+#include <time.h>
 #include <sys/stat.h>
 #if defined( HB_OS_WIN )
 #include <winsock2.h>
@@ -126,6 +128,12 @@ int leto_tlsEnabled( void )
    return ! mode || strcmp( mode, "legacy" ) != 0;
 }
 
+static int leto_tlsResumeEnabled( void )
+{
+   const char * value = getenv( "LETO_TLS_RESUMPTION" );
+   return ! value || strcmp( value, "0" ) != 0;
+}
+
 static int leto_tlsNonblocking( HB_SOCKET socket, int enable
 #if ! defined( HB_OS_WIN )
                                , int * original
@@ -206,6 +214,7 @@ static SSL_CTX * leto_tlsContextCreate( int server )
       goto fail;
    if( server )
    {
+      static const unsigned char sessionContext[] = "LetoDBf TLS 1";
       const char * cert = getenv( "LETO_TLS_CERT" );
       const char * key = getenv( "LETO_TLS_KEY" );
       if( ! cert || ! *cert || ! key || ! *key ||
@@ -213,12 +222,18 @@ static SSL_CTX * leto_tlsContextCreate( int server )
           ! SSL_CTX_use_PrivateKey_file( ctx, key, SSL_FILETYPE_PEM ) ||
           ! SSL_CTX_check_private_key( ctx ) )
          goto fail;
-      SSL_CTX_set_num_tickets( ctx, 0 );
+      /* Tickets allow 1-RTT resumption. Early data is never accepted. */
+      if( ! SSL_CTX_set_num_tickets( ctx, leto_tlsResumeEnabled() ? 2 : 0 ) ||
+          ! SSL_CTX_set_max_early_data( ctx, 0 ) ||
+          ! SSL_CTX_set_session_id_context( ctx, sessionContext, sizeof( sessionContext ) - 1 ) )
+         goto fail;
    }
    else
    {
       const char * ca = getenv( "LETO_TLS_CA" );
       SSL_CTX_set_verify( ctx, SSL_VERIFY_PEER, NULL );
+      if( ! SSL_CTX_set_max_early_data( ctx, 0 ) )
+         goto fail;
       if( ca && *ca ? ! SSL_CTX_load_verify_locations( ctx, ca, NULL ) :
                       ! SSL_CTX_set_default_verify_paths( ctx ) )
          goto fail;
@@ -325,10 +340,189 @@ done:
    return result;
 }
 
+/* Cache one unused ticket per endpoint. A resumed handshake does not send
+ * certificates, so revalidate the saved chain against the current trust
+ * store and hostname before offering a ticket.
+ */
+#define LETO_TLS_TICKETS 16
+#define LETO_TLS_HOST_SIZE 254
+
+typedef struct
+{
+   SSL_SESSION * session;
+   STACK_OF( X509 ) * chain;
+   char host[ LETO_TLS_HOST_SIZE ];
+   unsigned short port;
+   unsigned long age;
+} LETO_TLS_TICKET;
+
+typedef struct
+{
+   STACK_OF( X509 ) * chain;
+   SSL_SESSION * last;
+   char host[ LETO_TLS_HOST_SIZE ];
+   unsigned short port;
+} LETO_TLS_CLIENT;
+
+static CRYPTO_ONCE s_ticketOnce = CRYPTO_ONCE_STATIC_INIT;
+static CRYPTO_RWLOCK * s_ticketLock;
+static int s_ticketIndex = -1;
+static unsigned long s_ticketAge;
+static LETO_TLS_TICKET s_tickets[ LETO_TLS_TICKETS ];
+
+static void leto_tlsTicketInit( void )
+{
+   s_ticketLock = CRYPTO_THREAD_lock_new();
+   s_ticketIndex = SSL_get_ex_new_index( 0, NULL, NULL, NULL, NULL );
+}
+
+static void leto_tlsTicketClear( LETO_TLS_TICKET * ticket )
+{
+   SSL_SESSION_free( ticket->session );
+   sk_X509_pop_free( ticket->chain, X509_free );
+   memset( ticket, 0, sizeof( *ticket ) );
+}
+
+static unsigned short leto_tlsPeerPort( HB_SOCKET socket )
+{
+   struct sockaddr_storage addr;
+#if defined( HB_OS_WIN )
+   int len = sizeof( addr );
+#else
+   socklen_t len = sizeof( addr );
+#endif
+   if( getpeername( socket, ( struct sockaddr * ) &addr, &len ) == 0 )
+   {
+      if( addr.ss_family == AF_INET )
+         return ntohs( ( ( struct sockaddr_in * ) &addr )->sin_port );
+      if( addr.ss_family == AF_INET6 )
+         return ntohs( ( ( struct sockaddr_in6 * ) &addr )->sin6_port );
+   }
+   return 0;
+}
+
+static int leto_tlsCheckChain( SSL * ssl, STACK_OF( X509 ) * chain )
+{
+   X509_STORE_CTX * store;
+   int ok = 0;
+   if( ! chain || sk_X509_num( chain ) < 1 )
+      return 0;
+   store = X509_STORE_CTX_new();
+   if( store &&
+       X509_STORE_CTX_init( store, SSL_CTX_get_cert_store( SSL_get_SSL_CTX( ssl ) ),
+                            sk_X509_value( chain, 0 ), chain ) == 1 &&
+       X509_VERIFY_PARAM_set1( X509_STORE_CTX_get0_param( store ), SSL_get0_param( ssl ) ) == 1 &&
+       X509_STORE_CTX_set_purpose( store, X509_PURPOSE_SSL_SERVER ) == 1 )
+      ok = X509_verify_cert( store ) == 1;
+   X509_STORE_CTX_free( store );
+   ERR_clear_error();
+   return ok;
+}
+
+static STACK_OF( X509 ) * leto_tlsOfferTicket( SSL * ssl, const char * host, unsigned short port )
+{
+   STACK_OF( X509 ) * chain = NULL;
+   SSL_SESSION * session = NULL;
+   int i;
+   if( ! port || strlen( host ) >= LETO_TLS_HOST_SIZE ||
+       ! CRYPTO_THREAD_run_once( &s_ticketOnce, leto_tlsTicketInit ) ||
+       ! s_ticketLock || s_ticketIndex < 0 || ! CRYPTO_THREAD_write_lock( s_ticketLock ) )
+      return NULL;
+   for( i = 0; i < LETO_TLS_TICKETS; i++ )
+   {
+      LETO_TLS_TICKET * ticket = &s_tickets[ i ];
+      if( ticket->session && ticket->port == port && ! strcmp( ticket->host, host ) )
+      {
+#if OPENSSL_VERSION_NUMBER >= 0x30400000L
+         time_t created = SSL_SESSION_get_time_ex( ticket->session );
+#else
+         time_t created = ( time_t ) SSL_SESSION_get_time( ticket->session );
+#endif
+         long lifetime = SSL_SESSION_get_timeout( ticket->session );
+         time_t now = time( NULL );
+         if( now >= created && now - created < lifetime && SSL_SESSION_is_resumable( ticket->session ) )
+         {
+            session = ticket->session;
+            chain = ticket->chain;
+            ticket->session = NULL;
+            ticket->chain = NULL;
+         }
+         leto_tlsTicketClear( ticket );
+         break;
+      }
+   }
+   CRYPTO_THREAD_unlock( s_ticketLock );
+   if( session )
+   {
+      if( ! leto_tlsCheckChain( ssl, chain ) || ! SSL_set_session( ssl, session ) )
+      {
+         sk_X509_pop_free( chain, X509_free );
+         chain = NULL;
+         ERR_clear_error();
+      }
+      SSL_SESSION_free( session );
+   }
+   return chain;
+}
+
+static void leto_tlsRememberTicket( SSL * ssl )
+{
+   LETO_TLS_CLIENT * client;
+   SSL_SESSION * session;
+   STACK_OF( X509 ) * chain;
+   int i, slot = -1;
+   if( s_ticketIndex < 0 || ! s_ticketLock ||
+       ! ( client = ( LETO_TLS_CLIENT * ) SSL_get_ex_data( ssl, s_ticketIndex ) ) ||
+       ! client->port || ! client->chain )
+      return;
+   session = SSL_get_session( ssl );
+   if( ! session || session == client->last || ! SSL_SESSION_is_resumable( session ) )
+      return;
+   if( ! SSL_SESSION_up_ref( session ) )
+      return;
+   SSL_SESSION_free( client->last );
+   client->last = session;
+   chain = X509_chain_up_ref( client->chain );
+   if( ! chain )
+      return;
+   if( ! CRYPTO_THREAD_write_lock( s_ticketLock ) )
+   {
+      sk_X509_pop_free( chain, X509_free );
+      return;
+   }
+   for( i = 0; i < LETO_TLS_TICKETS; i++ )
+   {
+      if( s_tickets[ i ].session && s_tickets[ i ].port == client->port &&
+          ! strcmp( s_tickets[ i ].host, client->host ) )
+      {
+         slot = i;
+         break;
+      }
+      if( slot < 0 || ! s_tickets[ i ].session ||
+          ( s_tickets[ slot ].session && s_tickets[ i ].age < s_tickets[ slot ].age ) )
+         slot = i;
+   }
+   leto_tlsTicketClear( &s_tickets[ slot ] );
+   s_tickets[ slot ].session = SSL_SESSION_dup( session );
+   if( s_tickets[ slot ].session )
+   {
+      s_tickets[ slot ].chain = chain;
+      strcpy( s_tickets[ slot ].host, client->host );
+      s_tickets[ slot ].port = client->port;
+      s_tickets[ slot ].age = ++s_ticketAge;
+   }
+   else
+      sk_X509_pop_free( chain, X509_free );
+   CRYPTO_THREAD_unlock( s_ticketLock );
+}
+
 void * leto_tlsConnect( HB_SOCKET socket, const char * host, int timeout )
 {
    SSL_CTX * ctx = leto_tlsContext( 0 );
    SSL * ssl = ctx ? SSL_new( ctx ) : NULL;
+   STACK_OF( X509 ) * chain = NULL;
+   LETO_TLS_CLIENT * client = NULL;
+   unsigned short port = 0;
    unsigned char addr[ 16 ];
    int ip;
    if( ctx )
@@ -345,12 +539,38 @@ void * leto_tlsConnect( HB_SOCKET socket, const char * host, int timeout )
    }
    else if( ! X509_VERIFY_PARAM_set1_host( SSL_get0_param( ssl ), host, 0 ) || ! SSL_set_tlsext_host_name( ssl, host ) )
       goto fail;
+   if( leto_tlsResumeEnabled() )
+   {
+      port = leto_tlsPeerPort( socket );
+      chain = leto_tlsOfferTicket( ssl, host, port );
+   }
    if( ! leto_tlsSocket( ssl, socket ) ||
        ! leto_tlsHandshake( ssl, socket, 0, timeout > 0 ? timeout : 10000 ) ||
        SSL_get_verify_result( ssl ) != X509_V_OK )
       goto fail;
+   if( ! SSL_session_reused( ssl ) )
+   {
+      sk_X509_pop_free( chain, X509_free );
+      chain = SSL_get_peer_cert_chain( ssl ) ? X509_chain_up_ref( SSL_get_peer_cert_chain( ssl ) ) : NULL;
+   }
+   if( chain && port && strlen( host ) < LETO_TLS_HOST_SIZE && s_ticketIndex >= 0 )
+   {
+      client = ( LETO_TLS_CLIENT * ) hb_xgrabz( sizeof( *client ) );
+      client->chain = chain;
+      client->port = port;
+      strcpy( client->host, host );
+      if( SSL_set_ex_data( ssl, s_ticketIndex, client ) )
+         chain = NULL;
+      else
+      {
+         hb_xfree( client );
+         client = NULL;
+      }
+   }
+   sk_X509_pop_free( chain, X509_free );
    return ssl;
 fail:
+   sk_X509_pop_free( chain, X509_free );
    SSL_free( ssl );
    return NULL;
 }
@@ -377,7 +597,11 @@ long leto_tlsRead( void * tls, void * buffer, unsigned long size )
    ERR_clear_error();
    int rc = SSL_read( ( SSL * ) tls, buffer, ( int ) ( size > 16384 ? 16384 : size ) );
    if( rc > 0 )
+   {
+      if( ! SSL_is_server( ( SSL * ) tls ) )
+         leto_tlsRememberTicket( ( SSL * ) tls );
       return rc;
+   }
 #if defined( HB_OS_WIN )
    WSASetLastError( WSAECONNRESET );
 #else
@@ -408,6 +632,20 @@ int leto_tlsPending( void * tls )
 void leto_tlsClose( void * tls )
 {
    if( tls )
+   {
+      SSL * ssl = ( SSL * ) tls;
+      if( ! SSL_is_server( ssl ) &&
+          CRYPTO_THREAD_run_once( &s_ticketOnce, leto_tlsTicketInit ) && s_ticketIndex >= 0 )
+      {
+         LETO_TLS_CLIENT * client = ( LETO_TLS_CLIENT * ) SSL_get_ex_data( ssl, s_ticketIndex );
+         if( client )
+         {
+            sk_X509_pop_free( client->chain, X509_free );
+            SSL_SESSION_free( client->last );
+            hb_xfree( client );
+         }
+      }
       SSL_free( ( SSL * ) tls );
+   }
 }
 #endif
