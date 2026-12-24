@@ -3,6 +3,20 @@
 */
 
 2026-12-24  Itamar Lins
+  * source/client/letocl.c
+    ! Keep client connections per thread by default so disconnecting one
+      request cannot close another request's connection. Define
+      LETO_SHARED_POOL to retain process-wide sharing when required.
+  + tests/test_thread_connection_lifetime.prg
+    ; Verify that a second thread can disconnect without invalidating the
+      first thread's read-only work area.
+  * utils/monitor/plasmoid/contents/ui/main.qml,
+    utils/monitor/plasmoid/contents/ui/i18n.js
+    ! Use a shared logarithmic scale to keep both traffic lines visible
+      beside large peaks. Limit the chart to 12 recent samples and clear
+      its history when counters reset.
+
+2026-12-24  Itamar Lins
   * source/server/letofunc.c, utils/monitor/query.prg
     + Report TCP payload counters for active and closed client sockets to the
       monitor, including TLS records and connections from any address.

@@ -158,9 +158,10 @@ static LETODEFER * leto_DeferNote( LETOCONNECTION * pConnection, LETOTABLE * pTa
 static void leto_DeferForget( LETOCONNECTION * pConnection, unsigned long hTable );
 static void leto_TopKeep( LETOCONNECTION * pConnection, LETOTABLE * pTable );
 
-/* LETO_POOL_TSD: old behaviour, connection list per thread. Default now: one list per process,
-   shared by all threads (as DBFCDX workareas are usable by every thread of a process). */
-#if ! defined( LETO_NO_MT ) && ! defined( LETO_NO_THREAD ) && defined( LETO_TSD_POOL )
+/* Explicit disconnect must not close another thread's connection. Keep the
+   pool per thread by default. Applications that deliberately share workareas
+   across threads can opt in to the process-wide pool with LETO_SHARED_POOL. */
+#if ! defined( LETO_NO_MT ) && ! defined( LETO_NO_THREAD ) && ! defined( LETO_SHARED_POOL )
    #define LETO_POOL_TSD
 #endif
 #ifndef LETO_POOL_TSD

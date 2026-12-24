@@ -30,6 +30,17 @@ PlasmoidItem {
     property var downloads: []
     property var uploads: []
     property int sampleCount: 0
+    // Keep the chart focused on the most recent samples.
+    readonly property int chartSamples: 12
+
+    // Logarithmic scaling keeps small rates visible beside large bursts.
+    function chartValue(value) {
+        return Math.log(1 + Math.max(0, value) * 1024)
+    }
+
+    function chartRate(value) {
+        return (Math.exp(value) - 1) / 1024
+    }
 
     toolTipMainText: serverOnline ? tr("monitor") : tr("offlineTitle")
     toolTipSubText: status + "\n" + tr("started") + " " + startedAtText(true) +
@@ -117,13 +128,17 @@ PlasmoidItem {
         } else {
             downloadRate = 0
             uploadRate = 0
+            if (previousSampleTime > 0) {
+                downloads = []
+                uploads = []
+            }
         }
         previousDownloadBytes = downloaded
         previousUploadBytes = uploaded
         previousSampleTime = now
         status = tr("connectedTo") + " " + server
-        downloads = downloads.concat([downloadRate]).slice(-60)
-        uploads = uploads.concat([uploadRate]).slice(-60)
+        downloads = downloads.concat([downloadRate]).slice(-chartSamples)
+        uploads = uploads.concat([uploadRate]).slice(-chartSamples)
         sampleCount++
         sampleUpdated()
     }
@@ -202,7 +217,7 @@ PlasmoidItem {
                     ctx.beginPath()
                     for (var j = 0; j < values.length; j++) {
                         var x = chartLeft + chartWidth * j / (values.length - 1)
-                        var y = height - 2 - (height - 4) * values[j] / maxValue
+                        var y = height - 2 - (height - 4) * chartValue(values[j]) / chartValue(maxValue)
                         if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
                     }
                     ctx.stroke()
@@ -234,7 +249,7 @@ PlasmoidItem {
             font.pointSize: 12
         }
         PlasmaComponents.Label {
-            text: root.tr("started") + " " + root.startedAtText(true) + " • " +
+            text: root.tr("logScale") + " • " + root.tr("started") + " " + root.startedAtText(true) + " • " +
                   root.tr("activeFor") + " " + root.elapsedText()
             Layout.fillWidth: true
             elide: Text.ElideRight
@@ -265,7 +280,7 @@ PlasmoidItem {
                     var y = bottom - (bottom - top) * g / 4
                     ctx.strokeStyle = Qt.rgba(0.6, 0.65, 0.68, 0.35)
                     ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke()
-                    var value = maxValue * g / 4
+                    var value = chartRate(chartValue(maxValue) * g / 4)
                     ctx.fillStyle = "#d0d7de"
                     ctx.fillText(root.axisText(value), left - 4, y + 3)
                 }
@@ -274,7 +289,7 @@ PlasmoidItem {
                     ctx.strokeStyle = color; ctx.lineWidth = 1.4; ctx.beginPath()
                     for (var j = 0; j < values.length; j++) {
                         var x = left + (right - left) * j / (values.length - 1)
-                        var py = bottom - (bottom - top) * values[j] / maxValue
+                        var py = bottom - (bottom - top) * chartValue(values[j]) / chartValue(maxValue)
                         if (j === 0) ctx.moveTo(x, py); else ctx.lineTo(x, py)
                     }
                     ctx.stroke()
