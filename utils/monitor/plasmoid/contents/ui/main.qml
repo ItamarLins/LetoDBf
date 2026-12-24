@@ -15,8 +15,9 @@ PlasmoidItem {
     property string server: Plasmoid.configuration.server || "127.0.0.1:2812"
     property int interval: Math.max(5, Number(Plasmoid.configuration.interval || 10))
     property string helper: Plasmoid.configuration.helper || "leto_monitor_query"
+    property string tlsCa: Plasmoid.configuration.tlsCa || ""
     property string queryNonce: "0"
-    property string queryCommand: helper + " " + shellQuote(server) + " '' '' " + queryNonce
+    property string queryCommand: helper + " " + shellQuote(server) + " '' '' " + queryNonce + " " + shellQuote(tlsCa)
     property double monitorStartedAt: Date.now()
     property int elapsedSeconds: 0
     property real downloadRate: 0

@@ -127,24 +127,18 @@ opens the enlarged graph. It queries only the cumulative management counters
 and keeps up to 60 samples in memory. The default interval is 10 seconds
 (minimum 5 seconds).
 
-Build the Harbour helper and install it in a directory on `PATH`:
+Build and install the TLS helper and KDE Plasmoid with the installer:
 
 ```sh
-hbmk2 query.hbp
-install -Dm755 ../../bin/leto_monitor_query ~/.local/bin/leto_monitor_query
+cd ~/dev/LetoDBf
+utils/monitor/install-plasmoid-tls.sh /path/to/ca.pem
 ```
 
-Install the Plasmoid for the current user:
-
-```sh
-kpackagetool6 --type Plasma/Applet --install plasmoid
-```
-
-Add “LetoDBf Monitor” to the panel. In the widget settings, enter the server,
-the interval, and, if needed, the full path to `leto_monitor_query`. The helper
-accepts the address and port; the connection uses the same management
-permission configured on the server. To validate the widget during
-development, run `plasmoidviewer -a plasmoid`.
+The installer rebuilds the client RDD and helper, installs or upgrades the
+Plasmoid, and assigns the supplied CA file to existing monitor widgets. New
+widgets can set the PEM path in the “CA TLS” setting. The helper validates the
+server certificate using TLS 1.3 and the configured management permission. To
+validate the widget during development, run `plasmoidviewer -a plasmoid`.
 
 ### GNOME Shell 45–51 Extension
 

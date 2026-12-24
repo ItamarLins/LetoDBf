@@ -1,10 +1,15 @@
 /* One-shot reader for desktop monitor widgets. Output is one tab-separated line. */
 REQUEST LETO
 
-FUNCTION Main( cAddress, cUser, cPassword, cNonce )
+FUNCTION Main( cAddress, cUser, cPassword, cNonce, cTLSCA )
    LOCAL aInfo, aCred
 
    HB_SYMBOL_UNUSED( cNonce )
+
+   /* Plasma passes this explicitly; plasmashell may not inherit shell vars. */
+   IF ValType( cTLSCA ) == "C" .AND. ! Empty( cTLSCA )
+      hb_SetEnv( "LETO_TLS_CA", cTLSCA )
+   ENDIF
 
    IF VALTYPE( cAddress ) != "C" .OR. EMPTY( cAddress )
       cAddress := "127.0.0.1:2812"
