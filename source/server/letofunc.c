@@ -52,6 +52,7 @@
 #include <setjmp.h>
 #include "srvleto.h"
 #include "letotls.h"
+#include "letoscram.h"
 #include "letotxid.h"
 #include "letotxjournal.h"
 #if defined( __linux__ )
@@ -344,6 +345,11 @@ extern HB_BOOL leto_memowrite( const char * szFilename, const char * pBuffer, HB
 
 extern void leto_acc_release( void );
 extern HB_BOOL leto_acc_find( PUSERSTRU pUStru, const char * szPass );
+#if defined( LETO_TLS )
+extern HB_BOOL leto_acc_scramFirst( const char * user, const char * nonce, char * first );
+extern HB_BOOL leto_acc_scramVerify( PUSERSTRU user, const char * name, const char * nonce,
+                                    const char * first, const char * proof, char * signature );
+#endif
 extern void leto_acc_setPath( const char * szPath );
 extern void leto_ToggleZip( PUSERSTRU pUStru, char * szData );
 extern HB_BOOL leto_ConnectIsLock( int iLock );
@@ -14050,6 +14056,45 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
    char *       pp5 = NULL, * pp6 = NULL;
    int          nParam = leto_GetParam( szData, &pp1, &pp2, &pp3, &pp4, &pp5, &pp6, NULL );
    char         pBuf[ 256 ];
+#if defined( LETO_TLS )
+   HB_BOOL fScramOK = HB_FALSE;
+   char signature[ LETO_SCRAM_B64_SIZE ] = { 0 };
+   if( pUStru->pTls && strstr( szData, LETO_TLS_SCRAM_CLIENT ) &&
+       ( s_bPass4L || s_bPass4M || s_bPass4D ) )
+   {
+      HB_BOOL ok = HB_FALSE;
+      if( nParam >= 5 && pp3 && strlen( pp3 ) > 0 &&
+          strlen( pp3 ) <= LETO_MAX_USERNAME && pp4 )
+      {
+         if( ! strncmp( pp4, "S1:", 3 ) )
+         {
+            char first[ LETO_SCRAM_FIRST_SIZE ], answer[ LETO_SCRAM_FIRST_SIZE + 16 ];
+            pUStru->szScramNonce[ 0 ] = 0;
+            if( leto_acc_scramFirst( pp3, pp4 + 3, first ) )
+            {
+               strcpy( pUStru->szScramNonce, pp4 + 3 );
+               strcpy( pUStru->szScramFirst, first );
+               strcpy( pUStru->szScramUser, pp3 );
+               hb_snprintf( answer, sizeof( answer ), "+SCRAM;%s;", first );
+               leto_SendAnswer( pUStru, answer, strlen( answer ) );
+               return;
+            }
+         }
+         else if( ! strncmp( pp4, "S2:", 3 ) && pUStru->szScramNonce[ 0 ] &&
+                  ! strcmp( pp3, pUStru->szScramUser ) )
+            ok = leto_acc_scramVerify( pUStru, pp3, pUStru->szScramNonce,
+                                       pUStru->szScramFirst, pp4 + 3, signature );
+      }
+      pUStru->szScramNonce[ 0 ] = 0;
+      if( ! ok )
+      {
+         pUStru->bCloseConnection = HB_TRUE;
+         leto_SendAnswer( pUStru, szErrAcc, strlen( szErrAcc ) );
+         return;
+      }
+      fScramOK = HB_TRUE;
+   }
+#endif
 
    if( nParam < 3 || ( pUStru->pTls && ! strstr( szData, LETO_TLS_CLIENT_SUFFIX ) ) )
       pData = szErr2;
@@ -14077,6 +14122,11 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
       {
          HB_BOOL fAccepted = HB_FALSE;
 
+#if defined( LETO_TLS )
+         if( fScramOK )
+            fAccepted = HB_TRUE;
+         else
+#endif
          if( nParam >= 5 && ulLen > 0 && ulLen <= LETO_MAX_USERNAME )
          {
             char * szPass;
@@ -14244,6 +14294,13 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
                       s_bNoSaveWA ? ( s_bShareTables ? '4' : '3' ) : ( s_bShareTables ? '2' : '1' ),
                       s_bLowerPath ? '1' : '0',
                       LETO_KIT_ID );  /* clients before LETOF_SERVERKIT() ignore it */
+#if defined( LETO_TLS )
+         if( fScramOK )
+         {
+            HB_SIZE n = strlen( pBuf );
+            hb_snprintf( pBuf + n, sizeof( pBuf ) - n, "scram:%s;", signature );
+         }
+#endif
          hb_xfree( szVersion );
          pData = pBuf;
          letoSetUStru( pUStru );

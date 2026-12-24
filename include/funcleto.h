@@ -99,6 +99,8 @@
 #define LETO_RELEASE_STRING     "LetoDBf Server"
 #define LETO_TLS_GREETING_SUFFIX "+T"
 #define LETO_TLS_CLIENT_SUFFIX   "+tlsplain"
+#define LETO_TLS_SCRAM_SUFFIX    "+S"
+#define LETO_TLS_SCRAM_CLIENT    "+scram"
 #define LETO_DEFAULT_PORT       2812
 
 #define LETO_MAX_USERNAME       16

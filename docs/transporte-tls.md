@@ -55,9 +55,32 @@ túnel autenticado, sem cifragem Blowfish adicional. A parada utiliza
 um token vinculado à sessão TLS. O protocolo legado continua disponível
 somente quando selecionado explicitamente.
 
-Cliente e servidor TLS precisam ser atualizados juntos. A versão nova
-recusa servidores TLS que não anunciem esse protocolo. A criptografia
-do arquivo de usuários no servidor permanece inalterada.
+Cliente e servidor TLS precisam anunciar o protocolo TLS. A versão nova
+recusa servidores TLS que não anunciem esse protocolo. Quando ambos
+anunciam SCRAM, o login usa SCRAM-SHA-256 dentro do túnel. Clientes TLS
+anteriores continuam usando a senha dentro do túnel para compatibilidade.
+
+## Contas e migração
+
+Compilações com TLS armazenam verificadores SCRAM-SHA-256 com salt
+aleatório e 4.096 iterações de PBKDF2. O formato do verificador segue
+o formato textual do PostgreSQL. A senha é usada como sequência de
+bytes, sem SASLprep. O protocolo de mensagens é próprio do LetoDBf.
+
+Ao abrir um arquivo antigo, o servidor converte os verificadores em
+memória. O arquivo é gravado no novo formato na próxima alteração de
+conta ou ao executar `Leto_UserFlush()` com acesso administrativo.
+Antes da primeira substituição, uma cópia do arquivo antigo é criada
+com o sufixo `.pre-scram`. Se a conversão ou a cópia falhar, a gravação
+é recusada. Preserve essa cópia em local protegido.
+
+O arquivo novo começa com `LETO-SCRAM-1` e contém nomes, permissões e
+verificadores. Proteja o arquivo e seu diretório contra acesso indevido.
+Em Unix, o arquivo novo é criado com permissão 0600. No Windows, restrinja
+a ACL do diretório. Versões antigas do servidor não leem o formato novo.
+Para voltar, pare o servidor e restaure a cópia anterior, considerando
+que alterações posteriores de contas serão perdidas. Faça backup antes
+de atualizar e teste a migração em uma cópia dos dados.
 
 A compactação LZ4 continua disponível. A conexão auxiliar legada de
 erros e verificação de processo não é utilizada no modo TLS.
@@ -80,3 +103,15 @@ hbmk2 tests/test_tls_transport.prg -L<caminho-da-lib> -lrddleto -lssl -lcrypto
 Para o segundo comando, retire a configuração de confiança de uma CA
 privada ou use um certificado cujo nome não corresponda ao servidor.
 Execute os testes com uma base descartável.
+
+
+O teste criptográfico independente pode ser executado com
+
+```bash
+cc -DLETO_TLS=1 -Iinclude source/common/letoscram.c tests/test_scram.c -lcrypto -o /tmp/test-scram
+/tmp/test-scram
+```
+
+O teste de login em `tests/test_tls_auth.prg` cobre senha válida e
+inválida. Use apenas um servidor de teste e um arquivo de contas
+descartável.

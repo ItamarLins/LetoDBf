@@ -1785,7 +1785,7 @@ static HB_THREAD_STARTFUNC( thread2 )
       HB_ULONG ulLen;
 
       ulTmp = sprintf( szBuffer, "%s%s %s", LETO_RELEASE_STRING,
-                       pUStru->pTls ? LETO_TLS_GREETING_SUFFIX : "", LETO_VERSION_STRING );
+                       pUStru->pTls ? LETO_TLS_GREETING_SUFFIX LETO_TLS_SCRAM_SUFFIX : "", LETO_VERSION_STRING );
       szBuffer[ ulTmp++ ] = ';';
       szBuffer[ ulTmp++ ] = s_bCryptTraf && ! pUStru->pTls ? 'Y' : 'N';
 

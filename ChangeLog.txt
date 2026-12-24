@@ -3,6 +3,24 @@
 */
 
 2026-12-23  Itamar Lins
+  + source/common/letoscram.c, include/letoscram.h
+    ; Add SCRAM-SHA-256 verifier generation and challenge verification
+      for TLS logins.
+  * source/client/letocl.c, source/server/letofunc.c
+    ; Negotiate SCRAM with updated TLS peers and verify the server
+      signature. Retain compatibility with older TLS clients.
+  * source/server/letoacc.c
+    ; Convert legacy account passwords in memory and save the new
+      verifier format on account updates or an explicit user flush.
+    ; Preserve the original account file before the first replacement.
+  + tests/test_scram.c
+    ; Verify SCRAM proofs and signatures against independent vectors.
+  * docs/transporte-tls.md
+    ; Document migration, file protection and rollback requirements.
+    ; Linux tests passed for TLS and legacy logins, legacy account
+      migration, backup permissions and older TLS client compatibility.
+
+2026-12-23  Itamar Lins
   % source/common/letotls.c
     ; Reuse TLS contexts for explicit certificate, key and CA files.
     ; Reload contexts when file metadata changes. System trust stores

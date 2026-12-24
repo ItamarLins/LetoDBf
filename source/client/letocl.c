@@ -51,6 +51,7 @@
 #include <stdlib.h>
 #include "rddleto.h"
 #include "letotls.h"
+#include "letoscram.h"
 #include "letotxid.h"
 
 #if defined( HB_OS_UNIX )
@@ -4193,7 +4194,7 @@ static HB_THREAD_STARTFUNC( leto_elch )
 void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int iPort, const char * szUser, const char * szPass, int iTimeOut, HB_BOOL fZombieCheck )
 {
    HB_SOCKET        hSocket;
-   char             szData[ 300 ];
+   char             szData[ 512 ];
    HB_ULONG         ulLen;
 
       /* Initialize descriptors before attempting to connect */
@@ -4279,6 +4280,18 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
          char   szNetName[ 64 ] = { 0 };
          char * szModName;
          int    iMod = 0;
+#if defined( LETO_TLS )
+         HB_BOOL fScram = pConnection->pTls && szUser && *szUser &&
+                          strstr( pConnection->szVersion, LETO_TLS_SCRAM_SUFFIX );
+         char nonce[ LETO_SCRAM_NONCE_SIZE ], expected[ LETO_SCRAM_B64_SIZE ];
+         char * scramField = NULL;
+         if( fScram && ! leto_scramNonce( nonce ) )
+         {
+            pConnection->iConnectRes = LETO_ERR_LOGIN;
+            LetoConnectionClose( pConnection );
+            return;
+         }
+#endif
 
 #if defined( HB_OS_UNIX ) || ( defined( HB_OS_OS2 ) && defined( __GNUC__ ) )
          gethostname( szNetName, 63 );
@@ -4306,8 +4319,14 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
          }
 
          /* "3.00+kit:<id>": servers read only the leading major.minor */
-         ptr += eprintf( ptr, "%c;%s%s+kit:%s;%s;%s;", LETOCMD_intro,
-                         LETO_VERSION_STRING, pConnection->pTls ? LETO_TLS_CLIENT_SUFFIX : "", LETO_KIT_ID, szNetName,
+         ptr += eprintf( ptr, "%c;%s%s%s+kit:%s;%s;%s;", LETOCMD_intro,
+                         LETO_VERSION_STRING, pConnection->pTls ? LETO_TLS_CLIENT_SUFFIX : "",
+#if defined( LETO_TLS )
+                         fScram ? LETO_TLS_SCRAM_CLIENT : "",
+#else
+                         "",
+#endif
+                         LETO_KIT_ID, szNetName,
                          szModName ? szModName + iMod : "LetoClient" );
 #if ! defined( __HARBOUR30__ ) && ! defined( __LETO_C_API__ )
          if( szModName )
@@ -4323,6 +4342,14 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
          }
          *ptr++ = ';';
 
+#if defined( LETO_TLS )
+         if( fScram )
+         {
+            scramField = ptr;
+            ptr += eprintf( ptr, "S1:%s", nonce );
+         }
+         else
+#endif
          if( szUser && szPass && ( ulLen = strlen( szPass ) ) > 0 )
          {
             if( pConnection->pTls )
@@ -4391,6 +4418,73 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
          }
 
          ptr = leto_firstchar( pConnection );
+#if defined( LETO_TLS )
+         if( fScram && ! strncmp( ptr, "SCRAM;", 6 ) )
+         {
+            char first[ LETO_SCRAM_FIRST_SIZE ], proof[ LETO_SCRAM_B64_SIZE ];
+            char * end = strchr( ptr + 6, ';' );
+            HB_BOOL ok = end && ( HB_SIZE ) ( end - ( ptr + 6 ) ) < sizeof( first );
+            if( ok )
+            {
+               memcpy( first, ptr + 6, end - ( ptr + 6 ) );
+               first[ end - ( ptr + 6 ) ] = 0;
+               if( ! strcmp( first, "none" ) )
+               {
+                  strcpy( proof, "none" );
+                  strcpy( expected, "none" );
+               }
+               else
+                  ok = leto_scramClient( szPass ? szPass : "", nonce, first, proof, expected );
+            }
+            if( ok )
+            {
+               HB_SIZE proofLen = strlen( proof );
+               if( ( scramField - ( szData + LETO_MSGSIZE_LEN ) ) + 3 + proofLen +
+                   strlen( scramField + 3 + strlen( nonce ) ) + 1 >= sizeof( szData ) - LETO_MSGSIZE_LEN )
+                  ok = HB_FALSE;
+               else
+               {
+                  memmove( scramField + 3 + proofLen, scramField + 3 + strlen( nonce ),
+                           strlen( scramField + 3 + strlen( nonce ) ) + 1 );
+                  memcpy( scramField, "S2:", 3 );
+                  memcpy( scramField + 3, proof, proofLen );
+                  ulLen = strlen( szData + LETO_MSGSIZE_LEN );
+                  HB_PUT_LE_UINT32( szData, ulLen );
+                  ok = leto_DataSendRecv( pConnection, szData + LETO_MSGSIZE_LEN, ulLen ) != 0;
+               }
+            }
+            memset( proof, 0, sizeof( proof ) );
+            if( ok )
+            {
+               char * sig;
+               ptr = leto_firstchar( pConnection );
+               sig = strstr( ptr, ";scram:" );
+               if( sig )
+               {
+                  char * endSig = strchr( sig + 7, ';' );
+                  if( endSig && endSig - ( sig + 7 ) == 44 )
+                  {
+                     char received[ LETO_SCRAM_B64_SIZE ];
+                     memcpy( received, sig + 7, 44 );
+                     received[ 44 ] = 0;
+                     ok = leto_scramEqual( received, expected );
+                  }
+                  else
+                     ok = ! strcmp( expected, "none" ) && endSig && endSig - ( sig + 7 ) == 4 &&
+                          ! strncmp( sig + 7, "none", 4 );
+               }
+               else
+                  ok = HB_FALSE;
+            }
+            memset( expected, 0, sizeof( expected ) );
+            if( ! ok )
+            {
+               pConnection->iConnectRes = LETO_ERR_LOGIN;
+               LetoConnectionClose( pConnection );
+               return;
+            }
+         }
+#endif
          if( ! strncmp( ptr, "ACC", 3 ) )
             pConnection->iConnectRes = LETO_ERR_ACCESS;
          else

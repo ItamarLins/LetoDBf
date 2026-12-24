@@ -245,6 +245,11 @@ typedef struct
    char *            szDateFormat;
    unsigned int      uiEpoch;
    HB_BOOL           bDeleted;                /* value to spare unnecessary leto_setSetDeleted() calls */
+#if defined( LETO_TLS )
+   char              szScramNonce[ 25 ];
+   char              szScramFirst[ 128 ];
+   char              szScramUser[ LETO_MAX_USERNAME + 1 ];
+#endif
    HB_BYTE           szAccess[ 2 ];
    char              cDopcode[ LETO_DOPCODE_LEN + 1 ];   /* random bytes > 0 flexible mixed into LETO_PASSWORD */
    HB_BOOL           bLastAct;                /* temporary value, internal used as replace for void return value */
