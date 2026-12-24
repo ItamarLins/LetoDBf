@@ -3,6 +3,14 @@
 */
 
 2026-12-23  Itamar Lins
+  * apileto.hbp, letodb.hbp, letodbaddon.hbp, letodbsvc.hbp
+  * rddleto.hbp, rddletoaddon.hbp, letodb.hbc
+  * utils/olesrv/letosrv.hbp
+    ; Link OpenSSL and Windows CryptoAPI dependencies for TLS builds.
+    ; Pass the required OpenSSL libraries through the Harbour build
+      configuration for the console and other consumers.
+
+2026-12-23  Itamar Lins
   * source/common/letotls.c, letodb.hbc, utils/olesrv/letosrv.hbp
     ; Enable TLS 1.3 session tickets and bounded client-side resumption.
     ; Revalidate the cached certificate chain against the current trust

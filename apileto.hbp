@@ -3,6 +3,7 @@
 {__TLS}-cflag=-DLETO_TLS=1
 {__TLS}-lssl
 {__TLS}-lcrypto
+{win}-lcrypt32
 
 #
 # to create the C-API lib, for access LetoDBf with pure-C [ ! not PRG ! ]

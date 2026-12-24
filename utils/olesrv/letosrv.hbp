@@ -5,6 +5,7 @@
 {mingw}-l..\..\lib\mingw\librddleto.a
 -lssl
 -lcrypto
+-lcrypt32
 
 # copy hbolesrv.hbc and. *.def file from /harbour/contrib/hbwin folder
 hbolesrv.hbc

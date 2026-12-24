@@ -6,6 +6,10 @@ requests=LETO
 
 libs=${_HB_DYNPREF}rddleto${_HB_DYNSUFF}
 # Required by the default TLS-enabled RDD when linking statically.
-libs=ssl crypto
+{unix}libs=ssl crypto
+{win&allmingw}libs=ssl crypto
+{win&clang}libs=ssl crypto
+{win&allmsvc}libs=libssl libcrypto
+{allwin}libs=crypt32
 
 mt=yes

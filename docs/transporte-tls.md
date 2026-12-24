@@ -26,8 +26,10 @@ uma autoridade certificadora privada, configure o arquivo PEM.
 export LETO_TLS_CA=/caminho/ca.pem
 ```
 
-No Windows, configure as mesmas variáveis no ambiente do processo ou
-do serviço. A instalação do OpenSSL deve disponibilizar a cadeia de
+No Windows com MinGW, os projetos também vinculam `crypt32`, usado pelo
+OpenSSL para acessar certificados do sistema. O arquivo `letodb.hbc`
+passa `ssl`, `crypto` e `crypt32` às aplicações Harbour que usam o
+RDD. Configure as mesmas variáveis no ambiente do processo ou do serviço. A instalação do OpenSSL deve disponibilizar a cadeia de
 confiança ou o arquivo indicado em `LETO_TLS_CA`. Os comandos de
 administração do servidor também precisam confiar no certificado e
 usar um endereço presente nele.

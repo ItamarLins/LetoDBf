@@ -3,6 +3,7 @@
 {__TLS}-cflag=-DLETO_TLS=1
 {__TLS}-lssl
 {__TLS}-lcrypto
+{win}-lcrypt32
 
 #-env:__BM=yes
 -env:__LZ4=yes
