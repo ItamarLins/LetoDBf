@@ -25,7 +25,7 @@
 -q0
 -es2
 -gc3
--strip
+{!zig}-strip
 -rebuild
 -inc-
 -hbx=letodb.hbx

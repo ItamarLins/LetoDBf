@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-24 21:17 UTC+0000 Itamar Lins
+  * letodbsvc.hbp, letodb.hbp, rddleto.hbp
+    ! Search the OpenSSL include root after Zig's system headers to avoid
+      mixing MSYS2 Windows headers with Zig's toolchain headers.
+
+2026-12-24 21:17 UTC+0000 Itamar Lins
+  * rddleto.hbp, rddletoaddon.hbp
+    ! Skip the external strip post-processing step when building static
+      libraries with Zig.
+
 2026-12-24 21:10 UTC+0000 Itamar Lins
   * letodbsvc.hbp, letodb.hbp, rddleto.hbp, letodbaddon.hbp,
     rddletoaddon.hbp, apileto.hbp, letodb.hbc
