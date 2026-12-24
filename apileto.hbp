@@ -4,6 +4,7 @@
 {__TLS}-lssl
 {__TLS}-lcrypto
 {win}-lcrypt32
+{win}-lbcrypt
 
 #
 # to create the C-API lib, for access LetoDBf with pure-C [ ! not PRG ! ]

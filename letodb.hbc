@@ -10,6 +10,6 @@ libs=${_HB_DYNPREF}rddleto${_HB_DYNSUFF}
 {win&allmingw}libs=ssl crypto
 {win&clang}libs=ssl crypto
 {win&allmsvc}libs=libssl libcrypto
-{allwin}libs=crypt32
+{allwin}libs=crypt32 bcrypt
 
 mt=yes

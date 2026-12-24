@@ -4,6 +4,7 @@
 {__TLS}-lssl
 {__TLS}-lcrypto
 {win}-lcrypt32
+{win}-lbcrypt
 
 #-env:__BM=yes
 -env:__LZ4=yes
