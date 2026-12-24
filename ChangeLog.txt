@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-24 16:36 UTC+0000 Itamar Lins
+  * source/server/letofunc.c, source/common/letotls.c
+    ! Include Winsock before Windows headers for MinGW builds.
+      Use OpenSSL to identify IP addresses and avoid a dependency on
+      inet_pton in older MinGW toolchains. Use SSL_SESSION_get_time for
+      compatibility with OpenSSL libraries lacking the _ex symbol.
+
 2026-12-24 09:47 UTC-0300  Itamar Lins
   * source/server/leto_2.c, source/server/letofunc.c,
     utils/monitor/monitor.prg
