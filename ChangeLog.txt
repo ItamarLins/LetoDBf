@@ -3,6 +3,21 @@
 */
 
 2026-12-24  Itamar Lins
+  * source/server/leto_2.c, source/server/letofunc.c,
+    utils/monitor/monitor.prg
+    ! Report LetoDBf process CPU time as a percentage of one logical CPU.
+      Keep one decimal place and sample at most once per second on
+      management requests. The first sample is zero.
+
+2026-12-24  Itamar Lins
+  * source/server/letofunc.c, include/srvleto.h
+    ! Keep the codepage per work area when No_Save_WA is enabled.
+      Concurrent opens of the same DBF with different codepages no longer
+      return error 1055. File identity and locks remain shared.
+  + tests/test_concurrent_codepages.prg
+    ; Check simultaneous read-only opens in both codepage orders.
+
+2026-12-24  Itamar Lins
   * source/client/letocl.c
     ! Keep client connections per thread by default so disconnecting one
       request cannot close another request's connection. Define

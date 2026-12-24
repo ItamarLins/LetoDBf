@@ -57,6 +57,9 @@
 #endif
 
 #include <setjmp.h>
+#if defined( HB_OS_UNIX )
+   #include <time.h>
+#endif
 #define HB_CDX_DBGCODE
 #include "hbrddcdx.h"
 #include "srvleto.h"
@@ -127,6 +130,50 @@ static HB_U64 s_ullBytesSend = 0;
 static HB_U64 s_ullAppBytesRead = 0;
 static HB_U64 s_ullAppBytesSend = 0;
 static HB_U64 s_ullCPULoad = 0;          /* sum in us of CPU load for requests */
+
+/* Process CPU time, expressed as a percentage of one logical CPU.
+ * Sample only on management requests and reuse the result for one second. */
+double leto_ServerCPU( void )
+{
+   static HB_U64 s_lastWall = 0, s_lastCPU = 0;
+   static double s_load = 0.0;
+   HB_U64 wall, cpu = 0;
+   HB_BOOL ok = HB_FALSE;
+
+   HB_GC_LOCKS();
+   wall = leto_MicroSec();
+   if( wall && ( ! s_lastWall || wall - s_lastWall >= 1000000 ) )
+   {
+#if defined( HB_OS_WIN )
+      FILETIME created, exited, kernel, user;
+      if( GetProcessTimes( GetCurrentProcess(), &created, &exited, &kernel, &user ) )
+      {
+         cpu = ( ( ( HB_U64 ) kernel.dwHighDateTime << 32 ) | kernel.dwLowDateTime ) / 10 +
+               ( ( ( HB_U64 ) user.dwHighDateTime << 32 ) | user.dwLowDateTime ) / 10;
+         ok = HB_TRUE;
+      }
+#elif defined( CLOCK_PROCESS_CPUTIME_ID )
+      struct timespec ts;
+      if( clock_gettime( CLOCK_PROCESS_CPUTIME_ID, &ts ) == 0 )
+      {
+         cpu = ( HB_U64 ) ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+         ok = HB_TRUE;
+      }
+#endif
+      if( ok )
+      {
+         if( s_lastWall && cpu >= s_lastCPU && wall > s_lastWall )
+            s_load = ( double ) ( cpu - s_lastCPU ) * 100.0 / ( double ) ( wall - s_lastWall );
+         s_lastWall = wall;
+         s_lastCPU = cpu;
+      }
+   }
+   {
+      double result = s_load;
+      HB_GC_UNLOCKS();
+      return result;
+   }
+}
 
 
 extern HB_USHORT leto_ActiveUser( void );

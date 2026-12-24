@@ -399,6 +399,7 @@ void leto_ReleaseHeldLocks( void )
 
 /* two helper functions for statics from leto_2.c */
 extern HB_U64 leto_Statistics( int iEntry );
+extern double leto_ServerCPU( void );
 extern int leto_ExitGlobal( HB_BOOL fExit );
 extern void leto_SrvShutDown( unsigned int uiWait );
 extern void leto_SrvSetPort( int iPort, const char * szAddrSpace, HB_BOOL bCryptTraf, const char * szBackupInfo );
@@ -3821,6 +3822,11 @@ static void leto_CloseTable( PTABLESTRU pTStru )
       hb_xfree( pTStru->szDriver );
       pTStru->szDriver = NULL;
    }
+   if( pTStru->szCdp )
+   {
+      hb_xfree( pTStru->szCdp );
+      pTStru->szCdp = NULL;
+   }
    letoListFree( &pTStru->LocksList );
    if( pTStru->uiIndexCount )
    {
@@ -3928,22 +3934,19 @@ static _HB_INLINE_ HB_BOOL leto_InitGlobeValidCP( int iTableStru, const char * s
 {
    PTABLESTRU pTStru = s_tables + iTableStru;
 
-   if( ( s_bNoSaveWA && ! pTStru->bMemIO ) ? pTStru->pGlobe->ulAreas > 1 : HB_TRUE )
+   /* With separate work areas each area has its own codepage. The globe
+    * remains shared for file identity and locking. */
+   if( s_bNoSaveWA && ! pTStru->bMemIO )
+      return HB_TRUE;
+
+   if( pTStru->pGlobe->szCdp )
    {
-      if( pTStru->pGlobe->szCdp )
-      {
-         if( ! szCdp )
-            szCdp = hb_cdpID();
-         if( ! szCdp )
-            return HB_FALSE;
-         else
-            return ! strcmp( pTStru->pGlobe->szCdp, szCdp );
-      }
-      else
-         return ( ! hb_cdpID() );
+      if( ! szCdp )
+         szCdp = hb_cdpID();
+      return szCdp && ! strcmp( pTStru->pGlobe->szCdp, szCdp );
    }
    else
-      return HB_TRUE;
+      return ! hb_cdpID();
 }
 
 /* HB_GC_LOCKT() must be ensured by caller ! */
@@ -3985,6 +3988,9 @@ static int leto_InitTable( HB_ULONG ulAreaID, const char * szName, const char * 
    pTStru->bMemIO = ! strncmp( szName, "mem:", 4 );
    pTStru->bShared = bShared;
    pTStru->bReadonly = bReadonly;
+   if( ! szCdp )
+      szCdp = hb_cdpID();
+   pTStru->szCdp = szCdp ? hb_strdup( szCdp ) : NULL;
    letoListInit( &pTStru->LocksList, sizeof( HB_ULONG ) );
    letoListInit( &pTStru->IndexList, sizeof( INDEXSTRU ) );
    SELF_FIELDCOUNT( pArea, &pTStru->uiFields );
@@ -5771,7 +5777,7 @@ static void leto_ActionProtocol( PUSERSTRU pUStru, PAREASTRU pAStru, const char 
    {
       EPRINTF( ptr, pTStru->pGlobe->szTable );
       EPRINTF( ptr, pTStru->szDriver );
-      EPRINTF( ptr, pTStru->pGlobe->szCdp );
+      EPRINTF( ptr, pTStru->szCdp ? pTStru->szCdp : "" );
       *ptr++ = cAction;
       HB_PUT_LE_UINT16( ptr, pAStru->ulAreaID );
       ptr += 2;
@@ -5821,7 +5827,7 @@ static void leto_ActionProtocol( PUSERSTRU pUStru, PAREASTRU pAStru, const char 
             *ptr++ = ';';
          EPRINTF( ptr, pTStru->pGlobe->szTable );
          EPRINTF( ptr, pTStru->szDriver );
-         EPRINTF( ptr, pTStru->pGlobe->szCdp );
+         EPRINTF( ptr, pTStru->szCdp ? pTStru->szCdp : "" );
       }
       else
          return;
@@ -13054,6 +13060,7 @@ static void leto_Mgmt( PUSERSTRU pUStru, char * szData )
             HB_UINT   uiTablesCurr, uiTablesMax, uiIndexCurr, uiIndexMax;
             HB_USHORT uiUsersCurr, uiUsersMax;
             HB_ULONG  ulLen;
+            double    dCpu = leto_ServerCPU();
 
             HB_GC_LOCKU();
             uiUsersCurr = s_uiUsersCurr;
@@ -13079,13 +13086,13 @@ static void leto_Mgmt( PUSERSTRU pUStru, char * szData )
             ultostr( leto_Statistics( 5 ), s5 );
             ultostr( leto_Statistics( 6 ), s6 );
             /* ToDo: divide these values into high and low frequent changing */
-            ulLen = sprintf( s, "+%d;%d;%d;%d;%f;%s;%s;%s;%u;%u;%s;%s;%d;%lu;%lu;%d;%d;%d;%s;%s;%s;%s;",
+            ulLen = sprintf( s, "+%d;%d;%d;%d;%f;%s;%s;%s;%u;%u;%s;%s;%d;%lu;%lu;%d;%d;%.1f;%s;%s;%s;%s;",
                              uiUsersCurr, uiUsersMax, uiTablesCurr, uiTablesMax,
                              0.0,
                              s1, s3, s2, uiIndexCurr, uiIndexMax,
                              ( s_pDataPath ? s_pDataPath : "" ), s4, leto_CPUCores(),
                              s_ulTransAll, s_ulTransOK, 0 /*ullFreeRam*/, 0 /*hb_xquery( 1002 )*/,
-                             leto_CPULoad(), s5, s6, s7, s8 );
+                             dCpu, s5, s6, s7, s8 );
             HB_GC_UNLOCKT();
             leto_SendAnswer( pUStru, s, ulLen );
             break;
