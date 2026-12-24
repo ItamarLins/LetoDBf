@@ -5,6 +5,8 @@ ChaCha20-Poly1305 por padrão. É necessário instalar os cabeçalhos e as
 bibliotecas do OpenSSL 3.5 ou superior. O OpenSSL 3.5 LTS é a versão
 mínima suportada neste fork. Versões anteriores geram erro de compilação.
 Use headers e bibliotecas da mesma instalação e arquitetura.
+No Windows, builds TLS com MinGW GCC exigem GCC 14 ou superior.
+O requisito de GCC não se aplica ao Clang nem ao MSVC.
 Ao vincular uma aplicação à biblioteca estática
 RDD/C API, inclua também `ssl` e `crypto` nas bibliotecas do projeto.
 

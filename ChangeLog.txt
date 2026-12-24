@@ -3,6 +3,10 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-24 17:12 UTC+0000 Itamar Lins
+  * include/letotls.h, docs/transporte-tls.md
+    ! Require GCC 14 or newer for Windows MinGW GCC TLS builds.
+
 2026-12-24 16:49 UTC+0000 Itamar Lins
   * include/letotls.h, source/common/letotls.c, letodb.hbp, rddleto.hbp
     ! Require OpenSSL 3.5 or newer and use SSL_SESSION_get_time_ex.

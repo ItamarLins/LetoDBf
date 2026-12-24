@@ -2,6 +2,9 @@
 #define LETO_TLS_H_
 
 #if defined( LETO_TLS )
+#if defined( __MINGW32__ ) && defined( __GNUC__ ) && ! defined( __clang__ ) && __GNUC__ < 14
+#error LetoDBf requires MinGW GCC 14 or newer. Update the compiler.
+#endif
 #include <openssl/opensslv.h>
 #if OPENSSL_VERSION_NUMBER < 0x30500000L
 #error LetoDBf requires OpenSSL 3.5 or newer. Update the OpenSSL headers and libraries.
