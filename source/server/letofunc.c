@@ -49,6 +49,11 @@
 #if defined( __linux__ ) && ! defined( _GNU_SOURCE )
 #define _GNU_SOURCE
 #endif
+#if defined( _WIN32 )
+/* Winsock must precede windows.h (also included by Harbour headers). */
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
 #include <setjmp.h>
 #include "srvleto.h"
 #include "letotls.h"

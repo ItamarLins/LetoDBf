@@ -4,6 +4,14 @@
    2002-12-01 23:12 UTC+0100 Foo Bar <foo.bar@foobar.org>
 */
 
+2026-12-24 16:36 UTC+0000 Itamar Lins
+  * source/server/letofunc.c, source/common/letotls.c
+    ! Include Winsock before Windows headers for MinGW builds.
+      Use OpenSSL to identify IP addresses and avoid a dependency on
+      inet_pton in older MinGW toolchains. Use SSL_SESSION_get_time for
+      compatibility with OpenSSL libraries lacking the _ex symbol.
+
+
 2026-12-24 13:30 UTC-0300 Codex
   * source/client/leto1.c
   * source/client/letocl.c

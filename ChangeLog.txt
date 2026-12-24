@@ -1,15 +1,16 @@
-/* Encoding: UTF-8 (No BOM)  Notation (in 5th position):
+/* Historical headers without times use the introducing Git commit author timestamp.
+   Encoding: UTF-8 (No BOM)  Notation (in 5th position):
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
-2026-12-24  Itamar Lins
+2026-12-24 09:47 UTC-0300  Itamar Lins
   * source/server/leto_2.c, source/server/letofunc.c,
     utils/monitor/monitor.prg
     ! Report LetoDBf process CPU time as a percentage of one logical CPU.
       Keep one decimal place and sample at most once per second on
       management requests. The first sample is zero.
 
-2026-12-24  Itamar Lins
+2026-12-24 09:47 UTC-0300  Itamar Lins
   * source/server/letofunc.c, include/srvleto.h
     ! Keep the codepage per work area when No_Save_WA is enabled.
       Concurrent opens of the same DBF with different codepages no longer
@@ -17,7 +18,7 @@
   + tests/test_concurrent_codepages.prg
     ; Check simultaneous read-only opens in both codepage orders.
 
-2026-12-24  Itamar Lins
+2026-12-24 02:59 UTC-0300  Itamar Lins
   * source/client/letocl.c
     ! Keep client connections per thread by default so disconnecting one
       request cannot close another request's connection. Define
@@ -31,7 +32,7 @@
       beside large peaks. Limit the chart to 12 recent samples and clear
       its history when counters reset.
 
-2026-12-24  Itamar Lins
+2026-12-24 02:01 UTC-0300  Itamar Lins
   * source/server/letofunc.c, utils/monitor/query.prg
     + Report TCP payload counters for active and closed client sockets to the
       monitor, including TLS records and connections from any address.
@@ -42,7 +43,7 @@
   * docs/monitor-tcp-performance.md
     ; Record Linux benchmark results and limitations.
 
-2026-12-23  Itamar Lins
+2026-12-24 02:01 UTC-0300  Itamar Lins
   * utils/monitor/query.prg, utils/monitor/plasmoid/contents/ui/main.qml
     % Keep one TLS management connection open while the KDE Plasmoid is active
       instead of reconnecting on each polling interval.
@@ -51,7 +52,7 @@
   * utils/monitor/README.md, utils/monitor/README.txt
     ; Document the persistent monitoring connection.
 
-2026-12-23  Itamar Lins
+2026-12-24 02:01 UTC-0300  Itamar Lins
   * source/common/letotls.c
     ! Use Winsock InetPtonA for IP-literal certificate validation on Windows.
   * source/server/leto_2.c
@@ -61,7 +62,7 @@
     ; Explain that MinGW applications must link OpenSSL libraries matching the
       headers and target architecture used to build rddleto.
 
-2026-12-23  Itamar Lins
+2026-12-24 02:01 UTC-0300  Itamar Lins
   * source/server/leto_2.c, source/server/letofunc.c
     ; Add application-only byte counters for monitor traffic rates while
       preserving the existing total byte counters.
@@ -76,7 +77,7 @@
   * utils/monitor/README.md
     ; Document application-only traffic rates and legacy-server fallback.
 
-2026-12-23  Itamar Lins
+2026-12-23 22:51 UTC-0300  Itamar Lins
   * utils/monitor/query.prg
     ; Pass a CA certificate path to the KDE helper and validate the server
       certificate with TLS 1.3.
@@ -90,7 +91,7 @@
   * utils/monitor/README.md, utils/monitor/README.txt
     ; Document TLS monitor installation and CA configuration.
 
-2026-12-23  Itamar Lins
+2026-12-23 21:53 UTC-0300  Itamar Lins
   * apileto.hbp, letodb.hbp, letodbaddon.hbp, letodbsvc.hbp
   * rddleto.hbp, rddletoaddon.hbp, letodb.hbc
   * utils/olesrv/letosrv.hbp
@@ -98,7 +99,7 @@
     ; Pass the required OpenSSL libraries through the Harbour build
       configuration for the console and other consumers.
 
-2026-12-23  Itamar Lins
+2026-12-23 21:45 UTC-0300  Itamar Lins
   * source/common/letotls.c, letodb.hbc, utils/olesrv/letosrv.hbp
     ; Enable TLS 1.3 session tickets and bounded client-side resumption.
     ; Revalidate the cached certificate chain against the current trust
@@ -113,7 +114,7 @@
       without resumption and 20.154 ms with resumption in one Linux run.
     ; Document isolated cipher throughput and test commands.
 
-2026-12-23  Itamar Lins
+2026-12-23 21:15 UTC-0300  Itamar Lins
   + source/common/letoscram.c, include/letoscram.h
     ; Add SCRAM-SHA-256 verifier generation and challenge verification
       for TLS logins.
@@ -131,7 +132,7 @@
     ; Linux tests passed for TLS and legacy logins, legacy account
       migration, backup permissions and older TLS client compatibility.
 
-2026-12-23  Itamar Lins
+2026-12-23 20:57 UTC-0300  Itamar Lins
   % source/common/letotls.c
     ; Reuse TLS contexts for explicit certificate, key and CA files.
     ; Reload contexts when file metadata changes. System trust stores
@@ -145,7 +146,7 @@
     ; Five local rounds reduced median connection and disconnection
       time from 26.20 ms to 25.05 ms.
 
-2026-12-23  Itamar Lins
+2026-12-23 20:29 UTC-0300  Itamar Lins
   * source/client/leto1.c, source/client/letocl.c, source/client/letomgmn.c
   * source/server/leto_2.c, source/server/letoacc.c, source/server/letofunc.c
   * source/common/letotls.c, include/funcleto.h, include/letotls.h
@@ -167,7 +168,7 @@
     ; Valid and invalid logins, shutdown, and transfers with and without
       LZ4 passed in disposable Linux tests. Server services are active.
 
-2026-12-23  Itamar Lins
+2026-12-23 18:53 UTC-0300  Itamar Lins
   * docs/validacao-windows-wine.md
     ; Windows x64 TLS validation passed under Wine with OpenSSL 3.5.4.
     ; Verified TLS, LZ4 compression, DNS, rejected untrusted certificates
@@ -175,7 +176,7 @@
     ; Index opening, transaction appends and Czech collation passed.
     ; Durable recovery on NTFS and native Windows validation remain pending.
 
-2026-12-23  Itamar Lins
+2026-12-23 18:34 UTC-0300  Itamar Lins
   + source/common/letotls.c
   + include/letotls.h
     ; Added TLS 1.3 transport using ChaCha20-Poly1305 by default.
@@ -198,7 +199,7 @@
       certificate verification and explicit legacy mode.
     ; Native Windows validation remains pending.
 
-2026-12-23  Local fork validation
+2026-12-23 16:26 UTC-0300  Local fork validation
   ; Windows 10 x64 native validation passed for currency fields,
     lost connections, index opening, transaction appends and collation.
   ; Two-client isolation passed in normal, locked and reserved modes.
@@ -207,14 +208,14 @@
   + docs/validacao-windows-nativo-20261223-162334/resultado.txt
     ; Test results and logs from the Windows VM.
 
-2026-12-23  Local fork validation
+2026-12-23 16:03 UTC-0300  Local fork validation
   + docs/validacao-windows-wine.md
     ; Built Windows x64 client, server and service with MinGW-w64.
     ; Under Wine, currency, lost connections, transactions, crash
       recovery and concurrent client tests passed.
     ; Native Windows/NTFS validation and service execution remain pending.
 
-2026-12-23  Local fork integration
+2026-12-23 15:26 UTC-0300  Local fork integration
   * ChangeLog.txt
     ; Integrated Pritpal Bedi's PR #2 into the LetoDBf fork.
     ; Preserved the fork's transaction and recovery code.
@@ -223,7 +224,7 @@
     ; Currency tests passed with Harbour fork-master (0496126).
     ; Windows validation remains pending.
 
-2026-12-23  Pritpal Bedi
+2026-12-23 15:26 UTC-0300  Pritpal Bedi
   * include/letocl.h
   * source/client/leto1.c
   * source/client/letocl.c
@@ -243,7 +244,7 @@
       does, one source for LETO and DBFCDX, prints the result and the time per
       table.
 
-2026-12-23  Pritpal Bedi
+2026-12-23 15:26 UTC-0300  Pritpal Bedi
   * include/letocl.h
   * source/client/letocl.c
   * source/client/leto1.c
@@ -344,14 +345,14 @@
       at the end of its answer to LETOCMD_intro, older clients ignore it. With
       an older server LETOF_SERVERKIT() is empty.
 
-2026-12-23  Pritpal Bedi
+2026-12-23 15:26 UTC-0300  Pritpal Bedi
   * source/server/letofunc.c
     % leto_Skip(): shared table, no filter: one index read lock over the
       whole read-ahead block instead of lock, check and unlock per record
       ( DBOI_READLOCK ). Walk of 20000 records, Linux loopback: about 20 %
       faster; other processes write to the index between two blocks.
 
-2026-12-23  Pritpal Bedi
+2026-12-23 15:26 UTC-0300  Pritpal Bedi
   * source/server/letofunc.c
     ! leto_PathHasNoLinks(): stop at a directory mask ( '*' or '?' ). On
       Windows GetFileAttributesW() fails a mask with ERROR_INVALID_NAME, so
@@ -385,7 +386,7 @@
         GetFileAttributesW() calls; falls back to the per-name check if the
         lookup fails.
 
-2026-12-23  Pritpal Bedi
+2026-12-23 15:26 UTC-0300  Pritpal Bedi
   * letodbsvc.hbp
     ! the service build did not link: letotxjournal.c and letotxjournal_win.c
       were only added to letodb.hbp
@@ -399,7 +400,7 @@
   * Readme.txt
     Document the Harbour-only build.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 20:38 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + source/client/leto1.c
     Allow explicitly registered deterministic user functions in
     transactional index expressions. Reject unregistered functions.
@@ -410,7 +411,7 @@
   * docs/transaction-recovery-design.md
     Test registration, navigation and revocation with CDX and NTX.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 20:09 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     Enable transactional text navigation with matching UTF-8 codepages.
     Require matching client and area codepages for index expressions.
@@ -423,7 +424,7 @@
     Compare UTF8EX pending and committed field and expression indexes
     in CDX and NTX tests.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 19:50 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     Use Harbour codepage comparisons for complex single-byte collations.
     Evaluate supported deterministic field expressions in transactional
@@ -436,7 +437,7 @@
     Validate Czech digraph ordering, prefixes, scopes and changed keys
     with CDX and NTX. Document expression and codepage restrictions.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 19:30 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
   * include/letocl.h
   * include/rddleto.h
@@ -450,7 +451,7 @@
   * docs/transaction-recovery-design.md
     Add NTX/CDX coverage for expressions, filters, scopes and PTISO.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 18:42 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     Merge pending character field keys for binary sorting with matching
     codepages. Correct reverse navigation and select matching prefix
@@ -461,7 +462,7 @@
   * docs/transaction-recovery-design.md
     Document character key restrictions.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 18:12 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * tests/test_transaction_appends.prg
   * tests/run_transaction_crash.py
   * tests/run_transaction_crash_windows.py
@@ -470,7 +471,7 @@
   * docs/transaction-recovery-design.md
     Record tested index navigation and its remaining limitations.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 08:57 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * source/server/letofunc.c
   * source/server/letotxjournal_win.c
     Include DBFNTX tables and their memo and open index files in
@@ -482,7 +483,7 @@
   * docs/transaction-recovery-design.md
     Document NTX requirements and remaining visibility limitations.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 08:32 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + tests/test_external_lock_compat.prg
   + tests/run_external_lock_compat.py
     Probe DBFCDX and LETO record and file locks in both directions
@@ -490,7 +491,7 @@
   * docs/transaction-recovery-design.md
     Record Linux and Windows results and external access limitations.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 07:41 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + source/server/letotxjournal_win.c
   * source/server/letotxjournal.c
   * source/server/leto_2.c
@@ -505,7 +506,7 @@
   * docs/transaction-recovery-design.md
     Document Windows requirements and external access limitations.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 07:08 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + source/server/letotxjournal.c
   + include/letotxjournal.h
   * source/server/letofunc.c
@@ -524,7 +525,7 @@
   * docs/transaction-recovery-design.md
     Document configuration, ownership requirements and limitations.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 06:45 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * include/letotxid.h
   * source/server/letofunc.c
   * source/client/letocl.c
@@ -540,7 +541,7 @@
   * docs/transaction-recovery-design.md
     Document the supported configuration and remaining crash-recovery work.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 06:28 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + source/client/letocl.c
   * source/client/leto1.c
   * include/letocl.h
@@ -553,7 +554,7 @@
   * docs/transaction-recovery-design.md
     Record the remaining limitations for unlocked shared tables.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 02:08 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + source/client/letocl.c
   * source/client/leto1.c
   * include/letocl.h
@@ -565,7 +566,7 @@
   * docs/transaction-recovery-design.md
     Document the remaining shared-table and crash-recovery work.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 01:55 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + tests/run_transaction_crash.py
   + tests/test_transaction_crash.prg
     Add an isolated crash and restart acceptance test. It currently
@@ -573,25 +574,25 @@
   * docs/transaction-recovery-design.md
     Record the reproduction and current recovery limitation.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 01:31 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
     Recover pending VM breaks before attempting batch undo.
   * tests/run_transaction_undo.py
     Add a VM break injection mode and verify update and append undo.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 01:25 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + tests/test_transaction_undo_append.prg
     Verify that a failed batch marks an appended record as deleted
     without affecting existing records.
   * tests/run_transaction_undo.py
     Run both update and append undo regressions.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 01:23 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + tests/run_transaction_undo.py
     Build a disposable server with a simulated write failure and run the
     transaction undo regression on Linux.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 01:21 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
     Undo previously applied batch commands in reverse order on returned
     RDD errors, using in-memory field and deletion state snapshots.
@@ -601,7 +602,7 @@
   * docs/transaction-recovery-design.md
     Document the limits of in-memory undo. Crash recovery remains pending.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 01:11 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
     Validate transaction record references before applying a batch.
     Stop processing and report failure when an RDD write or flush fails.
@@ -609,7 +610,7 @@
   * docs/transaction-recovery-design.md
     Document the remaining partial-write limitation.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 01:04 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + docs/transaction-recovery-design.md
     Specify the remaining requirements for pending append visibility,
     durable recovery and coordinated commit. These are not implemented.
@@ -617,7 +618,7 @@
     Add an acceptance test for record numbers, aliases, CDX seeks and
     memo visibility. The test currently fails before commit.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 00:54 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * include/letotxid.h
   * include/letocl.h
   * include/srvleto.h
@@ -634,7 +635,7 @@
     Test concurrent maintenance and abrupt client disconnect.
     Document legacy client and external access limitations.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 00:45 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * include/letocl.h
   * source/client/leto1.c
     Support nested transaction pairs. Commit only at the outermost
@@ -647,7 +648,7 @@
   * docs/transaction-visibility.md
     Test and document nesting and maintenance restrictions.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 00:16 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     Extend transactional navigation of simple CDX field tags to date
     and logical keys.
@@ -656,7 +657,7 @@
   * docs/transaction-visibility.md
     Update the supported tag types.
 
-2026-12-22  Itamar Lins (itamarlins @ gmail.com)
+2026-12-22 00:14 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     Merge buffered numeric field key changes with regular CDX entries
     for exact and soft seeks, top, bottom and skip during transactions.
@@ -666,7 +667,7 @@
   * docs/transaction-visibility.md
     Document the supported navigation and pending append limitations.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 23:56 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * include/letocl.h
   * source/client/letocl.c
   * source/client/leto1.c
@@ -682,7 +683,7 @@
     Document transaction visibility and remaining limitations.
     Test isolation, commit and rollback with independent clients.
 
-2026-07-31  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 23:24 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + include/letotxid.h
   * include/srvleto.h
   * source/server/letofunc.c
@@ -695,7 +696,7 @@
     Test shared and distinct table identities and legacy server fallback.
     Document identity lifetime and remaining transaction visibility work.
 
-2026-07-31  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 23:10 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + source/client/leto_sql.prg
     Add parameterized INSERT, UPDATE and DELETE over LETO. Use the
     current connection by default and join an existing transaction.
@@ -719,7 +720,7 @@
   * README.md
     Document SQL writes and current transaction limitations.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 21:31 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + source/client/leto_sql.prg
     Add read-only leto_SQLQuery() over DBFCDX and the LETO RDD.
     Support SELECT, INNER JOIN, WHERE and ORDER BY, using eligible CDX
@@ -730,7 +731,7 @@
   + tests/test_native_sql_remote.prg
     Document the API and test local and remote queries.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 20:48 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   % source/client/leto1.c
     Avoid connection locking for local BOF and EOF queries when no
     relation or delayed error needs processing. Preserve EOF refresh.
@@ -740,7 +741,7 @@
     Local DbEval benchmarks reduced median time by about 10% with eight
     threads across independent connections.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 20:18 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   % source/client/letocl.c
     Use connection-scoped locking in MT builds, retaining exclusive access
     for operations involving shared client state.
@@ -755,7 +756,7 @@
   + tests/test_connection_mutexes.prg
     Cover concurrent connections and application callbacks.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 16:17 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/client/letosqlt.c
     Serialize complete SQLite API operations, including shared handle state
     and column access, using the recursive client mutex.
@@ -765,14 +766,14 @@
     Mark intentionally unused static functions in split objects to avoid
     compiler warnings without changing exported symbols.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 15:50 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   + source/phpclient/letocl.php
     Add connection close without waiting for a quit reply and roll back
     pending transactions on close.
   ! source/phpclient/letocl.php
     Validate and decode eight-byte DBF timestamps as UTC DateTime values.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 15:34 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/leto_2.c
     Correct UDP service error handling and loop termination.
   ! source/server/letoacc.c
@@ -784,19 +785,19 @@
   ! source/server/server.prg
     Validate MIXKEY arguments before processing.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 15:29 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/common/blowfish.c
     Clear and reset the Blowfish state on exit to prevent double free.
   ! source/common/common_c.c
     Handle overlapping case-insensitive matches correctly and reject short
     or null input before computing the search pointer in LETO_SSEARCH.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 15:24 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/client/letovf.c
     Build the FXO_COPYNAME result in a temporary buffer and check its size
     before copying it to the caller's writable filename buffer.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 15:20 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/client/letosqlt.c
     Serialize SQLite capability probes and requests on the shared connection.
   ! source/client/leto1.c
@@ -807,12 +808,12 @@
     Guard empty backup messages, correct replay buffer sizing, release temporary
     encryption and interface data, link codepage entries and fix UDP array creation.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 14:59 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
     Release each DBEVAL JOIN block during cleanup, check the WHILE
     argument in DBLOCATE and release a pending DBJOIN block on error.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 14:59 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c, source/client/leto1.c
     Fix DBUPDATE block generation, key lifetime and buffer sizing.
   ! source/server/server.prg
@@ -824,21 +825,21 @@
   + tests/test_dbupdate.prg
     Cover DBUPDATE with a long key expression on a disposable server.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 14:43 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
     Fix the invalid-value log format and pass the fields argument to
     DBTOTAL. Release the temporary tag list after reopening orders.
   ! source/server/leto_2.c
     Run connection cleanup garbage collection before leaving the VM thread.
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 14:20 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   ! source/server/letofunc.c
     Avoid -Wclobbered warnings in threadX() by preserving the array pointer
     across longjmp and limiting the parameter count to the call scope.
   ! source/server/leto_2.c
     Preserve the received length across longjmp in thread2().
 
-2026-12-21  Itamar Lins (itamarlins @ gmail.com)
+2026-12-21 13:09 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/README.md, utils/monitor/README.txt
     + Document credential configuration and file permissions.
   * utils/manager/console.hbp
@@ -846,7 +847,7 @@
   * tests/conect_sqlite.prg
     + Add SQLite connection example.
 
-2026-12-21  LetoDBf maintenance
+2026-12-21 12:23 UTC-0300  LetoDBf maintenance
   ! source/server/letofunc.c
     Reject symbolic links and Windows reparse points below DataPath during
     path validation, including dangling links and RDD default filenames.
@@ -864,7 +865,7 @@
   * tests/test_vf.prg
     Expect remote symbolic link creation to be refused.
 
-2026-12-21  Pritpal Bedi
+2026-12-21 05:47 UTC+0000  Pritpal Bedi
   ; Summary entry for the multi-threaded client, WAN, security and archive
     work merged from github.com/bedipritpal/letodbf (2026-12-14..21).
     The two entries below describe the last steps in detail.
@@ -931,7 +932,7 @@
     + Tests for detach/request across threads, shared connection use
       without leto_Connect(), and the archive rules.
 
-2026-12-21  Claude, for Pritpal Bedi
+2026-12-21 05:47 UTC+0000  Claude, for Pritpal Bedi
   * source/server/letofunc.c
     ! Accept the udf_reload request ( './letodb reload' ) only from the
       server machine itself ( loopback or one of its own addresses ), and
@@ -940,7 +941,7 @@
       in the name, load another .hrb file from anywhere the server could
       read. LetoDB 2.18 b1 also limits udf_rel to 127.0.0.1.
 
-2026-12-20  Claude, for Pritpal Bedi
+2026-12-21 05:47 UTC+0000  Claude, for Pritpal Bedi
   * source/server/leto_2.c
     ! Close a connection whose first request is not LETOCMD_intro, so no
       table or file request runs without login. Allowed before intro:
@@ -962,7 +963,7 @@
       filter on close (582e5ed), the pre-intro receive limit (b0f0c77)
       and the RdIni() rewrite (3147963).
 
-2026-12-18  Pritpal Bedi
+2026-12-21 06:16 UTC+0000  Pritpal Bedi
   + source/server/letomutex.c
   * include/cmdleto.h
   * source/server/letofunc.c
@@ -989,40 +990,40 @@
     + multi-process test: semantics, timeouts, wake-up, dead creator/holder
       cleanup, name hand-over, multi-threaded client
 
-2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+2026-12-17 22:07 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     ! Reserve enough bottom margin in the traffic graph to show the
       zero-rate Y-axis label without clipping it.
 
-2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+2026-12-17 21:57 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     ! Use a network-traffic icon for the GTK4 tray item instead of the
       generic server icon, which appears as a cloud in Ubuntu's theme.
 
-2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+2026-12-17 21:30 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     ! Display CPU values rounded down to zero as <1%, since server statistics
       report integer percentages; widen the graph axis for full unit labels.
 
-2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+2026-12-17 21:26 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     ! Use nested two-argument MAX() calls for Harbour compatibility when
       calculating the traffic graph scale.
 
-2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+2026-12-17 21:24 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     ! Match the Windows traffic panel to the KDE Plasmoid, showing scaled
       B/s, KiB/s and MiB/s axes, download/upload rates, CPU and sample count.
     ! Plot server downloads and uploads in the correct direction using
       aggregate LetoDBf protocol counters, not network-interface traffic.
 
-2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+2026-12-17 20:47 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg, utils/monitor/tray_win.c
     + Localize the HwGUI monitor using the system language, matching the
       Portuguese, English, Chinese, French, Spanish, Italian, Hindi, and
       Russian catalogs used by the KDE and GNOME versions.
 
-2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+2026-12-17 20:39 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * source/client/letocl.c
     ! Declare pThreadStop only on Windows, where the thread-stop path uses it.
   * utils/monitor/monitor.hbp
@@ -1033,7 +1034,7 @@
     ! Increase the window height so the Sair button is fully visible on
       Windows and GTK.
 
-2026-12-17  Itamar Lins (itamarlins @ gmail.com)
+2026-12-17 11:11 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * utils/monitor/monitor.prg
     + Write Error.log beside the executable with popup-opening steps and
       Harbour error details/stack for Windows tray activation failures.
@@ -1068,7 +1069,7 @@
       and no extension JavaScript errors.
   * Readme.txt
     + Document the traffic monitor and link to its detailed guide.
-2026-12-19  Pritpal Bedi
+2026-12-21 06:16 UTC+0000  Pritpal Bedi
   * include/srvleto.h
   * source/server/letofunc.c
     ! leto_DelHandle(): memmove() length was sizeof() * n - ( pos - 1 ) bytes,
@@ -1099,7 +1100,7 @@
   + tests/test_vfconn.prg
     ; Linux: test_vf 73/73, test_vfconn 21/21, test_fhandle 12/12, tests/test_file.prg unchanged
 
-2026-12-16  Itamar Lins (itamarlins @ gmail.com)
+2026-12-16 00:51 UTC-0300  Itamar Lins (itamarlins @ gmail.com)
   * source/client/leto1.c
     ; Suppress Clang's unused assignment warning from Harbour's startup macro.
   * source/server/letofunc.c
@@ -5529,6 +5530,6 @@
     + added field type HB_FT_ANY for transactions ( untested );
     ; ToDo ?: updated memo fields in transaction buffer, difficult :-(
 
-2016-11-30
+2016-12-01 12:03 UTC+0100
   * .
     initial upload after huge changes in all areas

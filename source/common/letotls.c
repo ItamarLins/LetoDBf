@@ -1,3 +1,7 @@
+#if defined( _WIN32 )
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
 #include "hbapi.h"
 #include "funcleto.h"
 #include "letotls.h"
@@ -452,11 +456,7 @@ static STACK_OF( X509 ) * leto_tlsOfferTicket( SSL * ssl, const char * host, uns
       LETO_TLS_TICKET * ticket = &s_tickets[ i ];
       if( ticket->session && ticket->port == port && ! strcmp( ticket->host, host ) )
       {
-#if OPENSSL_VERSION_NUMBER >= 0x30400000L
-         time_t created = SSL_SESSION_get_time_ex( ticket->session );
-#else
          time_t created = ( time_t ) SSL_SESSION_get_time( ticket->session );
-#endif
          long lifetime = SSL_SESSION_get_timeout( ticket->session );
          time_t now = time( NULL );
          if( now >= created && now - created < lifetime && SSL_SESSION_is_resumable( ticket->session ) )
@@ -542,7 +542,7 @@ void * leto_tlsConnect( HB_SOCKET socket, const char * host, int timeout )
    STACK_OF( X509 ) * chain = NULL;
    LETO_TLS_CLIENT * client = NULL;
    unsigned short port = 0;
-   unsigned char addr[ 16 ];
+   ASN1_OCTET_STRING * address;
    int ip;
    if( ctx )
       SSL_CTX_free( ctx );
@@ -550,11 +550,11 @@ void * leto_tlsConnect( HB_SOCKET socket, const char * host, int timeout )
       return NULL;
    if( ! host || ! *host )
       goto fail;
-#if defined( HB_OS_WIN )
-   ip = InetPtonA( AF_INET, host, addr ) == 1 || InetPtonA( AF_INET6, host, addr ) == 1;
-#else
-   ip = inet_pton( AF_INET, host, addr ) == 1 || inet_pton( AF_INET6, host, addr ) == 1;
-#endif
+   address = a2i_IPADDRESS( host );
+   ip = address != NULL;
+   ASN1_OCTET_STRING_free( address );
+   if( ! ip )
+      ERR_clear_error();
    if( ip )
    {
       if( ! X509_VERIFY_PARAM_set1_ip_asc( SSL_get0_param( ssl ), host ) )
