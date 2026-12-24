@@ -38,6 +38,19 @@ confiança ou o arquivo indicado em `LETO_TLS_CA`. Os comandos de
 administração do servidor também precisam confiar no certificado e
 usar um endereço presente nele.
 
+Para instalações OpenSSL fora dos caminhos padrão, configure a raiz
+antes de compilar. Exemplo no CMD, usando uma instalação x86:
+
+```bat
+set "LETO_OPENSSL_ROOT=C:\OpenSSL-Win32"
+hbmk2 letodbsvc.hbp -rebuild
+hbmk2 letodb.hbp -rebuild
+hbmk2 rddleto.hbp -rebuild
+```
+
+A raiz deve conter `include/openssl` e `lib` com as bibliotecas
+compatíveis com o compilador e a arquitetura escolhidos.
+
 Em builds MinGW de 32 bits, informe tanto o diretório de headers quanto o de
 bibliotecas da mesma instalação OpenSSL x86 ao compilar o RDD e a aplicação:
 

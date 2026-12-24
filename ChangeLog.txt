@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-24 21:03 UTC+0000 Itamar Lins
+  * letodbsvc.hbp, letodb.hbp, rddleto.hbp, docs/transporte-tls.md
+    ! Accept LETO_OPENSSL_ROOT for OpenSSL include and library paths.
+      Update the service build's minimum OpenSSL version.
+
+2026-12-24 21:01 UTC+0000 Itamar Lins
+  * source/server/server.prg
+    + Print an English shutdown request confirmation or failure in the console.
+    ! Use a clear message when the server has stopped.
+
 2026-12-24 17:12 UTC+0000 Itamar Lins
   * include/letotls.h, docs/transporte-tls.md
     ! Require GCC 14 or newer for Windows MinGW GCC TLS builds.
