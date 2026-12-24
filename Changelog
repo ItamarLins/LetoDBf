@@ -4,6 +4,11 @@
    2002-12-01 23:12 UTC+0100 Foo Bar <foo.bar@foobar.org>
 */
 
+2026-12-24 10:32 UTC-0300 Itamar Lins (itamarlins@gmail.com)
+  * Readme.txt
+  * README.md
+    * Use .letodb-tmp in the TMPDIR examples.
+
 2026-12-24 10:31 UTC-0300 Itamar Lins (itamarlins@gmail.com)
   * Readme.txt
   * README.md

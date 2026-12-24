@@ -1995,13 +1995,13 @@ server process to an existing private directory inside DataPath.
 For example, if DataPath is /srv/letodb/data, create the directory as the
 service user (or assign ownership to that user):
 
-    mkdir -p /srv/letodb/data/mytemp_dir_into_datapath
-    chmod 700 /srv/letodb/data/mytemp_dir_into_datapath
+    mkdir -p /srv/letodb/data/.letodb-tmp
+    chmod 700 /srv/letodb/data/.letodb-tmp
 
 Add a systemd service drop-in with the actual absolute DataPath:
 
     [Service]
-    Environment=TMPDIR=/srv/letodb/data/mytemp_dir_into_datapath
+    Environment=TMPDIR=/srv/letodb/data/.letodb-tmp
 
 For a user service, use `systemctl --user edit letodb.service`, then
 `systemctl --user daemon-reload` and `systemctl --user restart letodb.service`.
