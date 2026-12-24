@@ -2,6 +2,10 @@
 #define LETO_TLS_H_
 
 #if defined( LETO_TLS )
+#include <openssl/opensslv.h>
+#if OPENSSL_VERSION_NUMBER < 0x30500000L
+#error LetoDBf requires OpenSSL 3.5 or newer. Update the OpenSSL headers and libraries.
+#endif
 #include "hbsocket.h"
 #include <stdlib.h>
 #include <string.h>

@@ -4,6 +4,12 @@
    2002-12-01 23:12 UTC+0100 Foo Bar <foo.bar@foobar.org>
 */
 
+2026-12-24 16:49 UTC+0000 Itamar Lins
+  * include/letotls.h, source/common/letotls.c, letodb.hbp, rddleto.hbp
+    ! Require OpenSSL 3.5 or newer and use SSL_SESSION_get_time_ex.
+  * docs/transporte-tls.md
+    ; Document the minimum OpenSSL version and matching libraries.
+
 2026-12-24 16:36 UTC+0000 Itamar Lins
   * source/server/letofunc.c, source/common/letotls.c
     ! Include Winsock before Windows headers for MinGW builds.

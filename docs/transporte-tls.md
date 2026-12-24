@@ -2,8 +2,10 @@
 
 As compilações pelos arquivos `.hbp` usam TLS 1.3 com
 ChaCha20-Poly1305 por padrão. É necessário instalar os cabeçalhos e as
-bibliotecas do OpenSSL 1.1.1 ou superior. Recomenda-se uma versão
-mantida do OpenSSL. Ao vincular uma aplicação à biblioteca estática
+bibliotecas do OpenSSL 3.5 ou superior. O OpenSSL 3.5 LTS é a versão
+mínima suportada neste fork. Versões anteriores geram erro de compilação.
+Use headers e bibliotecas da mesma instalação e arquitetura.
+Ao vincular uma aplicação à biblioteca estática
 RDD/C API, inclua também `ssl` e `crypto` nas bibliotecas do projeto.
 
 ## Configuração

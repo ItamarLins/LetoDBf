@@ -456,7 +456,7 @@ static STACK_OF( X509 ) * leto_tlsOfferTicket( SSL * ssl, const char * host, uns
       LETO_TLS_TICKET * ticket = &s_tickets[ i ];
       if( ticket->session && ticket->port == port && ! strcmp( ticket->host, host ) )
       {
-         time_t created = ( time_t ) SSL_SESSION_get_time( ticket->session );
+         time_t created = SSL_SESSION_get_time_ex( ticket->session );
          long lifetime = SSL_SESSION_get_timeout( ticket->session );
          time_t now = time( NULL );
          if( now >= created && now - created < lifetime && SSL_SESSION_is_resumable( ticket->session ) )
