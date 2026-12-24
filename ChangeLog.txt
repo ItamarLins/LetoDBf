@@ -67,7 +67,7 @@
       Add a TLS test for concurrent indexed reads and updates during a close.
       SQL paths that open work areas may still wait on the legacy gate.
 
-2026-12-24 12:03 UTC-0300 Codex
+2026-12-24 12:03 UTC-0300 Itamar Lins
   * include/letocloseareas.h
   * source/client/leto1.c
   * source/server/letofunc.c
