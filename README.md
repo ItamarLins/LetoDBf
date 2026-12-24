@@ -16,7 +16,7 @@ directory inside `DataPath`. For a systemd service, add a drop-in such as:
 
 ```ini
 [Service]
-Environment=TMPDIR=/srv/letodb/data/.letodb-tmp
+Environment=TMPDIR=/srv/letodb/data/mytemp_dir_into_datapath
 ```
 
 Create the directory with mode 0700 and ownership of the service user,
