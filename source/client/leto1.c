@@ -72,7 +72,12 @@ typedef struct
 static HB_USHORT s_uiRddCount = 0;
 static HB_USHORT s_uiRddIdLETO = ( HB_USHORT ) -1;
 static RDDFUNCS  s_letoSuper;
-static HB_BYTE   s_bTableType = DB_DBF_STD;
+/* The type requested for the next work area belongs to the calling thread. */
+static HB_TSD_NEW( s_tableType, sizeof( HB_BYTE ), NULL, NULL );
+static HB_BYTE * leto_TableType( void )
+{
+   return ( HB_BYTE * ) hb_stackGetTSD( &s_tableType );
+}
 
 static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea );
 static HB_BOOL leto_HasIndexedTransUpdates( LETOTABLE * pTable );
@@ -451,9 +456,9 @@ static void leto_CreateKeyExpr( LETOAREAP pArea, LETOTAGINFO * pTagInfo, PHB_ITE
       pTagInfo->uiFieldTag = hb_rddFieldExpIndex( ( AREAP ) pArea, pTagInfo->KeyExpr );
       if( pKeyExp )
          ( ( LETOTAGEXTRAINFO * ) pTagInfo->pExtra )->pKeyItem = hb_itemNew( pKeyExp );
-      else
+      else if( ! pTagInfo->uiFieldTag )
       {
-         /* Compilation can call into the VM. */
+         /* Compilation can call into the VM. Field keys use direct access. */
          leto_mtxEnsureExclusive();
          if( SELF_COMPILE( ( AREAP ) pArea, pTagInfo->KeyExpr ) != HB_FAILURE )
          {
@@ -3027,6 +3032,15 @@ static HB_BOOL leto_AreaRegBusy( LETOCONNECTION * pConn, HB_USHORT uiArea, const
    return found;
 }
 
+static HB_USHORT leto_AreaRegNext( void )
+{
+   HB_USHORT area;
+   hb_threadEnterCriticalSectionGC( &s_areaRegMutex );
+   area = ++s_uiVirtArea < 2000 ? ( s_uiVirtArea = 2001 ) : s_uiVirtArea;
+   hb_threadLeaveCriticalSection( &s_areaRegMutex );
+   return area;
+}
+
 static void leto_AreaRegAdd( LETOCONNECTION * pConn, HB_USHORT uiArea, const char * szAlias, void * pTable )
 {
    int i;
@@ -3269,7 +3283,7 @@ static HB_ERRCODE letoCreate( LETOAREAP pArea, LPDBOPENINFO pCreateInfo )
       if( leto_AreaRegBusy( pConnection, uiSendArea, szSendAlias ) )
       {
          do
-            uiSendArea = ++s_uiVirtArea < 2000 ? ( s_uiVirtArea = 2001 ) : s_uiVirtArea;
+            uiSendArea = leto_AreaRegNext();
          while( leto_AreaRegBusy( pConnection, uiSendArea, NULL ) );
          hb_snprintf( szSendAlias + HB_MIN( strlen( szSendAlias ), HB_RDD_MAX_ALIAS_LEN - 7 ), 8, "_%05u", ( unsigned int ) uiSendArea );
       }
@@ -3814,11 +3828,11 @@ static HB_ERRCODE letoNewArea( LETOAREAP pArea )
 
    if( SUPER_NEW( ( AREAP ) pArea ) == HB_SUCCESS )
    {
-      if( s_bTableType == DB_DBF_SQL )
+      if( *leto_TableType() == DB_DBF_SQL )
          pArea->area.uiMaxFieldNameLength = HB_SYMBOL_NAME_LEN;
       else
          pArea->area.uiMaxFieldNameLength = 10;
-      s_bTableType = DB_DBF_STD;  /* reset to standard for next usage */
+      *leto_TableType() = DB_DBF_STD;  /* reset to standard for next usage */
    }
    return HB_SUCCESS;
 }
@@ -3829,7 +3843,8 @@ static void leto_OrdKeyExpr( LETOAREAP pArea, LETOTABLE * pTable )
 
    while( pTagInfo )
    {
-      if( ! pTagInfo->pExtra || ! ( ( LETOTAGEXTRAINFO * ) pTagInfo->pExtra )->pKeyItem )
+      if( ! pTagInfo->pExtra || ( ! pTagInfo->uiFieldTag &&
+          ! ( ( LETOTAGEXTRAINFO * ) pTagInfo->pExtra )->pKeyItem ) )
          leto_CreateKeyExpr( pArea, pTagInfo, NULL );
 #if 0  /* temporary outcommented */
       ScanIndexFields( pArea, pTagInfo );
@@ -3874,7 +3889,7 @@ static HB_ERRCODE letoOpen( LETOAREAP pArea, LPDBOPENINFO pOpenInfo )
    if( leto_AreaRegBusy( pConnection, uiSendArea, szSendAlias ) )
    {
       do
-         uiSendArea = ++s_uiVirtArea < 2000 ? ( s_uiVirtArea = 2001 ) : s_uiVirtArea;
+         uiSendArea = leto_AreaRegNext();
       while( leto_AreaRegBusy( pConnection, uiSendArea, NULL ) );
       hb_snprintf( szSendAlias + HB_MIN( strlen( szSendAlias ), HB_RDD_MAX_ALIAS_LEN - 7 ), 8, "_%05u", ( unsigned int ) uiSendArea );
    }
@@ -5328,7 +5343,8 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
          if( pArea->lpdbPendingRel )
             leto_ForceRel( ( AREAP ) pArea );
 
-         if( ! pArea->area.fEof && pTagInfo && ( ( LETOTAGEXTRAINFO * ) pTagInfo->pExtra )->pKeyItem )
+         if( ! pArea->area.fEof && pTagInfo && pTagInfo->pExtra &&
+             ( pTagInfo->uiFieldTag || ( ( LETOTAGEXTRAINFO * ) pTagInfo->pExtra )->pKeyItem ) )
          {
             PHB_ITEM pItem = leto_KeyEval( pArea, pTagInfo );
 
@@ -6887,7 +6903,7 @@ static HB_ERRCODE letoRddInfo( LPRDDNODE pRDD, HB_USHORT uiIndex, HB_ULONG ulCon
                hb_itemPutNI( pItem, atoi( leto_firstchar( pConnection ) ) );
 
                if( hb_itemGetNI( pItem ) == ( int ) DB_DBF_SQL )
-                  s_bTableType = DB_DBF_SQL;
+                  *leto_TableType() = DB_DBF_SQL;
             }
             else
                hb_itemPutNI( pItem, 0 );
@@ -7412,10 +7428,8 @@ static HB_ERRCODE w_letoSkipRaw( AREAP area, HB_LONG param )
 static HB_ERRCODE w_letoAddField( AREAP area, LPDBFIELDINFO param )
 {
    HB_ERRCODE r;
-   leto_mtxLock();
    r = letoAddField( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoAddField", 0, r, NULL );
-   leto_mtxUnlock();
    return r;
 }
 
@@ -7452,10 +7466,10 @@ static HB_ERRCODE w_letoDeleted( AREAP area, HB_BOOL * param )
 static HB_ERRCODE w_letoFieldInfo( AREAP area, HB_USHORT p1, HB_USHORT p2, PHB_ITEM p3 )
 {
    HB_ERRCODE r;
-   leto_mtxLock();
+   leto_LockArea( area );
    r = letoFieldInfo( ( LETOAREAP ) area, p1, p2, p3 );
    leto_TraceRdd( "letoFieldInfo", p2, r, p3 );
-   leto_mtxUnlock();
+   if( leto_UnlockArea( area ) && r == HB_SUCCESS ) r = HB_FAILURE;
    return r;
 }
 
@@ -7602,9 +7616,13 @@ static HB_ERRCODE w_letoRecId( AREAP area, PHB_ITEM param )
 
 static HB_ERRCODE w_letoClose( AREAP area )
 {
+   LETOAREAP pArea = ( LETOAREAP ) area;
    HB_ERRCODE r;
-   leto_mtxLock();
-   r = letoClose( ( LETOAREAP ) area );
+   leto_LockArea( area );
+   if( pArea->lpdbPendingRel || pArea->area.lpdbRelations ||
+       ( pArea->pTable && pArea->pTable->uiUpdated ) )
+      leto_mtxEnsureExclusive();
+   r = letoClose( pArea );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoClose", 0, r, NULL );
    leto_mtxUnlock();
    return r;
@@ -7633,18 +7651,55 @@ static HB_ERRCODE w_letoInfo( AREAP area, HB_USHORT index, PHB_ITEM param )
 static HB_ERRCODE w_letoNewArea( AREAP area )
 {
    HB_ERRCODE r;
-   leto_mtxLock();
    r = letoNewArea( ( LETOAREAP ) area );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoNewArea", 0, r, NULL );
-   leto_mtxUnlock();
    return r;
+}
+
+/* Match only an already selected endpoint. Parsing or resolving a different
+   endpoint can change the default connection and requires the exclusive gate. */
+static HB_BOOL leto_CurrentPath( LETOCONNECTION * connection, const char * path )
+{
+   const char * names[ 2 ];
+   int i;
+   char prefix[ 112 ];
+   if( ! path || strncmp( path, "//", 2 ) )
+      return HB_TRUE;
+   names[ 0 ] = connection->pAddr;
+   names[ 1 ] = connection->pAddrDNS;
+   for( i = 0; i < 2; ++i )
+   {
+      if( names[ i ] && strlen( names[ i ] ) < 96 )
+      {
+         hb_snprintf( prefix, sizeof( prefix ), "//%s:%d/", names[ i ], connection->iPort );
+         if( ! strncmp( path, prefix, strlen( prefix ) ) )
+            return HB_TRUE;
+         if( connection->iPort == LETO_DEFAULT_PORT )
+         {
+            hb_snprintf( prefix, sizeof( prefix ), "//%s/", names[ i ] );
+            if( ! strncmp( path, prefix, strlen( prefix ) ) )
+               return HB_TRUE;
+         }
+      }
+   }
+   return HB_FALSE;
 }
 
 static HB_ERRCODE w_letoOpen( AREAP area, LPDBOPENINFO param )
 {
    HB_ERRCODE r;
-   leto_mtxLock();
-   r = letoOpen( ( LETOAREAP ) area, param );
+   DBOPENINFO local = *param;
+   LETOCONNECTION * connection;
+
+   leto_mtxLockCurrent();
+   connection = letoGetCurrConn();
+   if( connection && ! connection->fTryOtherConn &&
+       leto_CurrentPath( connection, param->abName ) &&
+       ( ! param->ulConnection || param->ulConnection == connection->iConnection + 1 ) )
+      local.ulConnection = connection->iConnection + 1;
+   else
+      leto_mtxEnsureExclusive();
+   r = letoOpen( ( LETOAREAP ) area, &local );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoOpen", 0, r, NULL );
    leto_mtxUnlock();
    return r;
@@ -7653,20 +7708,16 @@ static HB_ERRCODE w_letoOpen( AREAP area, LPDBOPENINFO param )
 static HB_ERRCODE w_letoStructSize( AREAP area, HB_USHORT * param )
 {
    HB_ERRCODE r;
-   leto_mtxLock();
    r = letoStructSize( ( LETOAREAP ) area, param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoStructSize", 0, r, NULL );
-   leto_mtxUnlock();
    return r;
 }
 
 static HB_ERRCODE w_letoSysName( AREAP area, char * param )
 {
    HB_ERRCODE r;
-   leto_mtxLock();
    r = letoSysName( ( LETOAREAP ) area, ( HB_BYTE * ) param );
    if( r != HB_SUCCESS ) leto_TraceRdd( "letoSysName", 0, r, NULL );
-   leto_mtxUnlock();
    return r;
 }
 
@@ -8248,7 +8299,7 @@ static void leto_SqlReleaseAreas( LETOCONNECTION * pConnection )
 HB_FUNC( LETO_SQLCANJOIN )
 {
    LETOCONNECTION * pConnection;
-   leto_mtxLock();
+   leto_mtxLockCurrent();
    pConnection = letoGetCurrConn();
    hb_retl( pConnection && pConnection->fTransActive &&
             pConnection->pTransOwner == leto_SqlStack() &&
@@ -8256,12 +8307,14 @@ HB_FUNC( LETO_SQLCANJOIN )
    leto_mtxUnlock();
 }
 
+static void leto_LockTransArea( void );
+
 HB_FUNC( LETO_SQLRETAINAREA )
 {
    LETOAREAP pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
    const char * szKey = hb_parc( 1 );
    HB_BOOL fResult = HB_FALSE;
-   leto_mtxLock();
+   leto_LockTransArea();
    if( szKey && *szKey && leto_CheckArea( pArea ) && pArea->pTable )
    {
       LETOCONNECTION * pConnection = letoGetConnPool( pArea->pTable->uiConnection );
@@ -8287,7 +8340,7 @@ HB_FUNC( LETO_SQLFINDAREA )
    PHB_ITEM pUsed = hb_param( 3, HB_IT_ARRAY );
    LETOCONNECTION * pConnection;
    int iArea = 0;
-   leto_mtxLock();
+   leto_mtxLockCurrent();
    pConnection = letoGetCurrConn();
    if( szKey && pConnection && pConnection->fTransActive &&
        pConnection->pTransOwner == leto_SqlStack() )
@@ -8322,7 +8375,7 @@ HB_FUNC( LETO_SQLAREAHASAPPENDS )
 {
    LETOAREAP pArea;
    HB_BOOL fFound = HB_FALSE;
-   leto_mtxLock();
+   leto_LockTransArea();
    pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
    if( leto_CheckArea( pArea ) && pArea->pTable )
    {
@@ -8351,7 +8404,7 @@ HB_FUNC( LETO_SQLAREAHASAPPENDS )
 HB_FUNC( LETO_SQLMARKROLLBACK )
 {
    LETOAREAP pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
-   leto_mtxLock();
+   leto_LockTransArea();
    if( leto_CheckArea( pArea ) && pArea->pTable )
    {
       LETOCONNECTION * pConnection = letoGetConnPool( pArea->pTable->uiConnection );
@@ -8408,10 +8461,20 @@ static void leto_TxGuardEnd( LETOCONNECTION * pConnection )
    }
 }
 
+/* Transaction entry points operate on the selected LETO connection. */
+static void leto_LockTransArea( void )
+{
+   AREAP area = hb_rddGetCurrentWorkAreaPointer();
+   if( leto_CheckArea( ( LETOAREAP ) area ) && ( ( LETOAREAP ) area )->pTable )
+      leto_LockArea( area );
+   else
+      leto_mtxLockCurrent();
+}
+
 static void LETO_BEGINTRANSACTION_impl( void );
 HB_FUNC( LETO_BEGINTRANSACTION )
 {
-   leto_mtxLock();
+   leto_LockTransArea();
    LETO_BEGINTRANSACTION_impl();
    leto_TraceFn( "leto_begintransaction" );
    leto_mtxUnlock();
@@ -8575,7 +8638,7 @@ HB_FUNC( LETO_ROLLBACK )
 {
    LETOCONNECTION * pConnection;
    int iOldArea;
-   leto_mtxLock();
+   leto_LockTransArea();
    pConnection = leto_TransAnchor( &iOldArea );
    if( pConnection && pConnection->fTransActive && pConnection->pTransOwner != leto_SqlStack() )
       hb_retl( HB_FALSE );
@@ -8639,7 +8702,7 @@ HB_FUNC( LETO_COMMITTRANSACTION )
 {
    LETOCONNECTION * pConnection;
    int iOldArea;
-   leto_mtxLock();
+   leto_LockTransArea();
    pConnection = leto_TransAnchor( &iOldArea );
    if( pConnection && ( pConnection->fSqlRollbackOnly ||
        ( pConnection->fTransActive && pConnection->pTransOwner != leto_SqlStack() ) ) )
@@ -8781,7 +8844,7 @@ static void LETO_COMMITTRANSACTION_impl( void )
 static void LETO_INTRANSACTION_impl( void );
 HB_FUNC( LETO_INTRANSACTION )
 {
-   leto_mtxLock();
+   leto_LockTransArea();
    LETO_INTRANSACTION_impl();
    leto_TraceFn( "leto_intransaction" );
    leto_mtxUnlock();
@@ -8832,7 +8895,7 @@ HB_FUNC( LETO_TABLEIDENTITY )
 HB_FUNC( LETO_CONNECTIONINTRANSACTION )
 {
    LETOCONNECTION * pConnection;
-   leto_mtxLock();
+   leto_mtxLockCurrent();
    pConnection = letoGetCurrConn();
    hb_retl( pConnection && pConnection->fTransActive );
    leto_mtxUnlock();

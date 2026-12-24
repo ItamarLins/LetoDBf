@@ -1422,7 +1422,11 @@ static void LETO_SETCONNECTLOOKUP_impl( void )
 static void LETO_SETCURRENTCONNECTION_impl( void );
 HB_FUNC( LETO_SETCURRENTCONNECTION )
 {
-   leto_mtxLock();
+   /* Without an address this only reads the calling thread's selection. */
+   if( ! hb_parclen( 1 ) )
+      leto_mtxLockCurrent();
+   else
+      leto_mtxLock();
    LETO_SETCURRENTCONNECTION_impl();
    leto_TraceFn( "leto_setcurrentconnection" );
    leto_mtxUnlock();

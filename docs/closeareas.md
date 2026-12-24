@@ -23,11 +23,12 @@ areas. Independent connections can continue indexed RDD reads and updates. Conne
 with the same numeric ID in separate thread-local pools remain independent.
 The area registry uses a short separate lock. An ambiguous response requires
 exclusive connection teardown, which can briefly delay other operations.
-Normal `DbCloseArea()` and SQL execution remain unchanged. SQL integration
-still uses global gates for opening and some metadata operations. SQL queries
-and updates that open work areas can therefore wait for an active batch.
-Integration requires an explicit change at the point where the SQL implementation owns
-and releases its temporary areas. Do not pass areas still in use by SQL or
+Normal SQL operations on an already selected connection can open and close
+areas and run transactions while another connection closes a batch. Opening an
+unknown endpoint, retrying on another connection, compiling complex index
+expressions, and invoking application callbacks can still require the exclusive
+gate. SQL integration of batch closing requires an explicit change at the point
+where SQL owns and releases its temporary areas. Do not pass areas still in use by SQL or
 application code.
 
 The disposable Linux TLS test is `tests/run_closeareas.py`. It accepts paths
@@ -38,5 +39,5 @@ the connection and disconnects after the workers finish.
 
 The TLS overlap test is `tests/run_closeareas_parallel.py`. Pass a server
 executable and a client built from `tests/test_closeareas_parallel.prg`.
-It delays one connection and checks that an indexed seek and update on another
-finish before the batch close returns.
+It delays one connection and checks a SQL JOIN, transactional UPDATE, and
+indexed RDD seek and update on another before the batch close returns.

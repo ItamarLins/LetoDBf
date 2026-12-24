@@ -3,7 +3,7 @@ REQUEST LETO
 STATIC s_ready, s_go, s_started, s_done, s_slow
 
 PROCEDURE Main( cDirect, cSlow )
-   LOCAL worker, result, message, started, elapsed, overlapped, ok := .F.
+   LOCAL worker, result, message, started, elapsed, overlapped, ok := .F., rows, err, affected
    IF Empty( cDirect ) .OR. Empty( cSlow )
       ErrorLevel( 2 )
       RETURN
@@ -25,6 +25,12 @@ PROCEDURE Main( cDirect, cSlow )
       dbCommit()
       ordCreate( "//" + cDirect + "/parallel.cdx", "ID", "ID", {|| DIRECT->ID } )
       dbGoTop()
+      dbCreate( "//" + cDirect + "/parallel2.dbf", { { "ID", "N", 8, 0 } }, "LETO" )
+      dbUseArea( .T., "LETO", "//" + cDirect + "/parallel2.dbf", "SECOND", .T. )
+      dbAppend()
+      SECOND->ID := 42
+      dbCommit()
+      dbCloseArea()
       worker := hb_threadStart( @SlowWorker() )
       IF ! hb_mutexSubscribe( s_ready, 30, @message ) .OR. ! message
          BREAK
@@ -36,11 +42,18 @@ PROCEDURE Main( cDirect, cSlow )
       started := hb_MilliSeconds()
       hb_mutexSubscribe( hb_mutexCreate(), 0.08, @message )
       started := hb_MilliSeconds()
-      DIRECT->( dbSeek( 42 ) )
-      IF DIRECT->ID != 42 .OR. ! DIRECT->( dbRLock() )
+      rows := leto_SQLQuery( "SELECT a.ID FROM parallel a INNER JOIN parallel2 b ON a.ID=b.ID WHERE a.ID=42", NIL, @err )
+      IF ValType( rows ) != "A" .OR. Len( rows ) != 1 .OR. rows[ 1, 1 ] != 42
          BREAK
       ENDIF
-      DIRECT->ID := 43
+      IF leto_SQLExec( "UPDATE parallel SET ID=43 WHERE ID=42", NIL, @err, @affected ) != 1 .OR. affected != 1
+         BREAK
+      ENDIF
+      DIRECT->( dbSeek( 43 ) )
+      IF DIRECT->ID != 43 .OR. ! DIRECT->( dbRLock() )
+         BREAK
+      ENDIF
+      DIRECT->ID := 44
       DIRECT->( dbCommit() )
       DIRECT->( dbUnlock() )
       elapsed := ( hb_MilliSeconds() - started + 86400000 ) % 86400000
@@ -50,7 +63,7 @@ PROCEDURE Main( cDirect, cSlow )
       ENDIF
       hb_threadJoin( worker, @result )
       ok := overlapped .AND. result == .T. .AND. elapsed < 350
-      OutStd( "Direct seek/update: " + hb_ntos( elapsed ) + " ms; overlapped: " + hb_ValToStr( overlapped ) + hb_eol() )
+      OutStd( "SQL SELECT/UPDATE + RDD seek/update: " + hb_ntos( elapsed ) + " ms; overlapped: " + hb_ValToStr( overlapped ) + hb_eol() )
    RECOVER
       ok := .F.
    END SEQUENCE

@@ -4,6 +4,17 @@
    2002-12-01 23:12 UTC+0100 Foo Bar <foo.bar@foobar.org>
 */
 
+2026-12-24 13:30 UTC-0300 Codex
+  * source/client/leto1.c
+  * source/client/letocl.c
+  * source/client/letomgmn.c
+  * tests/test_closeareas_parallel.prg
+  * docs/closeareas.md
+    ! Scope SQL metadata, transaction operations and opening on the selected
+      connection. Keep exclusive handling for other endpoints, callbacks
+      and complex index expressions. Keep the next table type per thread.
+      Test a SQL JOIN and UPDATE during a delayed close.
+
 2026-12-24 12:30 UTC-0300 Codex
   * source/client/letocl.c
   * source/client/leto1.c
