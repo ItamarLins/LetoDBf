@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-24 22:33 UTC-0300 Itamar Lins
+  * source/common/letotls.c
+    ! Read LETO_TLS_CA through Harbour to support hb_SetEnv() in client
+      applications. Preserve the CA path while creating and caching TLS contexts.
+
 2026-12-24 18:17 UTC-0300 Itamar Lins
   * letodbsvc.hbp, letodb.hbp, rddleto.hbp
     ! Search the OpenSSL include root after Zig's system headers to avoid

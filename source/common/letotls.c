@@ -226,7 +226,7 @@ static int leto_tlsHandshake( SSL * ssl, HB_SOCKET socket, int server, int timeo
    return result;
 }
 
-static SSL_CTX * leto_tlsContextCreate( int server )
+static SSL_CTX * leto_tlsContextCreate( int server, const char * caPath )
 {
    SSL_CTX * ctx = SSL_CTX_new( server ? TLS_server_method() : TLS_client_method() );
    if( ! ctx )
@@ -253,7 +253,7 @@ static SSL_CTX * leto_tlsContextCreate( int server )
    }
    else
    {
-      const char * ca = getenv( "LETO_TLS_CA" );
+      const char * ca = caPath;
       SSL_CTX_set_verify( ctx, SSL_VERIFY_PEER, NULL );
       if( ! SSL_CTX_set_max_early_data( ctx, 0 ) )
          goto fail;
@@ -300,16 +300,15 @@ static int leto_tlsSameFile( const struct stat * a, const struct stat * b )
  * System trust stores are loaded per connection because their paths and
  * contents are controlled outside LetoDBf.
  */
-static SSL_CTX * leto_tlsContext( int server )
+static SSL_CTX * leto_tlsContextFiles( int server, const char * first )
 {
-   const char * first = getenv( server ? "LETO_TLS_CERT" : "LETO_TLS_CA" );
    const char * second = server ? getenv( "LETO_TLS_KEY" ) : NULL;
    LETO_TLS_CONTEXT_CACHE * cache;
    struct stat firstStat, secondStat, checkFirst, checkSecond;
    SSL_CTX * result = NULL;
 
    if( ! first || ! *first || ( server && ( ! second || ! *second ) ) )
-      return leto_tlsContextCreate( server );
+      return leto_tlsContextCreate( server, first );
    if( ! CRYPTO_THREAD_run_once( &s_contextOnce, leto_tlsContextInit ) ||
        ! s_contextLock || ! CRYPTO_THREAD_write_lock( s_contextLock ) )
       return NULL;
@@ -338,7 +337,7 @@ invalidate:
 
    if( stat( first, &firstStat ) != 0 || ( server && stat( second, &secondStat ) != 0 ) )
       goto done;
-   result = leto_tlsContextCreate( server );
+   result = leto_tlsContextCreate( server, first );
    if( ! result )
       goto done;
    if( stat( first, &checkFirst ) != 0 || ! leto_tlsSameFile( &firstStat, &checkFirst ) ||
@@ -361,6 +360,21 @@ invalidate:
 done:
    CRYPTO_THREAD_unlock( s_contextLock );
    return result;
+}
+
+static SSL_CTX * leto_tlsContext( int server )
+{
+   SSL_CTX * ctx;
+   char * ca;
+
+   if( server )
+      return leto_tlsContextFiles( 1, getenv( "LETO_TLS_CERT" ) );
+
+   ca = hb_getenv( "LETO_TLS_CA" );
+   ctx = leto_tlsContextFiles( 0, ca );
+   if( ca )
+      hb_xfree( ca );
+   return ctx;
 }
 
 /* Cache one unused ticket per endpoint. A resumed handshake does not send
