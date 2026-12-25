@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-25 19:41 UTC-0300  Itamar Lins
+  * source/server/leto_2.c
+    ! Mark bCompressed volatile in thread2() to address the compiler's
+      -Wclobbered warning around setjmp/longjmp. Linux build passed.
+
 2026-12-25 19:15 UTC-0300  Itamar Lins
   * include/leto_std.ch
     ! Give COUNT, SUM and AVERAGE separate temporary variables per thread
