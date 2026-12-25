@@ -9328,6 +9328,8 @@ static void LETO_DBEVAL_impl( void )
    HB_ULONG  ulLastRecNo = 0;
    char *    szBlock = NULL;
    char *    szForOpt = NULL, * szWhileOpt = NULL;
+   char *    szForAlias = NULL, * szWhileAlias = NULL;
+   const char * szForOriginal = szFor, * szWhileOriginal = szWhile;
    PHB_ITEM  pForVar = NULL, pWhileVar = NULL;
 
    HB_TRACE( HB_TR_DEBUG, ( "LETO_DBEVAL(%s, %s, %s, %ld, %ld, %d, %d, %d)",  szBlk, szFor, szWhile,
@@ -9381,6 +9383,12 @@ static void LETO_DBEVAL_impl( void )
 
       if( fOptimized && ( szFor || szWhile || szJoin ) )
       {
+         /* Expressions sent to a shared connection must use the server's
+            aliases for this thread, including the preliminary validation. */
+         if( szFor && ( szForAlias = leto_ServerExpr( szFor ) ) != NULL )
+            szFor = szForAlias;
+         if( szWhile && ( szWhileAlias = leto_ServerExpr( szWhile ) ) != NULL )
+            szWhile = szWhileAlias;
          if( hb_setGetForceOpt() )
          {
             /* test for memvar in FOR/ WHILE expressions */
@@ -9413,6 +9421,11 @@ static void LETO_DBEVAL_impl( void )
             if( szWhileOpt )
                szWhile = szWhileOpt;
          }
+      }
+      if( ! fOptimized )
+      {
+         szFor = szForOriginal;
+         szWhile = szWhileOriginal;
       }
    }
 
@@ -9858,6 +9871,10 @@ static void LETO_DBEVAL_impl( void )
    }
    if( szBlock )
       hb_xfree( szBlock );
+   if( szForAlias )
+      hb_xfree( szForAlias );
+   if( szWhileAlias )
+      hb_xfree( szWhileAlias );
    hb_itemRelease( pRefresh );
 }
 

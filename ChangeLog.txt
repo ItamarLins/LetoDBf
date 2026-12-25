@@ -3,6 +3,21 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-25 19:15 UTC-0300  Itamar Lins
+  * include/leto_std.ch
+    ! Give COUNT, SUM and AVERAGE separate temporary variables per thread
+      when threads share a connection. Recompile applications using these
+      commands to pick up the change.
+  * source/client/leto1.c
+    ! Translate aliases in DBEVAL FOR and WHILE expressions to the server's
+      work area aliases before validation and execution.
+  * letodb.hbc
+    ! Link OpenSSL for Zig applications on Windows.
+  * tests/test_mt_mix.prg
+    + Compare COUNT, SUM and AVERAGE in the multithreaded test.
+      Windows TLS validation passed in 22 scenarios with 4 and 8 threads,
+      using both individual and shared connections.
+
 2026-12-25 08:20 UTC  Pritpal Bedi
   * include/letocl.h
   * include/srvleto.h
