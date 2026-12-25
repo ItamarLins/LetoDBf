@@ -3,6 +3,62 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-25 08:20 UTC  Pritpal Bedi
+  * include/letocl.h
+  * include/srvleto.h
+  * source/client/leto1.c
+  * source/client/letocl.c
+  * source/client/letomgmn.c
+  * source/client/letovf.c
+  * source/server/letofunc.c
+  * Readme.txt
+  + tests/test_mt_connection.prg
+  + tests/test_mt_mix.prg
+  + tests/test_mt_tables.prg
+    ! one connection for each thread, continued:
+      ! a thread which did not call LETO_CONNECT() got error LETO/101 on USE.
+        It now gets a connection of its own to the server of the first one,
+        with the same settings. Not if that was opened with user and password.
+      ! hb_dbRequest() of a table detached by another thread crashed: a table
+        keeps its connection in any thread. For this the connections are in one
+        pool of the process again, each owned by a thread.
+      ! a thread that ends closes its connections, except the first one of the
+        application and those with a detached table.
+    + environment LETO_SHARED_POOL=1: all threads use one connection, as with
+      the define LETO_SHARED_POOL, but without another build.
+    * LETO_MUTEX*(): all threads use the first connection, so the owner is the
+      application as before, not the thread.
+    % threads with connections of their own don't stop each other for the
+      evaluation of index keys, codeblocks and the search for a connection.
+    ! threads which share a connection ( LETO_SHARED_POOL ) share no settings:
+      ! SET DELETED changed with LETO_SET() ( so with rddleto.ch ) by a thread
+        reached the others: the server did not note the change, and so did
+        not restore it for the next request with the other setting. Other
+        threads got deleted records. Needs the new server.
+      ! requests which do not carry SET DELETED ( ordKeyNo(), ordKeyCount(),
+        filter, dbEval(), locate, .. ) used the one of the last request. The
+        client tells a change before them.
+      ! SET EXACT in expressions evaluated by the server: the client tells a
+        change before the next request, also if set without LETO_SET().
+        No extra request as long as no expression was sent or nothing changed.
+      ! relation: the child was sent with the workarea number of the
+        application, at the server maybe a table of another thread.
+      ! filter, locate, relation: an alias also used by another thread is
+        replaced by the one the server knows for the table of this thread.
+      ! index key and FOR with the alias of the table ( "X->K" ) were evaluated
+        with the table of the other thread using this alias: wrong or no keys.
+      ! memvars in a filter ( SET FORCEOPT ) with the same name in two threads
+        shared one variable at the server, now one group for each thread.
+      ! after about 63,500 USE of an alias or workarea number in use by another
+        thread the virtual one reached 65535, what Harbour can't use, and the
+        server closed the connection. Now they are used again from 2001.
+    ! leto_DataSendRecv(): the reply was left unread after an error reported by
+      the second socket, and taken as answer for the next request.
+    + tests: connections of threads; threads against DBFCDX, step by step; and
+      threads on the same tables with a check of all records and indexes.
+    ; not changed: with a shared connection and No_Save_WA = 0 threads can't
+      work on the same table at the same time.
+
 2026-12-24 22:46 UTC-0300 Itamar Lins
   * source/server/leto_win.c, docs/transporte-tls.md
     ! Discover TLS certificate and key files from the Windows service
