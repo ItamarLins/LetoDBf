@@ -64,29 +64,39 @@ static TCHAR    s_ServiceDisplayName[ _SERVICE_NAME_LEN ] = _SERVICE_NAME;
 static HB_ULONG s_ulSvcError = 0;
 
 #if defined( LETO_TLS )
-/* SCM does not pass custom environment variables to service processes. */
+/* Resolve the installation directory from the executable, independent of
+ * the service working directory. A bin directory uses its parent as root.
+ */
 static void leto_ServiceTlsFiles( void )
 {
-   TCHAR path[ _SERVICE_NAME_LEN + 64 ];
-   HKEY hKey;
    char cert[ 4096 ], key[ 4096 ];
-   DWORD certSize = sizeof( cert ), keySize = sizeof( key );
-   DWORD certType = 0, keyType = 0;
+   char * slash;
+   DWORD length = GetModuleFileNameA( NULL, cert, sizeof( cert ) );
+   size_t prefix;
+   DWORD attributes;
 
-   lstrcpy( path, TEXT( "SYSTEM\\CurrentControlSet\\Services\\" ) );
-   lstrcat( path, s_ServiceName );
-   lstrcat( path, TEXT( "\\Parameters" ) );
-   if( RegOpenKeyEx( HKEY_LOCAL_MACHINE, path, 0, KEY_QUERY_VALUE, &hKey ) != ERROR_SUCCESS )
+   if( ! length || length >= sizeof( cert ) )
       return;
-   if( RegQueryValueExA( hKey, "TlsCertificate", NULL, &certType,
-                         ( BYTE * ) cert, &certSize ) == ERROR_SUCCESS &&
-       RegQueryValueExA( hKey, "TlsPrivateKey", NULL, &keyType,
-                         ( BYTE * ) key, &keySize ) == ERROR_SUCCESS &&
-       certType == REG_SZ && keyType == REG_SZ &&
-       certSize > 0 && certSize <= sizeof( cert ) && cert[ certSize - 1 ] == '\0' &&
-       keySize > 0 && keySize <= sizeof( key ) && key[ keySize - 1 ] == '\0' )
-      leto_tlsSetServerFiles( cert, key );
-   RegCloseKey( hKey );
+   slash = strrchr( cert, '\\' );
+   if( ! slash )
+      return;
+   *slash = '\0';
+   slash = strrchr( cert, '\\' );
+   if( slash && lstrcmpiA( slash + 1, "bin" ) == 0 )
+      *slash = '\0';
+   prefix = strlen( cert );
+   if( prefix + sizeof( "\\certs\\server-key.pem" ) > sizeof( key ) )
+      return;
+   strcpy( key, cert );
+   strcat( key, "\\certs\\server-key.pem" );
+   strcat( cert, "\\certs\\servidor.pem" );
+   attributes = GetFileAttributesA( cert );
+   if( attributes == INVALID_FILE_ATTRIBUTES || ( attributes & FILE_ATTRIBUTE_DIRECTORY ) )
+   {
+      cert[ prefix ] = '\0';
+      strcat( cert, "\\certs\\server.pem" );
+   }
+   leto_tlsSetServerFiles( cert, key );
 }
 #endif
 

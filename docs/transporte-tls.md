@@ -23,20 +23,16 @@ O certificado deve corresponder ao nome DNS ou endereço IP utilizado
 pelos clientes, por meio da extensão Subject Alternative Name. Proteja
 a chave privada com permissões restritas.
 
-Para o serviço Windows, configure os caminhos na chave `Parameters` do
-serviço. O serviço lê esses valores ao iniciar. Em PowerShell como administrador,
-ajuste os caminhos para os arquivos existentes e reinicie o serviço.
+No serviço Windows, os arquivos são encontrados automaticamente a partir
+do executável. Se ele estiver em `bin`, a pasta `certs` fica na raiz da
+instalação. Caso contrário, `certs` fica ao lado do executável.
 
-```powershell
-$path = 'HKLM:\SYSTEM\CurrentControlSet\Services\LetoDBf_Service\Parameters'
-New-Item -Path $path -Force | Out-Null
-New-ItemProperty -Path $path -Name TlsCertificate -PropertyType String -Value 'C:\dev\LetoDBf\certs\servidor.pem' -Force | Out-Null
-New-ItemProperty -Path $path -Name TlsPrivateKey -PropertyType String -Value 'C:\dev\LetoDBf\certs\server-key.pem' -Force | Out-Null
-Restart-Service LetoDBf_Service
-```
+- `certs/servidor.pem` ou, na ausência dele, `certs/server.pem`
+- `certs/server-key.pem`
 
-O usuário do serviço precisa ter acesso de leitura aos dois arquivos.
-Os valores se aplicam a builds do serviço com suporte a essa configuração.
+O serviço precisa de acesso de leitura aos arquivos. Com o serviço instalado
+para início automático, a configuração permanece válida após reiniciar o
+Windows. Não é necessário configurar o registro para os caminhos TLS.
 
 No cliente, a cadeia de confiança do OpenSSL é usada por padrão. Para
 uma autoridade certificadora privada, configure o arquivo PEM.

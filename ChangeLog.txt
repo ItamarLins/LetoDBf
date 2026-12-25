@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-24 22:46 UTC-0300 Itamar Lins
+  * source/server/leto_win.c, docs/transporte-tls.md
+    ! Discover TLS certificate and key files from the Windows service
+      executable location. Remove the need for registry configuration.
+      Document the certificate directory and automatic startup behavior.
+
 2026-12-24 22:42 UTC-0300 Itamar Lins
   * source/server/leto_win.c, source/common/letotls.c, include/letotls.h
     ! Load the Windows service TLS certificate and private key paths from
