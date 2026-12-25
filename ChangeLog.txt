@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-24 22:42 UTC-0300 Itamar Lins
+  * source/server/leto_win.c, source/common/letotls.c, include/letotls.h
+    ! Load the Windows service TLS certificate and private key paths from
+      the service Parameters registry key. Report TLS context initialization
+      failures with a clearer diagnostic.
+  * docs/transporte-tls.md
+    ; Document Windows service certificate configuration.
+
 2026-12-24 22:38 UTC-0300 Itamar Lins
   * letodbsvc.hbp, letodb.hbp, rddleto.hbp, docs/transporte-tls.md
     + Resolve the OpenSSL root from HB_WITH_OPENSSL for Windows Zig builds

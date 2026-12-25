@@ -226,7 +226,27 @@ static int leto_tlsHandshake( SSL * ssl, HB_SOCKET socket, int server, int timeo
    return result;
 }
 
-static SSL_CTX * leto_tlsContextCreate( int server, const char * caPath )
+static char s_tlsServerCert[ 4096 ];
+static char s_tlsServerKey[ 4096 ];
+
+int leto_tlsSetServerFiles( const char * cert, const char * key )
+{
+   if( ! cert || ! *cert || ! key || ! *key ||
+       strlen( cert ) >= sizeof( s_tlsServerCert ) ||
+       strlen( key ) >= sizeof( s_tlsServerKey ) )
+      return 0;
+   strcpy( s_tlsServerCert, cert );
+   strcpy( s_tlsServerKey, key );
+   return 1;
+}
+
+static const char * leto_tlsServerFile( int key )
+{
+   const char * path = key ? s_tlsServerKey : s_tlsServerCert;
+   return *path ? path : getenv( key ? "LETO_TLS_KEY" : "LETO_TLS_CERT" );
+}
+
+static SSL_CTX * leto_tlsContextCreate( int server, const char * first, const char * second )
 {
    SSL_CTX * ctx = SSL_CTX_new( server ? TLS_server_method() : TLS_client_method() );
    if( ! ctx )
@@ -238,8 +258,8 @@ static SSL_CTX * leto_tlsContextCreate( int server, const char * caPath )
    if( server )
    {
       static const unsigned char sessionContext[] = "LetoDBf TLS 1";
-      const char * cert = getenv( "LETO_TLS_CERT" );
-      const char * key = getenv( "LETO_TLS_KEY" );
+      const char * cert = first;
+      const char * key = second;
       if( ! cert || ! *cert || ! key || ! *key ||
           ! SSL_CTX_use_certificate_chain_file( ctx, cert ) ||
           ! SSL_CTX_use_PrivateKey_file( ctx, key, SSL_FILETYPE_PEM ) ||
@@ -253,7 +273,7 @@ static SSL_CTX * leto_tlsContextCreate( int server, const char * caPath )
    }
    else
    {
-      const char * ca = caPath;
+      const char * ca = first;
       SSL_CTX_set_verify( ctx, SSL_VERIFY_PEER, NULL );
       if( ! SSL_CTX_set_max_early_data( ctx, 0 ) )
          goto fail;
@@ -300,15 +320,14 @@ static int leto_tlsSameFile( const struct stat * a, const struct stat * b )
  * System trust stores are loaded per connection because their paths and
  * contents are controlled outside LetoDBf.
  */
-static SSL_CTX * leto_tlsContextFiles( int server, const char * first )
+static SSL_CTX * leto_tlsContextFiles( int server, const char * first, const char * second )
 {
-   const char * second = server ? getenv( "LETO_TLS_KEY" ) : NULL;
    LETO_TLS_CONTEXT_CACHE * cache;
    struct stat firstStat, secondStat, checkFirst, checkSecond;
    SSL_CTX * result = NULL;
 
    if( ! first || ! *first || ( server && ( ! second || ! *second ) ) )
-      return leto_tlsContextCreate( server, first );
+      return leto_tlsContextCreate( server, first, second );
    if( ! CRYPTO_THREAD_run_once( &s_contextOnce, leto_tlsContextInit ) ||
        ! s_contextLock || ! CRYPTO_THREAD_write_lock( s_contextLock ) )
       return NULL;
@@ -337,7 +356,7 @@ invalidate:
 
    if( stat( first, &firstStat ) != 0 || ( server && stat( second, &secondStat ) != 0 ) )
       goto done;
-   result = leto_tlsContextCreate( server, first );
+   result = leto_tlsContextCreate( server, first, second );
    if( ! result )
       goto done;
    if( stat( first, &checkFirst ) != 0 || ! leto_tlsSameFile( &firstStat, &checkFirst ) ||
@@ -368,10 +387,11 @@ static SSL_CTX * leto_tlsContext( int server )
    char * ca;
 
    if( server )
-      return leto_tlsContextFiles( 1, getenv( "LETO_TLS_CERT" ) );
+      return leto_tlsContextFiles( 1, leto_tlsServerFile( 0 ), leto_tlsServerFile( 1 ) );
 
+   /* Read through Harbour so hb_SetEnv() changes are visible on Windows. */
    ca = hb_getenv( "LETO_TLS_CA" );
-   ctx = leto_tlsContextFiles( 0, ca );
+   ctx = leto_tlsContextFiles( 0, ca, NULL );
    if( ca )
       hb_xfree( ca );
    return ctx;
@@ -618,12 +638,30 @@ void * leto_tlsAccept( HB_SOCKET socket, int timeout, LETO_TLS_ERROR * error )
    SSL * ssl;
    if( error )
       memset( error, 0, sizeof( *error ) );
+   ERR_clear_error();
    ctx = leto_tlsContext( 1 );
    ssl = ctx ? SSL_new( ctx ) : NULL;
    if( ctx )
       SSL_CTX_free( ctx );
    if( ! ssl )
+   {
+      if( error )
+      {
+         const char * cert = leto_tlsServerFile( 0 );
+         const char * key = leto_tlsServerFile( 1 );
+         error->opensslError = ERR_peek_last_error();
+         hb_strncpy( error->sslState, "TLS context initialization", sizeof( error->sslState ) - 1 );
+         if( ! cert || ! *cert || ! key || ! *key )
+            hb_strncpy( error->opensslText, "Missing server certificate or private key configuration",
+                        sizeof( error->opensslText ) - 1 );
+         else if( error->opensslError )
+            ERR_error_string_n( error->opensslError, error->opensslText, sizeof( error->opensslText ) );
+         else
+            hb_strncpy( error->opensslText, "Cannot load TLS certificate or private key",
+                        sizeof( error->opensslText ) - 1 );
+      }
       return NULL;
+   }
    if( ! leto_tlsSocket( ssl, socket ) ||
        ! leto_tlsHandshake( ssl, socket, 1, timeout > 0 ? timeout : 10000, error ) )
    {

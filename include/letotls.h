@@ -19,6 +19,8 @@
 
 /* TLS is selected for the entire connection. There is no protocol fallback. */
 int leto_tlsEnabled( void );
+/* Optional service configuration, set before starting server workers. */
+int leto_tlsSetServerFiles( const char * cert, const char * key );
 typedef struct
 {
    int sslError;

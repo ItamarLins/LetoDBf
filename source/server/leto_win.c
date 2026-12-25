@@ -50,6 +50,9 @@
 #ifdef __WIN_SERVICE__
 
 #include "srvleto.h"
+#if defined( LETO_TLS )
+#include "letotls.h"
+#endif
 
 #define _SERVICE_NAME          "LetoDBf_Service"
 #define _SERVICE_NAME_LEN      256
@@ -59,6 +62,33 @@ static char     s_ServiceEntryFunc[ HB_SYMBOL_NAME_LEN + 1 ];
 static TCHAR    s_ServiceName[ _SERVICE_NAME_LEN ] = _SERVICE_NAME;
 static TCHAR    s_ServiceDisplayName[ _SERVICE_NAME_LEN ] = _SERVICE_NAME;
 static HB_ULONG s_ulSvcError = 0;
+
+#if defined( LETO_TLS )
+/* SCM does not pass custom environment variables to service processes. */
+static void leto_ServiceTlsFiles( void )
+{
+   TCHAR path[ _SERVICE_NAME_LEN + 64 ];
+   HKEY hKey;
+   char cert[ 4096 ], key[ 4096 ];
+   DWORD certSize = sizeof( cert ), keySize = sizeof( key );
+   DWORD certType = 0, keyType = 0;
+
+   lstrcpy( path, TEXT( "SYSTEM\\CurrentControlSet\\Services\\" ) );
+   lstrcat( path, s_ServiceName );
+   lstrcat( path, TEXT( "\\Parameters" ) );
+   if( RegOpenKeyEx( HKEY_LOCAL_MACHINE, path, 0, KEY_QUERY_VALUE, &hKey ) != ERROR_SUCCESS )
+      return;
+   if( RegQueryValueExA( hKey, "TlsCertificate", NULL, &certType,
+                         ( BYTE * ) cert, &certSize ) == ERROR_SUCCESS &&
+       RegQueryValueExA( hKey, "TlsPrivateKey", NULL, &keyType,
+                         ( BYTE * ) key, &keySize ) == ERROR_SUCCESS &&
+       certType == REG_SZ && keyType == REG_SZ &&
+       certSize > 0 && certSize <= sizeof( cert ) && cert[ certSize - 1 ] == '\0' &&
+       keySize > 0 && keySize <= sizeof( key ) && key[ keySize - 1 ] == '\0' )
+      leto_tlsSetServerFiles( cert, key );
+   RegCloseKey( hKey );
+}
+#endif
 
 extern void leto_SrvShutDown( unsigned int uiWait );
 
@@ -156,6 +186,9 @@ static void WINAPI leto_ServiceMainFunction( DWORD dwArgc, LPTSTR * lpszArgv )
 
       if( pDynSym )
       {
+#if defined( LETO_TLS )
+         leto_ServiceTlsFiles();
+#endif
          leto_SetServiceStatus( SERVICE_RUNNING );
 
          if( hb_vmRequestReenter() )
