@@ -39,7 +39,11 @@ confiança ou o arquivo indicado em `LETO_TLS_CA`. Os comandos de
 administração do servidor também precisam confiar no certificado e
 usar um endereço presente nele.
 
-Para instalações OpenSSL fora dos caminhos padrão, configure a raiz
+No Windows com Zig, os projetos `letodbsvc.hbp`, `letodb.hbp` e
+`rddleto.hbp` usam `LETO_OPENSSL_ROOT` quando definida. Caso contrário,
+derivam a raiz de `HB_WITH_OPENSSL`, que deve apontar para `include`.
+Sem essas variáveis, usam `C:/msys64/clang64`. Para outras instalações,
+configure a raiz
 antes de compilar. Exemplo no CMD, usando uma instalação x86:
 
 ```bat

@@ -1,5 +1,7 @@
 # TLS 1.3 transport requires OpenSSL 3.5 or newer.
 -env:__TLS=yes
+{win&zig&!LETO_OPENSSL_ROOT&HB_WITH_OPENSSL}-env:LETO_OPENSSL_ROOT=${HB_WITH_OPENSSL}/..
+{win&zig&!LETO_OPENSSL_ROOT}-env:LETO_OPENSSL_ROOT=C:/msys64/clang64
 {__TLS&LETO_OPENSSL_ROOT&!zig}-i${LETO_OPENSSL_ROOT}/include
 # Keep Zig's Windows headers ahead of the MSYS2 include directory.
 {__TLS&LETO_OPENSSL_ROOT&zig}-cflag=-idirafter${LETO_OPENSSL_ROOT}/include
