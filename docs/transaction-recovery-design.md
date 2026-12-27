@@ -230,3 +230,17 @@ DBF, memo e índices, além de testar suas operações reais.
 The pending-append test verifies that navigation on conditional, unique
 and custom CDX orders is rejected while transaction updates are pending. The TLS test
 passed. These orders remain unsupported for pending transaction navigation.
+
+## Windows recovery ownership validation
+
+Seven isolated NTFS scenarios passed with TLS. The test verifies rejection
+of incompatible settings and conflicting server ownership, then checks that
+recovery can start after the previous owner releases the directory.
+The Windows run sampled a peak guest CPU of 43% and at least 3357 MiB of
+free guest memory.
+
+Prepare the archive with `python3 tests/prepare_transaction_matrix.py`,
+then run `tests/Executar-TransactionAccess-Windows.ps1` in PowerShell.
+The script builds with Zig, uses temporary directories, and monitors
+guest CPU and memory. Results are written to
+`tests/TransactionAccess-Windows-report.txt`.

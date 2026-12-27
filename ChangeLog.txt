@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 19:01 UTC-0300  Itamar Lins
+  * tests/run_transaction_access_modes_windows.py,
+    tests/Executar-TransactionAccess-Windows.ps1,
+    tests/TransactionAccess-Windows-report.txt, docs/transaction-recovery-design.md
+    + Validate recovery ownership and conflicting access modes on NTFS.
+    ; Seven isolated TLS scenarios passed with CPU and memory monitoring.
+
 2026-12-27 18:58 UTC-0300  Itamar Lins
   * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
     + Verify that custom CDX orders reject navigation while transaction
