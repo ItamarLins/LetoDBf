@@ -8,6 +8,7 @@ REQUEST DBFCDX
 FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
    LOCAL s := { {}, 1 }, aTables := {}, aSelect := {}, aJoins := {}, aWhere := {}, aOrder := {}
    LOCAL aRows := {}, aOpen := {}, nOld := Select(), bOld := ErrorBlock( {|e| Break(e)} )
+   LOCAL aGroups:={}, labels:={}, aggregate:=NIL
    LOCAL xError, lOk := .F., n, lJoined, aUsed:={}
    LOCAL aExecution := {0,0,0} /* seeks, full scans, visited records */
    cError := ""
@@ -28,14 +29,20 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
          ENDIF
       ENDIF
       s[1] := LQTokens(cSql)
-      LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder)
+      LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,NIL,labels,aGroups)
       FOR n:=1 TO Len(aTables)
          LQOpen(aTables[n],aSources,aOpen,.F.,lJoined,aUsed)
       NEXT
       aSelect := LQResolveSelect(aSelect,aTables)
       LQResolveConditions(aJoins,aWhere,aTables)
-      LQResolveOrder(aOrder,aTables)
-      LQWalk(1,aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution)
+      IF Len(aGroups)>0 .OR. LQHasAggregate(aSelect)
+         aggregate:=LQAggregatePlan(aSelect,aGroups,aOrder,labels,aTables)
+         LQWalk(1,aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution,.F.,aggregate)
+         aRows:=LQAggregateFinish(aggregate,aOrder)
+      ELSE
+         LQResolveOrder(aOrder,aTables)
+         LQWalk(1,aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution)
+      ENDIF
       IF Len(aOrder)>0
          ASort(aRows,,,{|a,b| LQLess(a[2],b[2],aOrder)})
       ENDIF
@@ -192,8 +199,8 @@ STATIC FUNCTION LQWord(s)
    RETURN t[2]
 
 STATIC FUNCTION LQReserved(c)
-   RETURN c $ "|FROM|INNER|LEFT|OUTER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|FOR|UPDATE|" .AND. ;
-      At("|"+c+"|","|FROM|INNER|LEFT|OUTER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|FOR|UPDATE|")>0
+   RETURN c $ "|FROM|INNER|LEFT|OUTER|JOIN|ON|WHERE|AND|GROUP|BY|ORDER|ASC|DESC|AS|FOR|UPDATE|" .AND. ;
+      At("|"+c+"|","|FROM|INNER|LEFT|OUTER|JOIN|ON|WHERE|AND|GROUP|BY|ORDER|ASC|DESC|AS|FOR|UPDATE|")>0
 
 STATIC FUNCTION LQTable(s)
    LOCAL name:=LQWord(s), alias:=name
@@ -229,8 +236,8 @@ STATIC FUNCTION LQOperand(s)
    ENDIF
    RETURN Break("Expected field or literal")
 
-STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabels)
-   LOCAL c, t, lInner, label, joinType
+STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabels,aGroups)
+   LOCAL c, t, lInner, label, joinType, arg
    LQNeed(s,"SELECT")
    DO WHILE .T.
       c:=LQPeek(s)
@@ -238,7 +245,26 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabel
          s[2]++
          AAdd(aSelect,"*")
       ELSE
-         AAdd(aSelect,LQWord(s))
+         c:=LQWord(s)
+         IF LQPeek(s)=="("
+            IF ValType(aGroups)!="A" .OR. !(c=="COUNT" .OR. c=="SUM" .OR. c=="AVG" .OR. c=="MIN" .OR. c=="MAX")
+               Break("Unsupported SQL function "+c)
+            ENDIF
+            s[2]++
+            IF LQPeek(s)=="*"
+               IF c!="COUNT"
+                  Break("Only COUNT accepts *")
+               ENDIF
+               arg:="*"
+               s[2]++
+            ELSE
+               arg:=LQWord(s)
+            ENDIF
+            LQNeed(s,")")
+            AAdd(aSelect,{"A",c,arg})
+         ELSE
+            AAdd(aSelect,c)
+         ENDIF
       ENDIF
       label:=""
       IF LQPeek(s)=="AS"
@@ -297,6 +323,20 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabel
             AAdd(aWhere,{t,c[2],LQOperand(s)})
          ENDIF
          IF LQPeek(s)!="AND"
+            EXIT
+         ENDIF
+         s[2]++
+      ENDDO
+   ENDIF
+   IF LQPeek(s)=="GROUP"
+      IF ValType(aGroups)!="A"
+         Break("GROUP BY is available through SQLQuery only")
+      ENDIF
+      s[2]++
+      LQNeed(s,"BY")
+      DO WHILE .T.
+         AAdd(aGroups,{"F",LQWord(s),0})
+         IF LQPeek(s)!=","
             EXIT
          ENDIF
          s[2]++
@@ -438,7 +478,13 @@ STATIC FUNCTION LQResolve(op,tables)
 STATIC FUNCTION LQResolveSelect(a,tables)
    LOCAL out:={}, i,j,k
    FOR i:=1 TO Len(a)
-      IF a[i]=="*"
+      IF ValType(a[i])=="A"
+         IF a[i][3]=="*"
+            AAdd(out,{"A",a[i][2],NIL})
+         ELSE
+            AAdd(out,{"A",a[i][2],LQResolve({"F",a[i][3],0},tables)})
+         ENDIF
+      ELSEIF a[i]=="*"
          FOR j:=1 TO Len(tables)
             dbSelectArea(tables[j][3])
             FOR k:=1 TO FCount()
@@ -600,7 +646,211 @@ STATIC FUNCTION LQBuildLookup(t,stats)
    ENDDO
    RETURN lookup
 
-STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+STATIC FUNCTION LQHasAggregate(projection)
+   LOCAL item
+   FOR EACH item IN projection
+      IF item[1]=="A"
+         RETURN .T.
+      ENDIF
+   NEXT
+   RETURN .F.
+
+STATIC FUNCTION LQGroupIndex(field,groups)
+   LOCAL i
+   FOR i:=1 TO Len(groups)
+      IF field[1]=="F" .AND. field[2]==groups[i][2] .AND. field[3]==groups[i][3]
+         RETURN i
+      ENDIF
+   NEXT
+   RETURN 0
+
+/* Group keys use typed scalar hashes. NULL has its own key at each level. */
+STATIC FUNCTION LQGroupKey(value)
+   DO CASE
+   CASE value==NIL
+      RETURN "U"
+   CASE ValType(value)=="C"
+      RETURN "C"+RTrim(value)
+   CASE ValType(value)=="L"
+      RETURN IIF(value,"L1","L0")
+   CASE ValType(value)$"ND"
+      RETURN value
+   CASE ValType(value)=="T"
+      RETURN "T"+hb_TSToStr(value)
+   ENDCASE
+   RETURN Break("Unsupported GROUP BY value type")
+
+STATIC FUNCTION LQGroupEntry(plan,values)
+   LOCAL node:=plan[3], entries:=plan[4], key, i, index, accum:={}, bytes
+   IF Len(values)==0
+      values:={"G"} /* The single group of an ungrouped aggregate. */
+   ENDIF
+   FOR i:=1 TO Len(values)
+      key:=IIF(Len(plan[2])==0,"G",LQGroupKey(values[i]))
+      IF i==Len(values)
+         IF hb_HHasKey(node,key)
+            RETURN entries[node[key]]
+         ENDIF
+         IF Len(entries)>=100000
+            Break("SQL GROUP BY exceeds 100000 groups")
+         ENDIF
+         bytes:=64+Len(plan[1])*80+Len(plan[2])*32
+         FOR EACH index IN values
+            IF ValType(index)=="C"
+               bytes+=Len(index)
+            ENDIF
+         NEXT
+         plan[6]+=bytes
+         IF plan[6]>67108864
+            Break("SQL GROUP BY exceeds estimated 64 MiB")
+         ENDIF
+         FOR EACH index IN plan[1]
+            AAdd(accum,{0,0,NIL,NIL})
+         NEXT
+         AAdd(entries,{IIF(Len(plan[2])==0,{},values),accum})
+         node[key]:=Len(entries)
+         RETURN entries[Len(entries)]
+      ENDIF
+      IF !hb_HHasKey(node,key)
+         node[key]:={=>}
+      ENDIF
+      node:=node[key]
+   NEXT
+   RETURN NIL
+
+STATIC FUNCTION LQAggregatePlan(projection,groups,orders,labels,tables)
+   LOCAL plan:={projection,groups,{=>},{},{},0}, i, j, item, field, idx, label
+   FOR i:=1 TO Len(groups)
+      groups[i]:=LQResolve(groups[i],tables)
+      FOR j:=1 TO i-1
+         IF groups[i][2]==groups[j][2] .AND. groups[i][3]==groups[j][3]
+            Break("Duplicate GROUP BY field")
+         ENDIF
+      NEXT
+      dbSelectArea(tables[groups[i][2]][3])
+      IF !(FieldType(groups[i][3]) $ "CNDLT")
+         Break("Unsupported GROUP BY field type")
+      ENDIF
+   NEXT
+   FOR i:=1 TO Len(projection)
+      item:=projection[i]
+      IF item[1]=="A"
+         IF (item[2]=="SUM" .OR. item[2]=="AVG")
+            field:=item[3]
+            dbSelectArea(tables[field[2]][3])
+            IF FieldType(field[3])!="N"
+               Break(item[2]+" requires a numeric field")
+            ENDIF
+         ENDIF
+         AAdd(plan[5],0)
+      ELSE
+         idx:=LQGroupIndex(item,groups)
+         IF idx==0
+            Break("Selected fields must appear in GROUP BY")
+         ENDIF
+         AAdd(plan[5],idx)
+      ENDIF
+   NEXT
+   FOR i:=1 TO Len(orders)
+      field:=orders[i][1]
+      idx:=0
+      IF Len(labels)==Len(projection)
+         FOR j:=1 TO Len(labels)
+            label:=labels[j]
+            IF !Empty(label) .AND. field[2]==label
+               idx:=j
+               EXIT
+            ENDIF
+         NEXT
+      ENDIF
+      IF idx>0
+         orders[i][1]:={"O",idx,0}
+      ELSE
+         field:=LQResolve(field,tables)
+         idx:=LQGroupIndex(field,groups)
+         IF idx==0
+            Break("Aggregate ORDER BY requires a group field or SELECT alias")
+         ENDIF
+         orders[i][1]:={"G",idx,0}
+      ENDIF
+   NEXT
+   IF Len(groups)==0
+      LQGroupEntry(plan,{})
+   ENDIF
+   RETURN plan
+
+STATIC FUNCTION LQAggregateAdd(plan,tables)
+   LOCAL values:={}, entry, i, item, acc, value
+   FOR i:=1 TO Len(plan[2])
+      AAdd(values,LQValue(plan[2][i],tables))
+   NEXT
+   entry:=LQGroupEntry(plan,values)
+   FOR i:=1 TO Len(plan[1])
+      item:=plan[1][i]
+      IF item[1]=="A"
+         acc:=entry[2][i]
+         IF item[3]==NIL
+            value:=1
+         ELSE
+            value:=LQValue(item[3],tables)
+         ENDIF
+         IF value!=NIL
+            acc[1]++
+            DO CASE
+            CASE item[2]=="SUM" .OR. item[2]=="AVG"
+               acc[2]+=value
+            CASE item[2]=="MIN"
+               IF acc[3]==NIL .OR. LQCmp(value,acc[3])<0
+                  acc[3]:=value
+               ENDIF
+            CASE item[2]=="MAX"
+               IF acc[4]==NIL .OR. LQCmp(value,acc[4])>0
+                  acc[4]:=value
+               ENDIF
+            ENDCASE
+         ENDIF
+      ENDIF
+   NEXT
+   RETURN NIL
+
+STATIC FUNCTION LQAggregateFinish(plan,orders)
+   LOCAL rows:={}, entry, vals, sort, i, item, acc, value, ref
+   FOR EACH entry IN plan[4]
+      vals:={}
+      sort:={}
+      FOR i:=1 TO Len(plan[1])
+         item:=plan[1][i]
+         acc:=entry[2][i]
+         IF item[1]!="A"
+            value:=entry[1][plan[5][i]]
+         ELSE
+            DO CASE
+            CASE item[2]=="COUNT"
+               value:=acc[1]
+            CASE item[2]=="SUM"
+               value:=IIF(acc[1]==0,NIL,acc[2])
+            CASE item[2]=="AVG"
+               value:=NIL
+               IF acc[1]>0
+                  value:=acc[2]/acc[1]
+               ENDIF
+            CASE item[2]=="MIN"
+               value:=acc[3]
+            OTHERWISE
+               value:=acc[4]
+            ENDCASE
+         ENDIF
+         AAdd(vals,value)
+      NEXT
+      FOR i:=1 TO Len(orders)
+         ref:=orders[i][1]
+         AAdd(sort,IIF(ref[1]=="O",vals[ref[2]],entry[1][ref[2]]))
+      NEXT
+      AAdd(rows,{vals,sort})
+   NEXT
+   RETURN rows
+
+STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
    LOCAL t, i, j, ok, vals, sort, refs, values, value
    IF depth>Len(tables)
       FOR i:=1 TO Len(wheres)
@@ -608,6 +858,10 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
             RETURN NIL
          ENDIF
       NEXT
+      IF ValType(aggregate)=="A"
+         LQAggregateAdd(aggregate,tables)
+         RETURN NIL
+      ENDIF
       IF Len(rows)>=100000
          Break("SQL result exceeds 100000 rows")
       ENDIF
@@ -644,23 +898,23 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
       RETURN NIL
    ENDIF
    t:=tables[depth]
-   ok:=LQWalkRows(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+   ok:=LQWalkRows(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
    IF depth>1 .AND. !ok .AND. joins[depth-1][4]=="LEFT"
       t[8]:=.T.
-      LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+      LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
       t[8]:=.F.
    ENDIF
    RETURN NIL
 
 /* A match is determined by ON before WHERE or any subsequent join. */
-STATIC FUNCTION LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+STATIC FUNCTION LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
    IF depth>1 .AND. !LQTest(joins[depth-1],tables)
       RETURN .F.
    ENDIF
-   LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+   LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
    RETURN .T.
 
-STATIC FUNCTION LQWalkRows(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+STATIC FUNCTION LQWalkRows(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
    LOCAL t:=tables[depth], area:=t[3], i, key:=NIL, indexed:=.F., ok
    LOCAL lookup, matches, matched:=.F.
    dbSelectArea(area)
@@ -687,7 +941,7 @@ STATIC FUNCTION LQWalkRows(depth,tables,sel,joins,wheres,orders,rows,stats,lCapt
             dbGoTo(i)
             IF ! Eof() .AND. ! Deleted()
                stats[3]++
-               IF LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+               IF LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
                   matched:=.T.
                ENDIF
             ENDIF
@@ -726,7 +980,7 @@ STATIC FUNCTION LQWalkRows(depth,tables,sel,joins,wheres,orders,rows,stats,lCapt
       ENDIF
       IF ! Deleted()
          stats[3]++
-         IF LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+         IF LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
             matched:=.T.
          ENDIF
       ENDIF

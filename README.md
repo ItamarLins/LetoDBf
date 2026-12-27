@@ -117,8 +117,30 @@ WHERE with comparisons or IS [NOT] NULL joined by AND, and ORDER BY with
 ASC or DESC. LEFT JOIN is available through `leto_SQLQuery()` only.
 Unmatched fields are returned as NIL. String literals use single
 quotes. Each query is limited to 100,000 result rows. Deleted records are
-excluded. Queries do not provide a transactional snapshot. SQL functions,
-aggregation, OR, RIGHT and FULL joins are not yet supported.
+excluded. Queries do not provide a transactional snapshot. OR, RIGHT and
+FULL joins are not yet supported.
+
+### SQL aggregates
+
+`leto_SQLQuery()` supports `COUNT(*)`, `COUNT(field)`, `SUM(field)`,
+`AVG(field)`, `MIN(field)` and `MAX(field)`, with optional `GROUP BY`.
+For example
+
+```harbour
+aRows := leto_SQLQuery( "SELECT category, SUM(qty) AS total " + ;
+   "FROM stock GROUP BY category ORDER BY total DESC", NIL, @cError )
+```
+
+Use `ORDER BY` with a grouped field or a SELECT alias. Selected fields
+outside an aggregate must appear in GROUP BY. SUM and AVG require numeric
+fields. COUNT(field) ignores NIL, including unmatched LEFT JOIN fields.
+An ungrouped empty input returns one row with zero counts and NIL for the
+other aggregates. Empty grouped input returns no rows.
+
+Aggregation runs in the client. Groups are limited to 100,000 and an
+estimated 64 MiB of group state. Numeric arithmetic uses Harbour numeric
+semantics. DISTINCT, HAVING, aggregate expressions and aggregate cursors
+are unsupported.
 
 ### Editable SQL cursors
 

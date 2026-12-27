@@ -566,6 +566,7 @@ void leto_TraceRdd( const char * szName, unsigned int uiIndex, int iResult, PHB_
       unsigned int slot;
       unsigned long generation;
       HB_BOOL      fNoConnect;    /* do not open one by itself: disconnected, failed or just doing it */
+      int          iConnectRes;   /* why the last try to connect has failed */
    } LETOTHREADCONN;
    static void leto_ThreadConnExit( void * cargo );
    static HB_TSD_NEW( s_threadConn, sizeof( LETOTHREADCONN ), NULL, leto_ThreadConnExit );
@@ -1446,8 +1447,11 @@ int LetoGetConnectRes( void )
 
    if( pCurrentConn )
       return pCurrentConn->iConnectRes;
-   else
-      return 1;
+#if defined( LETO_CONNECTION_LOCKING ) && ! defined( LETO_POOL_TSD )
+   if( ( ( LETOTHREADCONN * ) hb_stackGetTSD( &s_threadConn ) )->iConnectRes )
+      return ( ( LETOTHREADCONN * ) hb_stackGetTSD( &s_threadConn ) )->iConnectRes;
+#endif
+   return 1;
 }
 
 int LetoGetError( void )
@@ -1745,7 +1749,7 @@ static void leto_RecvFirst( LETOCONNECTION * pConnection, const char * szPass )
       iTimeOut = LETO_INITIAL_TIMEOUT;
    else
       iTimeOut = HB_MAX( 100, pConnection->iTimeOut );
-   iTimeOut = HB_MIN( LETO_DEFAULT_TIMEOUT / 10, iTimeOut );
+   iTimeOut = HB_MIN( LETO_DEFAULT_TIMEOUT, iTimeOut );
 
    #if defined( LETO_TLS )
    if( pConnection->pTls )
@@ -1884,14 +1888,15 @@ static void leto_ErrSocketRelease( LETOCONNECTION * pConnection )
 #endif
 }
 
-/* will get a 4 bytes ACK or NIO */
-static HB_BOOL leto_RecvSecond( LETOCONNECTION * pConnection )
+/* will get a 4 bytes ACK or NIO; fRefused: the server closed the socket, so it does not use it */
+static HB_BOOL leto_RecvSecond( LETOCONNECTION * pConnection, HB_BOOL * fRefused )
 {
    long lRet;
    char sRet[ 5 ];
 
    /* '-' plus max. 4 digit error number or '++++' */
-   lRet = hb_socketRecv( pConnection->hSocketErr, sRet, 4, 0, LETO_ERRSOCK_TIMEOUT );
+   lRet = hb_socketRecv( pConnection->hSocketErr, sRet, 4, 0, LETO_ERRSOCK_ACKWAIT );
+   *fRefused = ( lRet == 0 );
 
    /* we may in future analyse error number ... */
    if( lRet < 4 || sRet[ 0 ] != '+' )
@@ -4458,6 +4463,9 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
    HB_SOCKET        hSocket;
    char             szData[ 512 ];
    HB_ULONG         ulLen;
+#ifndef LETO_NO_THREAD
+   HB_BOOL          fUnsure = HB_FALSE;
+#endif
 
       /* Initialize descriptors before attempting to connect */
       pConnection->pTls = NULL;
@@ -4834,6 +4842,8 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
                      }
                            else
                      {
+                        HB_BOOL fRefused = HB_FALSE;
+
                         /* intro for error socket is different */
                                  ulLen = eprintf( szData + LETO_MSGSIZE_LEN,
                                                   "%c;%d;%s:%d",
@@ -4844,6 +4854,7 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
 
                         HB_PUT_LE_UINT32( szData, ulLen );
 
+                                 fUnsure = HB_TRUE;
                                  if( hb_socketSend( pConnection->hSocketErr,
                                        szData,
                                        ulLen + LETO_MSGSIZE_LEN,
@@ -4857,8 +4868,9 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
                                                        "ERROR with send to error-socket" );
 #endif
                            }
-                                 else if( ! leto_RecvSecond( pConnection ) )
+                                 else if( ! leto_RecvSecond( pConnection, &fRefused ) )
                                  {
+                                       fUnsure = ! fRefused;
                                        pConnection->iConnectRes = LETO_ERR_SOCKET;
 
                                        #ifdef LETO_CLIENTLOG
@@ -4915,6 +4927,20 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
                            {
                                  leto_ErrSocketRelease( pConnection );
                                  pConnection->iConnectRes = 0;
+                                 /* The server may have registered the second socket after
+                                    we gave it up. Then it would send no answer to a flush,
+                                    for which we would wait for ever. So start again with a
+                                    new connection, for which it never hears of a second. */
+                                 if( fUnsure )
+                                 {
+                                       void * pOwner = pConnection->pOwner;
+
+                                       LetoConnectionClose( pConnection );
+                                       pConnection->pOwner = pOwner;
+                                       LetoConnectionOpen( pConnection, szAddr, iPort, szUser, szPass,
+                                                           iTimeOut, HB_FALSE );
+                                       return;
+                                 }
 #ifdef LETO_CLIENTLOG
                                  leto_clientlog( NULL, 0, "%s",
                                                  "WARN: error socket unavailable, continuing without it" );
@@ -5015,6 +5041,9 @@ LETOCONNECTION * LetoConnectionNew( const char * szAddr, int iPort, const char *
    {
 #ifdef LETO_CLIENTLOG
       leto_clientlog( NULL, 0, "ERROR LetoConnectionNew(%d)", pConnection->iConnectRes );
+#endif
+#if defined( LETO_CONNECTION_LOCKING ) && ! defined( LETO_POOL_TSD )
+      ( ( LETOTHREADCONN * ) hb_stackGetTSD( &s_threadConn ) )->iConnectRes = pConnection->iConnectRes;
 #endif
       LetoConnectionClose( pConnection );
       return NULL;

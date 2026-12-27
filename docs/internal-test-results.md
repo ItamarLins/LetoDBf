@@ -66,3 +66,35 @@ Chained LEFT and INNER joins, unmatched NIL values, NULL predicates and
 indexed lookups passed with synthetic data on local DBFCDX and LETO/TLS.
 The feature is available through `leto_SQLQuery()`. LEFT JOIN cursors
 remain unsupported.
+
+
+## SQL aggregates — local-linux-01, 2026-12-27
+
+COUNT, SUM, AVG, MIN, MAX, multiple GROUP BY fields, alias ordering,
+empty inputs and LEFT JOIN null counts passed on local DBFCDX and LETO/TLS.
+Invalid numeric aggregates, duplicate grouping fields and ungrouped
+selections were rejected. No performance timing was collected.
+
+## Concurrent connections — local-linux-01, 2026-12-27
+
+The multithread connection test passed with eight reader threads and ten
+rounds. Eight independent TLS JOIN writers also completed with verified
+record integrity. The disposable test server enabled file functions for the
+connection test only.
+
+| Recovery journal | Joined rows | Elapsed | Rows/s | Conflicts retried |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 1,600 | 5.989 s | 267.14 | 54 |
+| On | 1,600 | 33.410 s | 47.89 | 898 |
+
+These are single local runs after integration. They do not establish a
+speedup against the previous revision. Windows and larger connection bursts
+remain to be validated.
+
+## PR 4 Windows validation — windows-test-01, 2026-12-27
+
+The client, server and service built with Zig. TLS tests passed for
+random navigation, concurrent tables, connection lifetime, detached areas
+and mutexes with both separate and shared connections. SQL aggregates
+also passed. Tests used synthetic data on an isolated local server.
+No before/after performance measurement was collected on Windows.
