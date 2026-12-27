@@ -3,6 +3,18 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 16:48 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Support LEFT [OUTER] JOIN and IS [NOT] NULL in SQLQuery.
+      Return NIL for unmatched fields and evaluate WHERE after ON.
+    ; LEFT JOIN cursors remain unsupported.
+  * tests/test_sql_left_join.prg, README.md
+    + Test chained, indexed and unindexed joins on DBFCDX and LETO/TLS.
+  * docs/local-dbfcdx-transactions.md
+    ; Record exclusion and recovery requirements for local writes.
+  * docs/internal-test-results.md, docs/internal-test-results.json
+    ; Add anonymized results and a machine-readable comparison baseline.
+
 2026-12-27 16:36 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     % Build a bounded lookup for unindexed JOIN keys and for transactions

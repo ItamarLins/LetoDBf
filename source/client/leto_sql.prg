@@ -192,8 +192,8 @@ STATIC FUNCTION LQWord(s)
    RETURN t[2]
 
 STATIC FUNCTION LQReserved(c)
-   RETURN c $ "|FROM|INNER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|FOR|UPDATE|" .AND. ;
-      At("|"+c+"|","|FROM|INNER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|FOR|UPDATE|")>0
+   RETURN c $ "|FROM|INNER|LEFT|OUTER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|FOR|UPDATE|" .AND. ;
+      At("|"+c+"|","|FROM|INNER|LEFT|OUTER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|FOR|UPDATE|")>0
 
 STATIC FUNCTION LQTable(s)
    LOCAL name:=LQWord(s), alias:=name
@@ -230,7 +230,7 @@ STATIC FUNCTION LQOperand(s)
    RETURN Break("Expected field or literal")
 
 STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabels)
-   LOCAL c, t, lInner, label
+   LOCAL c, t, lInner, label, joinType
    LQNeed(s,"SELECT")
    DO WHILE .T.
       c:=LQPeek(s)
@@ -255,8 +255,15 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabel
    ENDDO
    LQNeed(s,"FROM")
    AAdd(aTables,LQTable(s))
-   DO WHILE LQPeek(s)=="INNER" .OR. LQPeek(s)=="JOIN"
-      IF LQPeek(s)=="INNER"
+   DO WHILE LQPeek(s)=="INNER" .OR. LQPeek(s)=="LEFT" .OR. LQPeek(s)=="JOIN"
+      joinType:="INNER"
+      IF LQPeek(s)=="LEFT"
+         joinType:="LEFT"
+         s[2]++
+         IF LQPeek(s)=="OUTER"
+            s[2]++
+         ENDIF
+      ELSEIF LQPeek(s)=="INNER"
          s[2]++
       ENDIF
       LQNeed(s,"JOIN")
@@ -265,7 +272,7 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabel
          Break("Too many joined tables")
       ENDIF
       LQNeed(s,"ON")
-      AAdd(aJoins,{LQOperand(s),"=",NIL})
+      AAdd(aJoins,{LQOperand(s),"=",NIL,joinType})
       LQNeed(s,"=")
       aJoins[Len(aJoins)][3]:=LQOperand(s)
    ENDDO
@@ -274,11 +281,21 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabel
       DO WHILE .T.
          t:=LQOperand(s)
          c:=LQTake(s)
-         IF c[1]!="P" .OR. ! ( c[2]=="=" .OR. c[2]=="<>" .OR. c[2]=="!=" .OR. ;
-            c[2]=="<" .OR. c[2]==">" .OR. c[2]=="<=" .OR. c[2]==">=" )
-            Break("Unsupported WHERE operator")
+         IF c[1]=="W" .AND. c[2]=="IS"
+            c:="IS NULL"
+            IF LQPeek(s)=="NOT"
+               s[2]++
+               c:="IS NOT NULL"
+            ENDIF
+            LQNeed(s,"NULL")
+            AAdd(aWhere,{t,c,{"L",NIL,0}})
+         ELSE
+            IF c[1]!="P" .OR. ! ( c[2]=="=" .OR. c[2]=="<>" .OR. c[2]=="!=" .OR. ;
+               c[2]=="<" .OR. c[2]==">" .OR. c[2]=="<=" .OR. c[2]==">=" )
+               Break("Unsupported WHERE operator")
+            ENDIF
+            AAdd(aWhere,{t,c[2],LQOperand(s)})
          ENDIF
-         AAdd(aWhere,{t,c[2],LQOperand(s)})
          IF LQPeek(s)!="AND"
             EXIT
          ENDIF
@@ -456,6 +473,7 @@ STATIC FUNCTION LQResolveConditions(joins,wheres,tables)
       t[5]:=field[3]
       t[6]:=key
       AAdd(t,NIL) /* Lazy, bounded lookup for joins without a usable tag. */
+      AAdd(t,.F.) /* Null-extended row for a LEFT JOIN. */
       dbSelectArea(t[3])
       expr:=Upper(FieldName(field[3]))
       FOR tag:=1 TO OrdCount()
@@ -485,6 +503,9 @@ STATIC FUNCTION LQValue(op,tables)
    IF op[1]=="L"
       RETURN op[2]
    ENDIF
+   IF Len(tables[op[2]])>=8 .AND. tables[op[2]][8]
+      RETURN NIL
+   ENDIF
    dbSelectArea(tables[op[2]][3])
    RETURN FieldGet(op[3])
 
@@ -510,6 +531,11 @@ STATIC FUNCTION LQCmp(a,b)
 
 STATIC FUNCTION LQTest(cond,tables)
    LOCAL a:=LQValue(cond[1],tables), b:=LQValue(cond[3],tables), n
+   IF cond[2]=="IS NULL"
+      RETURN a==NIL
+   ELSEIF cond[2]=="IS NOT NULL"
+      RETURN a!=NIL
+   ENDIF
    IF a==NIL .OR. b==NIL .OR. ValType(a)!=ValType(b)
       RETURN .F.
    ENDIF
@@ -575,14 +601,8 @@ STATIC FUNCTION LQBuildLookup(t,stats)
    RETURN lookup
 
 STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
-   LOCAL t, i, j, key:=NIL, indexed:=.F., ok, vals, sort, area, refs, values, value
-   LOCAL lookup, matches
+   LOCAL t, i, j, ok, vals, sort, refs, values, value
    IF depth>Len(tables)
-      FOR i:=1 TO Len(joins)
-         IF ! LQTest(joins[i],tables)
-            RETURN NIL
-         ENDIF
-      NEXT
       FOR i:=1 TO Len(wheres)
          IF ! LQTest(wheres[i],tables)
             RETURN NIL
@@ -624,7 +644,26 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
       RETURN NIL
    ENDIF
    t:=tables[depth]
-   area:=t[3]
+   ok:=LQWalkRows(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+   IF depth>1 .AND. !ok .AND. joins[depth-1][4]=="LEFT"
+      t[8]:=.T.
+      LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+      t[8]:=.F.
+   ENDIF
+   RETURN NIL
+
+/* A match is determined by ON before WHERE or any subsequent join. */
+STATIC FUNCTION LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+   IF depth>1 .AND. !LQTest(joins[depth-1],tables)
+      RETURN .F.
+   ENDIF
+   LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+   RETURN .T.
+
+STATIC FUNCTION LQWalkRows(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+   LOCAL t:=tables[depth], area:=t[3], i, key:=NIL, indexed:=.F., ok
+   LOCAL lookup, matches, matched:=.F.
+   dbSelectArea(area)
    /* CDX on the server does not contain buffered key changes. */
    IF depth>1 .AND. (t[4]==0 .OR. leto_ConnectionInTransaction()) .AND. ;
       FieldType(t[5]) $ "CNDL"
@@ -636,11 +675,11 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
          key:=LQValue(t[6],tables)
          dbSelectArea(area)
          IF ValType(key)!=FieldType(t[5])
-            RETURN NIL
+            RETURN .F.
          ENDIF
          key:=LQHashKey(key)
          IF key==NIL .OR. ! hb_HHasKey(lookup,key)
-            RETURN NIL
+            RETURN .F.
          ENDIF
          matches:=lookup[key]
          FOR EACH i IN matches
@@ -648,10 +687,12 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
             dbGoTo(i)
             IF ! Eof() .AND. ! Deleted()
                stats[3]++
-               LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+               IF LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+                  matched:=.T.
+               ENDIF
             ENDIF
          NEXT
-         RETURN NIL
+         RETURN matched
       ENDIF
    ENDIF
    IF t[4]>0 .AND. ! leto_ConnectionInTransaction()
@@ -685,12 +726,14 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
       ENDIF
       IF ! Deleted()
          stats[3]++
-         LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+         IF LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+            matched:=.T.
+         ENDIF
       ENDIF
       dbSelectArea(area)
       dbSkip()
    ENDDO
-   RETURN NIL
+   RETURN matched
 
 STATIC FUNCTION LQLess(a,b,orders)
    LOCAL i,n
@@ -999,6 +1042,11 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
       ENDIF
       s[1]:=LQTokens(cSql)
       LQParse(s,projection,tables,joins,wheres,orders,@lForUpdate,labels)
+      FOR i:=1 TO Len(joins)
+         IF joins[i][4]=="LEFT"
+            Break("LEFT JOIN is currently available through SQLQuery only")
+         ENDIF
+      NEXT
       IF Len(tables)>1
          result:=LQJoinCursorPlan(tables,projection,joins,wheres,orders,aSources,lForUpdate,labels,joined)
       ELSE

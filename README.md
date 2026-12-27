@@ -112,11 +112,13 @@ Inside a transaction, lookups are built from the visible buffered records
 instead of using potentially stale CDX keys.
 
 Supported syntax includes SELECT field lists or *, FROM with aliases,
-INNER JOIN / JOIN with a single field equality, WHERE with comparisons
-joined by AND, and ORDER BY with ASC or DESC. String literals use single
+INNER JOIN / JOIN and LEFT [OUTER] JOIN with a single field equality,
+WHERE with comparisons or IS [NOT] NULL joined by AND, and ORDER BY with
+ASC or DESC. LEFT JOIN is available through `leto_SQLQuery()` only.
+Unmatched fields are returned as NIL. String literals use single
 quotes. Each query is limited to 100,000 result rows. Deleted records are
 excluded. Queries do not provide a transactional snapshot. SQL functions,
-aggregation, OR and outer joins are not yet supported.
+aggregation, OR, RIGHT and FULL joins are not yet supported.
 
 ### Editable SQL cursors
 

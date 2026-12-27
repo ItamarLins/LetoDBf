@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "records": [
+    {
+      "id": "sql-join-lookup-linux-20261227",
+      "date": "2026-12-27",
+      "revision": "beeb6e67d1971ede603850bb3af0e5ccf57094a8",
+      "test": "tests/test_sql_join_lookup.prg",
+      "environment": {
+        "os": "Linux",
+        "architecture": "x86_64",
+        "cpu_count": 4,
+        "storage": "local DBFCDX",
+        "network": "none",
+        "alias": "local-linux-01"
+      },
+      "workload": {
+        "outer_rows": 300,
+        "inner_rows": 600,
+        "result_rows": 600,
+        "data": "synthetic",
+        "join_key": "numeric, two inner matches per outer row",
+        "index": "none",
+        "order_by": true
+      },
+      "measurement": {
+        "unit": "ms",
+        "runs_reported": 1,
+        "nested_scan_ms": 268,
+        "sql_lookup_ms": 23,
+        "nested_records_visited": 180000,
+        "sql_records_visited": 1500,
+        "speedup_ratio_rounded": 11.7
+      },
+      "notes": [
+        "Direct Harbour nested loop compared with the SQL query including setup and ordering.",
+        "CPU and OS details recorded from the local environment during report preparation.",
+        "Cache state and storage device were not controlled."
+      ]
+    },
+    {
+      "id": "sql-left-join-linux-20261227",
+      "date": "2026-12-27",
+      "revision": null,
+      "working_tree": true,
+      "test": "tests/test_sql_left_join.prg",
+      "environment": {
+        "alias": "local-linux-01",
+        "os": "Linux",
+        "architecture": "x86_64",
+        "cpu_count": 4
+      },
+      "workload": {
+        "data": "synthetic",
+        "modes": [
+          "local DBFCDX",
+          "LETO/TLS"
+        ],
+        "indexed_and_unindexed": true
+      },
+      "validation": {
+        "status": "passed",
+        "cases": [
+          "chained joins",
+          "null extension",
+          "IS NULL",
+          "IS NOT NULL",
+          "WHERE after ON"
+        ]
+      },
+      "notes": [
+        "Changes were uncommitted at test time. No performance timing was collected.",
+        "LEFT JOIN is available through SQLQuery only."
+      ]
+    }
+  ]
+}

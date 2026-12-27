@@ -1,0 +1,68 @@
+# Internal test results
+
+Locally obtained results using synthetic test records. No customer records
+or generated DBF, CDX or FPT files are included in this report.
+Environment identifiers use neutral aliases. Customer names, hostnames,
+addresses and credentials must never be included in test reports.
+
+## SQL JOIN lookup — local-linux-01, 2026-12-27
+
+| Measurement | Result |
+| --- | --- |
+| Outer / inner rows | 300 / 600 |
+| Matching rows | 600 |
+| Nested scan | 268 ms |
+| SQL JOIN with bounded lookup | 23 ms |
+| Observed speedup | 11.7× |
+| Nested scan records visited | 180,000 |
+| SQL JOIN records visited | 1,500 |
+
+The nested scan was a direct Harbour loop over the same synthetic tables.
+The SQL timing includes query setup, lookup construction and result ordering.
+These are single-run local measurements. Results depend on hardware, data,
+indexes, cache state and network latency.
+
+### Validation
+
+- Duplicate keys and indexed versus unindexed results: passed.
+- Character, date, logical and numeric join keys: passed.
+- Lookup size limit and scan fallback: passed.
+- JOIN cursor updates and caller-owned commit/rollback over TLS: passed.
+- Independent-client record locking over TLS: passed.
+
+### Reproduction
+
+Build the client with `hbmk2 rddleto.hbp`. Build the local benchmark with:
+
+```sh
+hbmk2 tests/test_sql_join_lookup.prg -Llib -lrddleto -lssl -lcrypto -o/tmp/test-sql-join-lookup
+hbmk2 tests/test_sql_join_lookup_types.prg -Llib -lrddleto -lssl -lcrypto -o/tmp/test-sql-join-lookup-types
+```
+
+Run each executable in a separate empty temporary directory. The tests
+create and remove their own synthetic DBF and index files. TLS integration
+tests require a disposable LetoDBf server and are run with
+`tests/run_sql_cursor.py` or `tests/run_sql_join_lock.py`.
+
+## Future comparisons
+
+The machine-readable baseline is in
+[`internal-test-results.json`](internal-test-results.json).
+Use it for later reviews and automated comparisons. Preserve previous records
+and add a new record for each new run with its revision, environment, workload
+and measurements. Use `null` for unknown values and record limitations in
+`notes`.
+
+Compare runs with the same workload and comparable hardware, RDD, index
+configuration and network conditions. Calculate speedup as baseline time
+divided by candidate time. For reliable performance conclusions, collect
+multiple runs and report the median and the number of runs. The baseline
+above contains one reported run.
+
+
+## LEFT JOIN validation — local-linux-01, 2026-12-27
+
+Chained LEFT and INNER joins, unmatched NIL values, NULL predicates and
+indexed lookups passed with synthetic data on local DBFCDX and LETO/TLS.
+The feature is available through `leto_SQLQuery()`. LEFT JOIN cursors
+remain unsupported.
