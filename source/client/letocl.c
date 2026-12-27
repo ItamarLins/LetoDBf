@@ -566,6 +566,7 @@ void leto_TraceRdd( const char * szName, unsigned int uiIndex, int iResult, PHB_
       unsigned int slot;
       unsigned long generation;
       HB_BOOL      fNoConnect;    /* do not open one by itself: disconnected, failed or just doing it */
+      int          iConnectRes;   /* why the last try to connect has failed */
    } LETOTHREADCONN;
    static void leto_ThreadConnExit( void * cargo );
    static HB_TSD_NEW( s_threadConn, sizeof( LETOTHREADCONN ), NULL, leto_ThreadConnExit );
@@ -1446,8 +1447,11 @@ int LetoGetConnectRes( void )
 
    if( pCurrentConn )
       return pCurrentConn->iConnectRes;
-   else
-      return 1;
+#if defined( LETO_CONNECTION_LOCKING ) && ! defined( LETO_POOL_TSD )
+   if( ( ( LETOTHREADCONN * ) hb_stackGetTSD( &s_threadConn ) )->iConnectRes )
+      return ( ( LETOTHREADCONN * ) hb_stackGetTSD( &s_threadConn ) )->iConnectRes;
+#endif
+   return 1;
 }
 
 int LetoGetError( void )
@@ -5015,6 +5019,9 @@ LETOCONNECTION * LetoConnectionNew( const char * szAddr, int iPort, const char *
    {
 #ifdef LETO_CLIENTLOG
       leto_clientlog( NULL, 0, "ERROR LetoConnectionNew(%d)", pConnection->iConnectRes );
+#endif
+#if defined( LETO_CONNECTION_LOCKING ) && ! defined( LETO_POOL_TSD )
+      ( ( LETOTHREADCONN * ) hb_stackGetTSD( &s_threadConn ) )->iConnectRes = pConnection->iConnectRes;
 #endif
       LetoConnectionClose( pConnection );
       return NULL;
