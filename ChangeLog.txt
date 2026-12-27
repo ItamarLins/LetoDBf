@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 17:34 UTC-0300  Itamar Lins
+  * tests/test_connection_burst.prg, tests/run_connection_burst.py
+    + Measure synchronized TLS connections across multiple programs.
+      Compare matching client/server builds and verify synthetic reads.
+  * tests/Executar-ConnectionBurst-Windows.ps1
+    + Run gradual Windows loads with CPU and memory safety limits.
+  * docs/connection-burst.md, docs/connection-burst-linux-128.json,
+    docs/connection-burst-linux-256.json, tests/ConnectionBurst-Windows-*
+    ; Record three Linux runs per revision at 128 and 256 connections,
+      and Windows candidate runs up to 256 connections.
+
 2026-12-27 17:23 UTC-0300  Itamar Lins
   * tests/Executar-PR4-Windows.ps1, tests/PR4-Windows-report.txt
     ; Validate PR #4 on Windows with Zig and TLS. Build the client,

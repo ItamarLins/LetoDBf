@@ -88,8 +88,8 @@ connection test only.
 | On | 1,600 | 33.410 s | 47.89 | 898 |
 
 These are single local runs after integration. They do not establish a
-speedup against the previous revision. Windows and larger connection bursts
-remain to be validated.
+speedup against the previous revision. Larger connection bursts and Windows comparisons are tracked in
+[connection-burst.md](connection-burst.md).
 
 ## PR 4 Windows validation — windows-test-01, 2026-12-27
 
