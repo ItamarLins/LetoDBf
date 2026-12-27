@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 19:19 UTC-0300  Itamar Lins
+  * tests/run_integrated_regression_windows.py, tests/prepare_integrated_windows.py,
+    tests/Executar-Integrated-Windows.ps1, tests/Integrated-Windows-report.txt,
+    docs/internal-test-results.md, docs/internal-test-results.json
+    + Add the Windows integrated TLS regression runner with resource limits.
+    ! Retry temporary cleanup when Windows retains executable handles.
+    ; All ten checks passed on the repeat run.
+
 2026-12-27 19:05 UTC-0300  Itamar Lins
   * tests/run_integrated_regression.py, docs/internal-test-results.md,
     docs/internal-test-results.json

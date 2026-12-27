@@ -129,3 +129,16 @@ After building `rddleto.hbp` and `letodb.hbp`, run
 `python3 tests/run_integrated_regression.py` on Linux with Harbour and
 OpenSSL available. Crash tests build instrumented servers in temporary
 directories. No Windows coverage is implied by this run.
+
+## Integrated Windows regression — 2026-12-27
+
+The Zig-built Windows suite passed ten checks covering SQL, JOIN,
+aggregates, LEFT JOIN, locks, memo types, recovery ownership and crash
+recovery. TLS and synthetic data were used on temporary NTFS storage.
+Peak sampled guest CPU was 49%, with at least 3325 MiB free memory.
+
+Prepare the archive with `python3 tests/prepare_integrated_windows.py`,
+then run `tests/Executar-Integrated-Windows.ps1` in PowerShell.
+The runner retries temporary directory cleanup when Windows retains an
+executable handle. An initial cleanup failure was resolved on the passing
+repeat. See `tests/Integrated-Windows-report.txt`.

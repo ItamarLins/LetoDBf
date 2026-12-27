@@ -254,6 +254,31 @@
       "notes": [
         "Includes SQL, memo parity, ownership, JOIN crash recovery and transaction crash recovery. Windows was not part of this run."
       ]
+    },
+    {
+      "id": "integrated-windows-20261227",
+      "date": "2026-12-27",
+      "revision": "50aebe3301bc9ee7bb71434da756a206e12a7be5",
+      "test": "tests/run_integrated_regression_windows.py",
+      "environment": {
+        "os": "Windows",
+        "alias": "windows-test-01",
+        "compiler": "Zig",
+        "transport": "TLS",
+        "storage": "temporary NTFS"
+      },
+      "workload": {
+        "data": "synthetic"
+      },
+      "measurement": {
+        "result": "passed",
+        "checks": 10,
+        "peak_cpu_percent": 49,
+        "minimum_free_mib": 3325
+      },
+      "notes": [
+        "Initial run failed during temporary executable cleanup. Cleanup retry added and full suite passed on repeat."
+      ]
     }
   ]
 }
