@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 18:45 UTC-0300  Itamar Lins
+  * docs/sql-join-batch-benchmark.md, docs/sql-join-batch-benchmark.json
+    ; Record three Linux TLS runs per SQL JOIN batch configuration.
+      With recovery enabled, 25-row batches completed 1.67 times faster
+      than single-row commits in the disjoint-range workload.
+
 2026-12-27 18:42 UTC-0300  Itamar Lins
   * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
     + Verify that conditional and unique CDX orders reject navigation
