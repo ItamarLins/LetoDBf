@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 18:42 UTC-0300  Itamar Lins
+  * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
+    + Verify that conditional and unique CDX orders reject navigation
+      while transaction updates are pending.
+    ; The isolated TLS test passed. Support for these orders remains limited.
+
 2026-12-27 18:40 UTC-0300  Itamar Lins
   * tests/run_transaction_access_modes.py, docs/transaction-recovery-design.md
     + Verify recovery ownership and reject incompatible access modes on Linux.

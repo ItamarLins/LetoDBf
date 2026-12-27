@@ -224,3 +224,9 @@ com escritores externos. A recuperação física exige `Share_Tables=0`,
 `No_Save_WA=1` e uso exclusivo pelo servidor. Para validar outra aplicação,
 é necessário identificar seu RDD, esquema de bloqueio e acesso aos arquivos
 DBF, memo e índices, além de testar suas operações reais.
+
+## CDX order guard validation
+
+The pending-append test verifies that navigation on conditional and unique
+CDX orders is rejected while transaction updates are pending. The TLS test
+passed. These orders remain unsupported for pending transaction navigation.
