@@ -191,6 +191,12 @@ Build and test with `hbmk2 rddleto.hbp` and
 Run the test in an empty temporary directory. The TLS integration test
 can be run with `python3 tests/run_sql_cursor.py /path/to/letodb /path/to/test_sql_cursor`.
 
+For independent-client lock validation, build
+`tests/test_sql_join_lock.prg` with the same libraries and run
+`python3 tests/run_sql_join_lock.py /path/to/letodb /path/to/test_sql_join_lock`.
+The test uses a temporary TLS server and verifies that a locked record
+prevents the entire JOIN update.
+
 ### SQL writes through LETO
 
 With an active LETO connection, use `leto_SQLExec()` for INSERT, UPDATE

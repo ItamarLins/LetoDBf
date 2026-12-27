@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 13:59 UTC-0300  Itamar Lins
+  * tests/test_sql_join_lock.prg, tests/run_sql_join_lock.py, README.md
+    + Validate JOIN locking with independent TLS clients. Confirm that a
+      locked source record prevents partial updates to another table.
+
 2026-12-27 13:57 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg
     + Support JOIN cursors with SELECT aliases and explicit FOR UPDATE.
