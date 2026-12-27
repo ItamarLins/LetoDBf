@@ -36,3 +36,19 @@ locking behavior on each supported platform before integration.
    writes, interrupted recovery and committed data on Linux and Windows.
 
 No local write support should be enabled until these criteria are verified.
+
+## Linux lock-retention experiment
+
+The synthetic DBFCDX test confirmed that a second descriptor opened and
+closed by the lock-owning process released both record and file locks on
+the tested Linux system. An independent DBFCDX process could then acquire
+the lock while the original owner still had its work area open.
+
+When the separate coordinator opened and closed the descriptor instead,
+both locks remained blocked to the independent DBFCDX process. This
+supports investigating a separate snapshot worker, subject to additional
+ownership, durability and failure-recovery validation.
+
+Run `python3 tests/run_local_dbf_lock_retention.py` with Harbour available.
+The test uses disposable DBFs and independent processes. Windows behavior
+was not measured by this experiment. Local write transactions remain disabled.

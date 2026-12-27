@@ -279,6 +279,31 @@
       "notes": [
         "Initial run failed during temporary executable cleanup. Cleanup retry added and full suite passed on repeat."
       ]
+    },
+    {
+      "id": "local-dbf-lock-retention-linux-20261227",
+      "date": "2026-12-27",
+      "revision": "b5d3eef7bac36d83a674e359596faa8b07623f2d",
+      "test": "tests/run_local_dbf_lock_retention.py",
+      "environment": {
+        "os": "Linux",
+        "alias": "local-linux-01",
+        "rdd": "DBFCDX"
+      },
+      "workload": {
+        "data": "synthetic",
+        "locks": [
+          "record",
+          "file"
+        ]
+      },
+      "measurement": {
+        "same_process_descriptor_close": "lock released",
+        "separate_process_descriptor_close": "lock retained"
+      },
+      "notes": [
+        "Independent DBFCDX processes probed lock ownership. Windows was not tested."
+      ]
     }
   ]
 }

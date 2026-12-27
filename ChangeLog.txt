@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 19:21 UTC-0300  Itamar Lins
+  * tests/test_local_dbf_lock_retention.prg,
+    tests/run_local_dbf_lock_retention.py, docs/local-dbfcdx-transactions.md,
+    docs/internal-test-results.json
+    + Measure local DBFCDX record and file lock retention across processes.
+    ; On Linux, closing a second descriptor in the owner released both locks.
+      Closing it in a separate process preserved them in the test.
+
 2026-12-27 19:19 UTC-0300  Itamar Lins
   * tests/run_integrated_regression_windows.py, tests/prepare_integrated_windows.py,
     tests/Executar-Integrated-Windows.ps1, tests/Integrated-Windows-report.txt,
