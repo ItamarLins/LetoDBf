@@ -567,14 +567,22 @@ FUNCTION leto_SQLCursorCommit(cError)
       ENDIF
    ALWAYS
       IF started
-         dbSelectArea(meta[1][1][1])
-         IF leto_InTransaction()
-            leto_Rollback(.F.)
-         ENDIF
+         BEGIN SEQUENCE
+            dbSelectArea(meta[1][1][1])
+            IF leto_InTransaction()
+               leto_Rollback(.F.)
+            ENDIF
+         RECOVER
+            /* A disconnected server cannot acknowledge a rollback. */
+         END SEQUENCE
       ENDIF
       FOR EACH source IN locks
-         dbSelectArea(source[1])
-         dbRUnlock(source[2])
+         BEGIN SEQUENCE
+            dbSelectArea(source[1])
+            dbRUnlock(source[2])
+         RECOVER
+            /* Cleanup must not mask the original commit error. */
+         END SEQUENCE
       NEXT
       dbSelectArea(nWA)
       ErrorBlock(bError)

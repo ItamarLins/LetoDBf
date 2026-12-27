@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 14:17 UTC-0300  Itamar Lins
+  * source/client/leto_sqlcursor.prg
+    ! Preserve the commit error if rollback or unlock fails after a
+      connection loss. Report an uncertain commit outcome to the caller.
+  * tests/run_sql_join_crash.py, tests/test_sql_join_crash.prg
+    + Test JOIN recovery after interrupted writes to two DBFs with memo
+      and CDX files on Linux over TLS with LETO_TX_RECOVERY=1.
+  * docs/transaction-recovery-design.md
+    ; Document the isolated crash test and its requirements.
+
 2026-12-27 14:00 UTC-0300  Itamar Lins
   * source/client/letomgmn.c
     ! Keep the item returned by hb_itemPutCL when reading server time.

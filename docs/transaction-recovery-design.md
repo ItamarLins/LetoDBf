@@ -171,6 +171,14 @@ Para validar DBFNTX/DBT, defina `LETO_TEST_NTX=1` no ambiente do teste
 de recuperação Linux ou Windows. O teste verifica os arquivos criados,
 a recuperação após falhas e os dados e índices após um commit.
 
+O teste `python3 tests/run_sql_join_crash.py` valida o cursor
+`SELECT ... JOIN ... FOR UPDATE` em Linux com TLS e
+`LETO_TX_RECOVERY=1`. Ele compila um servidor instrumentado em diretório
+temporário, interrompe a aplicação após o primeiro e o segundo registro
+e verifica DBF, memo e índices após cada reinício. Também verifica um
+commit concluído após reinício. Requer `rddleto.hbp` compilado e OpenSSL.
+A injeção de falha existe apenas na cópia temporária do servidor.
+
 ## Acesso direto por aplicações externas
 
 Com `Share_Tables=1`, o servidor utiliza os bloqueios do RDD. O esquema
