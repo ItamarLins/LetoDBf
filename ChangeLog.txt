@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 16:58 UTC-0300  Itamar Lins
+  * tests/test_sql_join_load.prg, tests/run_sql_join_load.py
+    + Measure concurrent JOIN updates over TLS with disjoint or shared
+      ranges, bounded conflict retries and final integrity checks.
+  * tests/run_sql_cursor.py
+    + Allow a configurable client timeout for load runs.
+  * docs/sql-join-load.md, docs/sql-join-load-results.json
+    ; Record anonymized single-client and concurrent measurements with
+      and without the recovery journal.
+
 2026-12-27 16:48 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     + Support LEFT [OUTER] JOIN and IS [NOT] NULL in SQLQuery.

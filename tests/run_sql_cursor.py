@@ -11,7 +11,10 @@ import time
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("server", type=Path)
 parser.add_argument("client", type=Path)
+parser.add_argument("--timeout", type=int, default=45, help="Client timeout in seconds")
 args = parser.parse_args()
+if args.timeout < 1:
+    parser.error("--timeout must be positive")
 server, client = args.server.resolve(), args.client.resolve()
 
 with tempfile.TemporaryDirectory(prefix="leto-sqlcursor-") as directory:
@@ -43,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix="leto-sqlcursor-") as directory:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(0.5)
         subprocess.run([str(client), str(port), "--disposable"], cwd=root,
-                       env=env, check=True, timeout=45)
+                       env=env, check=True, timeout=args.timeout)
     finally:
         subprocess.run([str(exe), "stop"], cwd=root, env=env, timeout=10,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
