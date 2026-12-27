@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 18:38 UTC-0300  Itamar Lins
+  * tests/test_memo_value_types.prg
+    + Compare direct and assigned memo values and types between DBFCDX
+      and LETO over TLS. Cover empty and populated memo fields.
+    ; The regression test passed with zero mismatches.
+
 2026-12-27 18:17 UTC-0300  Itamar Lins
   * tests/Executar-ConnectionCompare-Windows.ps1, tests/ConnectionCompare-Windows-*
     ; Compare matching TLS builds on Windows across 8 to 256 connections.
