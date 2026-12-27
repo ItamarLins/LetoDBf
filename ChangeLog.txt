@@ -3,6 +3,23 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 18:17 UTC-0300  Itamar Lins
+  * tests/Executar-ConnectionCompare-Windows.ps1, tests/ConnectionCompare-Windows-*
+    ; Compare matching TLS builds on Windows across 8 to 256 connections.
+      Record three interleaved runs per revision and resource safety limits.
+  * tests/run_transaction_crash.py, tests/run_transaction_crash_windows.py,
+    tests/test_transaction_crash.prg, tests/test_transaction_appends.prg,
+    tests/transaction_test_tls.py
+    ! Link recovery tests with the TLS dependencies and generate temporary
+      certificates for isolated runs.
+    + Cover CDX/FPT, NTX/DBT, CDX/SMT and NTX/SMT recovery.
+  * tests/prepare_transaction_matrix.py, tests/Executar-TransactionMatrix-Windows.ps1,
+    tests/TransactionMatrix-Windows-report.txt
+    + Run the Windows recovery matrix with CPU and memory limits.
+  * docs/connection-burst.md, docs/transaction-recovery-design.md,
+    docs/internal-test-results.md, docs/internal-test-results.json
+    ; Record measured results and the exclusive-access recovery requirement.
+
 2026-12-27 17:34 UTC-0300  Itamar Lins
   * tests/test_connection_burst.prg, tests/run_connection_burst.py
     + Measure synchronized TLS connections across multiple programs.

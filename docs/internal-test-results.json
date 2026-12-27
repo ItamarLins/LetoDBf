@@ -197,6 +197,41 @@
       "notes": [
         "SQL aggregates tested with separate connections. No before/after timing was collected."
       ]
+    },
+    {
+      "id": "transaction-matrix-20261227",
+      "date": "2026-12-27",
+      "revision": null,
+      "test": "tests/run_transaction_crash.py and tests/Executar-TransactionMatrix-Windows.ps1",
+      "environment": {
+        "os": [
+          "Linux",
+          "Windows"
+        ],
+        "alias": "isolated-test",
+        "transport": "TLS",
+        "storage": "local temporary files"
+      },
+      "workload": {
+        "data": "synthetic",
+        "formats": [
+          "CDX/FPT",
+          "NTX/DBT",
+          "CDX/SMT",
+          "NTX/SMT"
+        ],
+        "share_tables": 0,
+        "no_save_wa": 1
+      },
+      "measurement": {
+        "linux": "passed",
+        "windows": "passed",
+        "windows_peak_cpu_percent": 50,
+        "windows_minimum_free_mib": 3346
+      },
+      "notes": [
+        "Working-tree validation. Windows isolation checks run for CDX cases. Direct external writers are outside the recovery guarantee."
+      ]
     }
   ]
 }

@@ -26,8 +26,16 @@ PROCEDURE Main(cPort,cFlag)
       ErrorLevel(2)
       RETURN
    ENDIF
+#ifdef TEST_SMT
+#ifdef TEST_NTX
+   LETO_DBDRIVER("DBFNTX","SMT")
+#else
+   LETO_DBDRIVER("DBFCDX","SMT")
+#endif
+#else
 #ifdef TEST_NTX
    LETO_DBDRIVER("DBFNTX","DBT")
+#endif
 #endif
    IF leto_File(addr+"txappend_test.dbf") .OR. leto_File(addr+"txappend_test.cdx") .OR. ;
       leto_File(addr+"txappend_test.ntx") .OR. leto_File(addr+"txappend_date.ntx") .OR. ;

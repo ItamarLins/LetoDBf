@@ -98,3 +98,22 @@ random navigation, concurrent tables, connection lifetime, detached areas
 and mutexes with both separate and shared connections. SQL aggregates
 also passed. Tests used synthetic data on an isolated local server.
 No before/after performance measurement was collected on Windows.
+
+## Connection comparison and transaction recovery — 2026-12-27
+
+Windows TLS connection results are recorded in
+[connection-burst.md](connection-burst.md). At 256 concurrent connections,
+the median elapsed time changed from 8.972 s to 1.634 s (5.49×) across
+three interleaved runs per revision. This measures connection bursts on
+loopback and does not establish a general query speedup.
+
+The recovery matrix passed on Linux and Windows using synthetic records
+with TLS, in CDX/FPT, NTX/DBT, CDX/SMT and NTX/SMT configurations.
+Tests cover controlled interruption of writes and recovery, committed
+data, memo and index checks, and pending appends. The Windows run sampled
+at most 50% guest CPU and at least 3346 MiB free guest memory.
+The Windows CDX cases also ran the isolation checks. The physical recovery
+guarantee requires exclusive server access with Share_Tables=0 and
+No_Save_WA=1. Direct external writers are outside the tested guarantee.
+See [transaction-recovery-design.md](transaction-recovery-design.md)
+for reproduction and limits.

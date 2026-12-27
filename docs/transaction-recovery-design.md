@@ -156,8 +156,10 @@ desconexão durante cada fase. Para recuperação, interromper um servidor
 descartável em pontos controlados de escrita, sincronização, publicação
 e recuperação. Verificar DBF, memo e todas as tags após cada reinício.
 
-Estas etapas incluem requisitos que permanecem pendentes para cobertura
-completa de todos os formatos e modos de acesso.
+A matriz de recuperação cobre os formatos DBFCDX e DBFNTX com memos
+FPT, DBT e SMT nas combinações suportadas. A recuperação física exige
+acesso exclusivo pelo servidor com `Share_Tables=0` e `No_Save_WA=1`.
+Escritores externos e acesso compartilhado direto ficam fora dessa garantia.
 
 O teste de aceitação Linux `tests/run_transaction_crash.py` agora simula
 quedas durante a aplicação e durante a recuperação, reiniciando o servidor
@@ -167,9 +169,23 @@ No Windows, execute `python tests/run_transaction_crash_windows.py`
 em NTFS local após compilar `rddleto.hbp`. O teste também verifica
 interrupção da recuperação e concorrência entre clientes.
 
-Para validar DBFNTX/DBT, defina `LETO_TEST_NTX=1` no ambiente do teste
+Para validar SMT, defina `LETO_TEST_SMT=1`. Para validar DBFNTX/DBT,
+defina `LETO_TEST_NTX=1` no ambiente do teste
 de recuperação Linux ou Windows. O teste verifica os arquivos criados,
 a recuperação após falhas e os dados e índices após um commit.
+
+Para executar a matriz Windows completa, gere o arquivo temporário no
+Linux ou Windows com `python3 tests/prepare_transaction_matrix.py` e execute
+`tests/Executar-TransactionMatrix-Windows.ps1` no Windows. São necessários
+Python, Harbour/hbmk2, Zig e OpenSSL em `C:\msys64\clang64`.
+O script usa diretórios e certificados temporários e monitora CPU e memória.
+O relatório fica em `tests/TransactionMatrix-Windows-report.txt`.
+
+No Linux, execute o teste quatro vezes, com as combinações das variáveis
+`LETO_TEST_NTX` e `LETO_TEST_SMT` desativadas ou iguais a 1.
+As combinações são CDX/FPT, NTX/DBT, CDX/SMT e NTX/SMT.
+O teste interrompe a aplicação e a recuperação em pontos controlados.
+O processo de teste requer uma biblioteca `rddleto` compilada com TLS.
 
 O teste `python3 tests/run_sql_join_crash.py` valida o cursor
 `SELECT ... JOIN ... FOR UPDATE` em Linux com TLS e

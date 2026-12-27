@@ -46,21 +46,35 @@ exceeded. It does not change existing services. Prepare
 `tests/.burst-validation.zip` from the source and the two benchmark files
 before running `tests/Executar-ConnectionBurst-Windows.ps1`.
 
-## Windows validation
+## Windows baseline comparison
 
-The Zig-built candidate passed TLS runs at 8, 16, 32, 64, 128 and 256
-simultaneous connections. Each load was run once. At 256 connections
-(32 programs × 8 threads), elapsed time was 2.045 s and median connection
-time was 682 ms. The highest sampled guest CPU was 51%, and the minimum
-sampled free guest memory was 3,065 MiB. Linux host available memory stayed
-above 10 GiB during monitoring. No safety stop was triggered.
+Baseline: 8efbf85. Candidate: 129ab2a. Both were built with Zig on the
+same Windows VM and used TLS on loopback. Three runs per revision were
+interleaved at each load. Each connection performed two synthetic reads.
 
-Windows uses two reads per connection, so these elapsed times are not
-directly comparable to the Linux runs. A Windows baseline comparison remains
-unmeasured. See the JSON and report files under `tests/ConnectionBurst-Windows-*`
-and `tests/ConnectionBurst-Windows-report.txt`.
+| Connections | Baseline elapsed | Candidate elapsed | Speedup | Baseline connect median | Candidate connect median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 | 0.436 s | 0.265 s | 1.65× | 122.5 ms | 31 ms |
+| 32 | 1.191 s | 0.374 s | 3.18× | 484.5 ms | 86 ms |
+| 64 | 2.437 s | 0.604 s | 4.03× | 1020.5 ms | 119 ms |
+| 128 | 4.623 s | 0.991 s | 4.66× | 2107.5 ms | 202 ms |
+| 256 | 8.972 s | 1.634 s | 5.49× | 4208.5 ms | 450 ms |
 
-To prepare the Windows archive after committing, run from the repository root
+All reads passed. Peak sampled guest CPU was 66% and minimum sampled free
+guest memory was 3294 MiB. Host available memory stayed above 8804192 KiB.
+No safety stop was triggered. These are whole-revision comparisons on
+loopback, without WAN latency. Windows timings are not directly comparable
+to the Linux runs, which used three reads per connection.
+
+Raw results are in `tests/ConnectionCompare-Windows-*.json` and the
+safety report is in `tests/ConnectionCompare-Windows-report.txt`.
+The comparison runner is `tests/Executar-ConnectionCompare-Windows.ps1`.
+It expects a ZIP containing the two matching source trees under
+`before/` and `after/` and the benchmark files. Build only the required
+revisions in a disposable directory. The runner samples guest CPU and
+memory and stops only its own process tree at the safety limits.
+
+For the earlier candidate-only runner, prepare its archive after committing
 
 ```sh
 git archive --format=zip -o tests/.burst-validation.zip HEAD source include '*.hbp' '*.hbc' tests/test_connection_burst.prg tests/run_connection_burst.py
