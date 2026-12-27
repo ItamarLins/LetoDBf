@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 18:56 UTC-0300  Itamar Lins
+  * tests/run_sql_cursor.py
+    ! Check both test ports and wait for the disposable TLS server.
+      Stop only the server process owned by the test and retry startup.
+    ; Five consecutive SQL JOIN load runs passed integrity checks.
+
 2026-12-27 18:53 UTC-0300  Itamar Lins
   * docs/sql-join-batch-benchmark.md, docs/sql-join-batch-sweep.json
     ; Record the shared-range batch-size sweep with recovery enabled.
