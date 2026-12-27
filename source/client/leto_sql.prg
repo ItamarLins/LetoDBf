@@ -1229,34 +1229,53 @@ STATIC FUNCTION LQLess(a,b,orders)
    NEXT
    RETURN .F.
 
-/* SQL writes use a transaction on the current LETO connection. The connection
- * may already have a transaction. In that case the SQL areas are retained
- * until the caller commits or rolls back, and a failed write makes the
- * transaction rollback-only.
- *
- * Returns the affected count or NIL on error. Parameters are positional
- * values, never SQL text. On a commit communication error the outcome may
- * be unknown and nAffected is NIL.
- */
-FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected)
+/* Hold the managed directory lock while reading local SQL or DBFCDX data.
+ * Close all opened work areas before ending the read. */
+FUNCTION leto_LocalSQLReadBegin(cFile,cError)
+   RETURN leto_LocalTxInit(cFile,@cError,.T.)
+
+FUNCTION leto_LocalSQLReadEnd(cError)
+   RETURN leto_LocalTxEnd(.F.,@cError,.T.)
+
+/* SQL writes use a transaction on the current LETO connection, or an
+ * explicitly managed local DBFCDX file. A failed enlisted write marks the
+ * caller's transaction rollback-only. Parameters are positional values.
+ * Returns the affected count or NIL on error. An uncertain commit has NIL
+ * nAffected. */
+FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
    LOCAL s:={ {},1 }, tables:={}, assignments:={}, wheres:={}, opened:={}
    LOCAL name, op, fields:={}, vals:={}, t, i, j, field, value, row, rec
    LOCAL oldArea:=Select(), oldError:=ErrorBlock({|e| Break(e)})
    LOCAL address, err, own:=.F., joined:=.F., started:=.F.
    LOCAL committing:=.F., success:=.F., count:=0, used:={}
+   LOCAL localMode:=ValType(aLocal)=="A", localActive:=.F., localFile, localError, indexFile
+   LOCAL localCloseFailed:=.F.
    cError:=""
    nAffected:=0
    BEGIN SEQUENCE
       IF ! HB_ISSTRING(cSql) .OR. Len(cSql)>65536
          Break("Invalid SQL text")
       ENDIF
-      address:=leto_GetCurrentConnection()
-      IF Empty(address)
-         Break("An active LETO connection is required for SQL writes")
+      IF aLocal!=NIL .AND. !localMode
+         Break("Local SQL requires { table, path, 'DBFCDX_EXCLUSIVE' }")
       ENDIF
-      joined:=leto_ConnectionInTransaction()
-      IF joined .AND. ! leto_SQLCanJoin()
-         Break("The active LETO transaction cannot accept SQL")
+      IF localMode
+         IF Len(aLocal)!=3 .OR. ValType(aLocal[1])!="C" .OR. ;
+            ValType(aLocal[2])!="C" .OR. aLocal[3]!="DBFCDX_EXCLUSIVE"
+            Break("Local SQL requires { table, path, 'DBFCDX_EXCLUSIVE' }")
+         ENDIF
+         IF leto_ConnectionInTransaction()
+            Break("Local SQL cannot join a LETO transaction")
+         ENDIF
+      ELSE
+         address:=leto_GetCurrentConnection()
+         IF Empty(address)
+            Break("An active LETO connection is required for SQL writes")
+         ENDIF
+         joined:=leto_ConnectionInTransaction()
+         IF joined .AND. ! leto_SQLCanJoin()
+            Break("The active LETO transaction cannot accept SQL")
+         ENDIF
       ENDIF
       s[1]:=LQTokens(cSql,aParams)
       op:=LQWord(s)
@@ -1319,8 +1338,40 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected)
       ENDIF
       t:={name,name,0,0,0,NIL}
       AAdd(tables,t)
+      IF localMode
+         IF Upper(aLocal[1])!=name
+            Break("Local SQL table mapping does not match "+name)
+         ENDIF
+         localFile:=leto_LocalTxInit(aLocal[2],@localError)
+         IF localFile==NIL
+            Break(localError)
+         ENDIF
+         localActive:=.T.
+         address:={{name,localFile,"DBFCDX"}}
+      ENDIF
       LQOpen(t,address,opened,.T.,joined,used,op=="INSERT")
       dbSelectArea(t[3])
+      IF localMode
+         IF ! FLock()
+            Break("Cannot acquire exclusive DBFCDX file lock")
+         ENDIF
+         indexFile:=Left(localFile,Len(localFile)-4)+".cdx"
+         IF ! File(indexFile)
+            indexFile:=Left(localFile,Len(localFile)-4)+".CDX"
+         ENDIF
+         IF File(indexFile) .AND. OrdCount()==0
+            OrdListAdd(indexFile)
+            IF OrdCount()==0
+               Break("Cannot open structural CDX")
+            ENDIF
+         ENDIF
+         IF ! leto_LocalTxSeal()
+            Break("Cannot seal local SQL recovery journal")
+         ENDIF
+         /* Scan physical records so updates to an index key cannot move
+          * the current row ahead of or behind the scan. Keep the CDX open. */
+         OrdSetFocus(0)
+      ENDIF
       FOR i:=1 TO Len(fields)
          field:=FieldPos(fields[i])
          IF field==0
@@ -1342,7 +1393,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected)
       NEXT
       LQResolveConditions({},wheres,tables)
       dbSelectArea(t[3])
-      IF ! joined
+      IF ! joined .AND. !localMode
          leto_BeginTransaction()
          own:=leto_InTransaction()
          IF ! own
@@ -1371,7 +1422,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected)
             IF ! Deleted() .AND. LQMatches(wheres,tables)
                dbSelectArea(t[3])
                rec:=RecNo()
-               IF ! RLock()
+               IF ! localMode .AND. ! RLock()
                   Break("Record lock failed at "+hb_ntos(rec))
                ENDIF
                dbGoTo(rec)
@@ -1402,7 +1453,13 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected)
             dbSkip()
          ENDDO
       ENDIF
-      IF ! joined
+      IF localMode
+         dbSelectArea(t[3])
+         dbCommit()
+         IF NetErr()
+            Break("Local DBFCDX flush failed")
+         ENDIF
+      ELSEIF ! joined
          dbSelectArea(t[3])
          committing:=.T.
          IF ! leto_CommitTransaction(.F.)
@@ -1429,16 +1486,41 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected)
       dbSelectArea(t[3])
       leto_Rollback(.F.)
    ENDIF
+   FOR i:=Len(opened) TO 1 STEP -1
+      IF localMode
+         BEGIN SEQUENCE
+            dbSelectArea(opened[i])
+            dbCloseArea()
+         RECOVER
+            localCloseFailed:=.T.
+         END SEQUENCE
+      ELSE
+         dbSelectArea(opened[i])
+         dbCloseArea()
+      ENDIF
+   NEXT
+   IF localCloseFailed
+      /* Keep the directory locked until process exit. Recovery must not run
+       * while a failed RDD area may still hold buffered data. */
+      success:=.F.
+      nAffected:=NIL
+      cError:="Cannot close local DBFCDX area; restart before recovery"
+   ELSEIF localActive
+      IF ! leto_LocalTxEnd(success,@localError)
+         IF success
+            committing:=.T.
+         ENDIF
+         success:=.F.
+         nAffected:=NIL
+         cError:=localError
+      ENDIF
+   ENDIF
    IF committing
       nAffected:=NIL
       cError:="Commit outcome may be unknown: "+cError
    ELSEIF success
       nAffected:=count
    ENDIF
-   FOR i:=Len(opened) TO 1 STEP -1
-      dbSelectArea(opened[i])
-      dbCloseArea()
-   NEXT
    dbSelectArea(oldArea)
    ErrorBlock(oldError)
    RETURN iif(success,count,NIL)

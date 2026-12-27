@@ -3,6 +3,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 20:13 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, source/client/letolocaltx.c, rddleto.hbp,
+    include/letotxjournal.h, source/server/letotxjournal.c,
+    source/server/letotxjournal_win.c
+    + Add opt-in local DBFCDX SQL writes with an exclusive directory gate,
+      file locking, durable undo snapshots and recovery.
+    + Add managed local read guards and retain LETO as the default SQL
+      write connection. Local statements target one table per transaction.
+  * tests/test_sql_local_write.prg, tests/run_sql_local_write.py,
+    docs/local-dbfcdx-transactions.md, docs/implementation-checklist.md
+    ; Cover indexed updates, rollback, interruption recovery, memo and index
+      integrity, and cross-process exclusion using synthetic data.
+
 2026-12-27 19:54 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg,
     tests/test_sql_left_cursor_write.prg, tests/run_integrated_regression.py,

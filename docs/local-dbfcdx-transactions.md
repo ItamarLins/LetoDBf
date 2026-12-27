@@ -1,54 +1,76 @@
-# Local DBFCDX write transactions
+# Local DBFCDX SQL writes
 
-## Status
+`leto_SQLExec()` supports a single local DBFCDX table per statement when
+the caller explicitly selects `DBFCDX_EXCLUSIVE`. INSERT, UPDATE and DELETE
+use the same SQL syntax and positional parameters as LETO writes.
 
-Local JOIN cursors remain read-only. LETO JOIN transactions and the
-server-managed recovery journal do not provide transactions for independently
-opened local DBFCDX files.
+```harbour
+n := leto_SQLExec( ;
+   "UPDATE ITEMS SET QTY = ? WHERE ID = ?", { 42, 1 }, @cError, @nAffected, ;
+   { "ITEMS", "/data/items.dbf", "DBFCDX_EXCLUSIVE" } )
+IF n == NIL
+   ? cError
+ENDIF
+```
 
-## Design constraints
+Without the fifth argument, SQL writes continue to use the current LETO
+connection. Local statements do not enlist in LETO transactions or span
+multiple tables. The return value is the affected count or NIL on failure.
 
-A local implementation must establish exclusive ownership of every affected
-DBF and its memo and index files, including during recovery. An application
-mutex alone cannot coordinate with other processes. The server journal's
-directory lock coordinates cooperating LetoDBf instances only.
+## Ownership and recovery
 
-On POSIX systems, traditional process-associated record locks can be released
-when the process closes another descriptor for the same file. A Linux
-experiment with `fcntl` confirmed that a second descriptor's close released
-the first descriptor's lock. Do not copy open DBF files with an independent
-file descriptor while relying on such locks. Verify the actual Harbour RDD
-locking behavior on each supported platform before integration.
+Use a dedicated local directory. All processes accessing its files must
+participate in the managed protocol. Do not mix direct DBF writers, other
+applications, or a running LetoDBf server with managed local SQL access.
+The directory lock coordinates cooperating processes, while the DBFCDX
+file lock also excludes ordinary RDD writers that honor Harbour locks.
+Unmanaged readers can observe intermediate changes and are outside the
+guarantee.
 
-## Acceptance criteria
+Each write holds the directory lock, takes a DBFCDX file lock, and publishes
+a checksummed undo journal for the DBF and its same-name CDX and memo files
+before changing data. The files are flushed before the commit decision.
+On an error, the journal restores the original files. On interruption,
+the next managed access performs recovery before opening a work area.
+A damaged journal or unavailable lock causes access to fail. An uncertain
+commit or failed recovery must be investigated before continuing.
 
-1. Define an explicit ownership and exclusion contract for local files.
-   Reject shared or unsupported access when exclusion cannot be established.
-2. Enumerate and validate DBF, memo and all index files before writing.
-   Handle missing companions and reject unsupported index layouts.
-3. Persist a checksummed undo journal before applying changes. Flush the
-   journal and its publication before touching database files.
-4. Flush every modified file before publishing the durable commit decision.
-   Restore the entire file set on recovery before allowing access.
-5. Preserve the journal and refuse access on ambiguous I/O failures.
-   Recovery must be repeatable after interruption.
-6. Test independent processes, lock retention, concurrent access, interrupted
-   writes, interrupted recovery and committed data on Linux and Windows.
+Use the read guard for queries or direct DBFCDX reads in the managed directory.
+It also runs pending recovery. Close all work areas before ending the guard,
+including on error, and end it on the same thread that started it.
 
-No local write support should be enabled until these criteria are verified.
+```harbour
+cFile := leto_LocalSQLReadBegin( "/data/items.dbf", @cError )
+IF cFile != NIL
+   BEGIN SEQUENCE
+      aRows := leto_SQLQuery( "SELECT ID, QTY FROM ITEMS", ;
+         { { "ITEMS", cFile, "DBFCDX" } }, @cError )
+   ALWAYS
+      leto_LocalSQLReadEnd( @cError )
+   END SEQUENCE
+ENDIF
+```
 
-## Linux lock-retention experiment
+The guard serializes managed access to the directory, including readers.
+Lock acquisition is nonblocking. Retry only after the other access ends.
+The implementation supports regular DBF files on local Linux filesystems
+and fixed NTFS volumes on Windows. Network shares, hard-linked files,
+reparse-point files and unsupported platforms are rejected. The journal
+covers structural CDX and same-name FPT, DBT and SMT companions. Independently
+named indexes are unsupported. Durability depends on the filesystem honoring
+flush and rename requests. A full snapshot is made per statement, so cost
+grows with the size of the table and its companions.
 
-The synthetic DBFCDX test confirmed that a second descriptor opened and
-closed by the lock-owning process released both record and file locks on
-the tested Linux system. An independent DBFCDX process could then acquire
-the lock while the original owner still had its work area open.
+## Validation
 
-When the separate coordinator opened and closed the descriptor instead,
-both locks remained blocked to the independent DBFCDX process. This
-supports investigating a separate snapshot worker, subject to additional
-ownership, durability and failure-recovery validation.
+After building `rddleto.hbp`, run `python tests/run_sql_local_write.py`.
+The disposable test covers SQL writes, rollback after a value error,
+recovery after an interrupted write, memo and index verification, and
+cross-process locking. The server recovery journal is documented in
+[transaction-recovery-design.md](transaction-recovery-design.md).
 
-Run `python3 tests/run_local_dbf_lock_retention.py` with Harbour available.
-The test uses disposable DBFs and independent processes. Windows behavior
-was not measured by this experiment. Local write transactions remain disabled.
+The earlier Linux lock-retention experiment showed that closing another
+descriptor in the lock-owning process can release POSIX record and file
+locks. Local journal snapshots therefore run in a child process on Linux.
+The experiment can be repeated with
+`python3 tests/run_local_dbf_lock_retention.py`.

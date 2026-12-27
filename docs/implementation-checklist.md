@@ -24,12 +24,10 @@ imply that the evaluated features have been enabled.
   LETO connection. Missing right-side records and JOIN key writes are
   rejected. The existing transactional commit path handles staged changes.
   See [left-join-cursors.md](left-join-cursors.md).
-- [x] 5. Evaluate local DBFCDX SQL writes. Local files lack the server's
-  exclusive ownership and recovery guarantees. The Linux lock-retention
-  experiment showed that closing another descriptor in the owning process
-  can release record and file locks. Local writes remain disabled until the
-  ownership, journaling and cross-process recovery requirements are met.
-  See [local-dbfcdx-transactions.md](local-dbfcdx-transactions.md).
+- [x] 5. Implement opt-in local DBFCDX SQL writes with exclusive managed
+  access, a durable undo journal and recovery. Each statement targets one
+  table. See [local-dbfcdx-transactions.md](local-dbfcdx-transactions.md)
+  for the ownership contract and limitations.
 
 ## Priority 3 validation
 

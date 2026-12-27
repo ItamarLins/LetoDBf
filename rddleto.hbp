@@ -37,6 +37,7 @@
 -hbx=letodb.hbx
 
 -iinclude
+-cflag=-DLETO_CLIENT_JOURNAL=1
 {__LZ4}-isource/3rd/lz4/lib
 
 #-cflag=-D__HARBOUR30__=1
@@ -67,6 +68,9 @@ source/client/leto1.c
 source/client/letomgmn.c
 source/client/letovf.c
 source/client/letosqlt.c
+source/client/letolocaltx.c
+source/server/letotxjournal.c
+source/server/letotxjournal_win.c
 source/client/letosplit_fcopy.c
 source/client/letosplit_fcopytosrv.c
 source/client/letosplit_fcopyfromsrv.c
