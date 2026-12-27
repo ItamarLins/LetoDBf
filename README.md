@@ -114,6 +114,54 @@ quotes. Each query is limited to 100,000 result rows. Deleted records are
 excluded. Queries do not provide a transactional snapshot. SQL functions,
 aggregation, OR and outer joins are not yet supported.
 
+### Editable SQL cursors
+
+`leto_SQLCursor()` opens a Harbour work area for a single-table SELECT.
+It supports field lists, WHERE comparisons joined by AND, and ORDER BY.
+The returned alias is selected on success. On failure it returns NIL and
+sets the error argument. The optional fourth argument uses the same source
+mapping as `leto_SQLQuery()`.
+
+```harbour
+cAlias := leto_SQLCursor( ;
+   "SELECT CODIGO, QUANTIDADE FROM ESTOQUE WHERE QUANTIDADE < 10", ;
+   "CUR", @cError )
+IF cAlias != NIL
+   IF ! Eof() .AND. RLock()
+      FieldPut( FieldPos( "QUANTIDADE" ), 80 )
+      // Alternatively, REPLACE QUANTIDADE WITH 80
+      dbUnlock()
+   ENDIF
+   dbCloseArea()
+ELSE
+   ? cError
+ENDIF
+```
+
+FieldPut and REPLACE write to the original DBF. Each write obtains a record
+lock if one is not already held, compares the source record with the
+opening snapshot under the lock, and commits the field change. A changed,
+deleted or locked record is rejected with an RDD error. An explicit
+RLock can retain the lock across several field writes. Close the cursor to
+release its source area and locks. The cursor keeps its original membership
+and ordering until reopened.
+
+Harbour's `FieldPut( n, NIL )` does nothing. `hb_FieldPut( n, NIL )` forwards
+NIL to the RDD. This DBF cursor rejects NIL with a datatype error because
+it does not represent SQL NULL.
+
+This first version excludes joins, appends, deletes, file locks and active
+LETO transactions. Close the cursor before beginning a transaction and use
+`leto_SQLExec()` for transactional writes. The cursor is local to the
+opening thread and connection. The snapshot is limited to 100,000 rows
+and an estimated 64 MiB of field data. It reads all source fields for
+conflict detection, including memo fields. For large updates use SQLExec.
+
+Build and test with `hbmk2 rddleto.hbp` and
+`hbmk2 tests/test_sql_cursor.prg -Llib -lrddleto -lssl -lcrypto`.
+Run the test in an empty temporary directory. The TLS integration test
+can be run with `python3 tests/run_sql_cursor.py /path/to/letodb /path/to/test_sql_cursor`.
+
 ### SQL writes through LETO
 
 With an active LETO connection, use `leto_SQLExec()` for INSERT, UPDATE

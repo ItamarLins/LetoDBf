@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 13:43 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg, rddleto.hbp
+    + Add an editable single-table SQL cursor with Harbour FieldPut and
+      REPLACE support, record locking and conflict detection.
+    ; Reject NIL writes via hb_FieldPut because DBF fields cannot store
+      SQL NULL. Harbour FieldPut with NIL remains a no-op.
+  * README.md, tests/test_sql_cursor.prg, tests/run_sql_cursor.py
+    + Document cursor usage and limits. Test DBFCDX and LETO over TLS,
+      including writes, concurrent changes and unsupported queries.
+
 2026-12-26 00:20 UTC-0300  Itamar Lins
   * source/client/leto1.c
     ! Avoid writing unchanged records during autolocked DbEval iterations.

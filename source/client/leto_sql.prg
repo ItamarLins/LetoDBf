@@ -868,3 +868,89 @@ STATIC FUNCTION LQCheckValue(field,value)
       Break("Unsupported field type for "+FieldName(field))
    ENDCASE
    RETURN NIL
+
+/* Internal plan for LETOSQLCUR. The source area remains open until the
+ * cursor closes. Rows contain the source RecNo, sort keys and a full
+ * snapshot used for optimistic validation under the source record lock.
+ */
+FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
+   LOCAL s := { {}, 1 }, tables := {}, projection := {}, joins := {}, wheres := {}, orders := {}
+   LOCAL opened := {}, used := {}, rows := {}, fields := {}, mapping := {}, structure, t
+   LOCAL oldArea := Select(), oldError := ErrorBlock( {|e| Break(e)} ), failure, result := NIL
+   LOCAL i, j, values, keys, area, seen := {}, bytes := 0, value
+   cError := ""
+   BEGIN SEQUENCE
+      IF ! HB_ISSTRING(cSql) .OR. Len(cSql)>65536
+         Break("Invalid SQL text")
+      ENDIF
+      IF leto_ConnectionInTransaction()
+         Break("Close the active LETO transaction before opening a SQL cursor")
+      ENDIF
+      IF aSources==NIL
+         aSources:=leto_GetCurrentConnection()
+      ENDIF
+      s[1]:=LQTokens(cSql)
+      LQParse(s,projection,tables,joins,wheres,orders)
+      IF Len(tables)!=1
+         Break("Editable SQL cursor requires one table")
+      ENDIF
+      LQOpen(tables[1],aSources,opened,.T.,.F.,used)
+      t:=tables[1]
+      area:=t[3]
+      dbSelectArea(area)
+      structure:=dbStruct()
+      projection:=LQResolveSelect(projection,tables)
+      LQResolveConditions(joins,wheres,tables)
+      LQResolveOrder(orders,tables)
+      FOR i:=1 TO Len(projection)
+         j:=projection[i][3]
+         IF AScan(seen,j)>0
+            Break("Duplicate cursor field "+structure[j][1])
+         ENDIF
+         AAdd(seen,j)
+         AAdd(mapping,j)
+         AAdd(fields,structure[j])
+      NEXT
+      dbGoTop()
+      DO WHILE ! Eof()
+         IF ! Deleted() .AND. LQMatches(wheres,tables)
+            IF Len(rows)>=100000
+               Break("SQL cursor exceeds 100000 rows")
+            ENDIF
+            dbSelectArea(area)
+            values:={}
+            keys:={}
+            FOR i:=1 TO Len(structure)
+               value:=FieldGet(i)
+               bytes+=16
+               IF ValType(value) $ "CM"
+                  bytes+=Len(value)
+               ENDIF
+               IF bytes>67108864
+                  Break("SQL cursor snapshot exceeds 64 MiB")
+               ENDIF
+               AAdd(values,value)
+            NEXT
+            FOR i:=1 TO Len(orders)
+               AAdd(keys,LQValue(orders[i][1],tables))
+            NEXT
+            dbSelectArea(area)
+            AAdd(rows,{RecNo(),keys,values})
+         ENDIF
+         dbSelectArea(area)
+         dbSkip()
+      ENDDO
+      IF Len(orders)>0
+         ASort(rows,,,{|a,b| LQLess(a[2],b[2],orders)})
+      ENDIF
+      result:={area,Alias(),mapping,fields,rows}
+   RECOVER USING failure
+      cError:=iif(ValType(failure)=="C",failure,"Cannot open SQL cursor")
+   END SEQUENCE
+   IF result==NIL .AND. Len(opened)>0
+      dbSelectArea(opened[1])
+      dbCloseArea()
+   ENDIF
+   dbSelectArea(oldArea)
+   ErrorBlock(oldError)
+   RETURN result
