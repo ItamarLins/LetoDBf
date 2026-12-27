@@ -16,6 +16,7 @@
 #define LC_POS    6
 #define LC_BOF    7
 #define LC_LOCKS  8
+#define LC_JOIN   9
 
 THREAD STATIC t_aLetoCursorOpening
 
@@ -34,7 +35,9 @@ FUNCTION leto_SQLCursor( cSql, cAlias, cError, aSources )
       IF aPlan==NIL
          Break(cError)
       ENDIF
-      ASize(aPlan,LC_LOCKS)
+      IF Len(aPlan)<LC_LOCKS
+         ASize(aPlan,LC_LOCKS)
+      ENDIF
       aPlan[LC_POS] := 1
       aPlan[LC_BOF] := Len(aPlan[LC_ROWS])==0
       aPlan[LC_LOCKS] := {=>}
@@ -56,8 +59,7 @@ FUNCTION leto_SQLCursor( cSql, cAlias, cError, aSources )
    t_aLetoCursorOpening := aPrevious
    IF !lOpened
       IF ValType(aPlan)=="A" .AND. Select(aPlan[LC_ALIAS])==aPlan[LC_SOURCE]
-         dbSelectArea(aPlan[LC_SOURCE])
-         dbCloseArea()
+         LCCloseSources(aPlan)
       ENDIF
       dbSelectArea(nOld)
    ENDIF
@@ -147,14 +149,30 @@ STATIC FUNCTION LCSourceOK(aPlan)
 
 STATIC FUNCTION LCClose(nWA)
    LOCAL aPlan := USRRDD_AREADATA(nWA)
-   IF LCSourceOK(aPlan)
-      dbSelectArea(aPlan[LC_SOURCE])
-      dbUnlock()
-      dbCloseArea()
-      dbSelectArea(nWA)
-   ENDIF
+   LCCloseSources(aPlan)
+   dbSelectArea(nWA)
    USRRDD_AREADATA(nWA,NIL)
    RETURN UR_SUPER_CLOSE(nWA)
+
+STATIC FUNCTION LCIsJoin(a)
+   RETURN Len(a)>=LC_JOIN .AND. ValType(a[LC_JOIN])=="A"
+
+STATIC FUNCTION LCCloseSources(a)
+   LOCAL i, source
+   IF LCIsJoin(a)
+      FOR i:=Len(a[LC_JOIN][1]) TO 1 STEP -1
+         source:=a[LC_JOIN][1][i]
+         IF Select(source[2])==source[1]
+            dbSelectArea(source[1])
+            dbCloseArea()
+         ENDIF
+      NEXT
+   ELSEIF LCSourceOK(a)
+      dbSelectArea(a[LC_SOURCE])
+      dbUnlock()
+      dbCloseArea()
+   ENDIF
+   RETURN NIL
 
 STATIC FUNCTION LCGoTo(nWA,nPos)
    LOCAL a := USRRDD_AREADATA(nWA), n := Len(a[LC_ROWS])
@@ -204,7 +222,7 @@ STATIC FUNCTION LCCount(nWA,nValue)
    RETURN HB_SUCCESS
 
 STATIC FUNCTION LCGet(nWA,nField,xValue)
-   LOCAL a := USRRDD_AREADATA(nWA), p := a[LC_POS]
+   LOCAL a := USRRDD_AREADATA(nWA), p := a[LC_POS], m, ref, key, dirty
    IF nField<1 .OR. nField>Len(a[LC_MAP])
       RETURN HB_FAILURE
    ENDIF
@@ -221,6 +239,16 @@ STATIC FUNCTION LCGet(nWA,nField,xValue)
       OTHERWISE
          xValue := 0
       ENDCASE
+   ELSEIF LCIsJoin(a)
+      m:=a[LC_MAP][nField]
+      ref:=a[LC_ROWS][p][4][m[1]]
+      key:=LCJoinKey(m[1],ref[1])
+      dirty:=a[LC_JOIN][2]
+      IF hb_HHasKey(dirty,key)
+         xValue:=dirty[key][4][m[2]]
+      ELSE
+         xValue:=ref[2][m[2]]
+      ENDIF
    ELSE
       xValue := a[LC_ROWS][p][3][a[LC_MAP][nField]]
    ENDIF
@@ -281,6 +309,11 @@ STATIC FUNCTION LCRelease(nWA,a,p)
 
 STATIC FUNCTION LCLock(nWA,aInfo)
    LOCAL a := USRRDD_AREADATA(nWA), p := a[LC_POS]
+   IF LCIsJoin(a)
+      /* JOIN writes use explicit commit, which locks the complete write set. */
+      aInfo[UR_LI_RESULT]:=.F.
+      RETURN HB_SUCCESS
+   ENDIF
    IF aInfo[UR_LI_METHOD]==DBLM_FILE
       aInfo[UR_LI_RESULT] := .F.
       RETURN HB_SUCCESS
@@ -315,6 +348,9 @@ STATIC FUNCTION LCPut(nWA,nField,xValue)
     * reaches the RDD; DBF fields here do not represent SQL NULL. */
    IF ValType(xValue)=="U"
       RETURN LCError(nWA,EG_DATATYPE,"DBF cursor cannot store NULL")
+   ENDIF
+   IF LCIsJoin(a)
+      RETURN LCJoinPut(nWA,a,nField,xValue)
    ENDIF
    temporary := !hb_HHasKey(a[LC_LOCKS],p)
    IF !LCAcquire(nWA,a,p)
@@ -362,3 +398,229 @@ STATIC FUNCTION LCError(nWA,nCode,cMessage)
    e:Description := cMessage
    UR_SUPER_ERROR(nWA,e)
    RETURN HB_FAILURE
+
+STATIC FUNCTION LCJoinKey(nTable,nRec)
+   RETURN StrZero(nTable,3)+":"+StrZero(nRec,20)
+
+/* JOIN edits stay in the cursor until an explicit commit. */
+STATIC FUNCTION LCJoinPut(nWA,a,nField,xValue)
+   LOCAL meta:=a[LC_JOIN], m:=a[LC_MAP][nField], ref, key, dirty:=meta[2]
+   LOCAL source, err, ok:=.F., bError:=ErrorBlock({|e| Break(e)})
+   IF !meta[3] .OR. !LCJoinSourcesOK(a)
+      ErrorBlock(bError)
+      RETURN LCError(nWA,EG_UNSUPPORTED,"JOIN requires FOR UPDATE and distinct tables on one LETO connection")
+   ENDIF
+   ref:=a[LC_ROWS][a[LC_POS]][4][m[1]]
+   key:=LCJoinKey(m[1],ref[1])
+   source:=meta[1][m[1]]
+   BEGIN SEQUENCE
+      dbSelectArea(source[1])
+      leto_SQLCursorCheckValue(m[2],xValue)
+      IF !hb_HHasKey(dirty,key)
+         dirty[key]:={m[1],ref[1],AClone(ref[2]),AClone(ref[2])}
+      ELSEIF !LCEqual(dirty[key][3],ref[2])
+         Break("Inconsistent JOIN snapshot; reopen cursor")
+      ENDIF
+      dirty[key][4][m[2]]:=xValue
+      ok:=.T.
+   RECOVER USING err
+   ALWAYS
+      dbSelectArea(nWA)
+   END SEQUENCE
+   ErrorBlock(bError)
+   IF !ok
+      RETURN LCError(nWA,EG_DATATYPE,IIF(ValType(err)=="C",err,"Invalid JOIN field value"))
+   ENDIF
+   RETURN HB_SUCCESS
+
+STATIC FUNCTION LCEqual(a,b)
+   LOCAL i
+   IF Len(a)!=Len(b)
+      RETURN .F.
+   ENDIF
+   FOR i:=1 TO Len(a)
+      IF !(a[i]==b[i])
+         RETURN .F.
+      ENDIF
+   NEXT
+   RETURN .T.
+
+STATIC FUNCTION LCJoinSourcesOK(a)
+   LOCAL sources:=a[LC_JOIN][1], s
+   FOR EACH s IN sources
+      IF Select(s[2])!=s[1]
+         RETURN .F.
+      ENDIF
+   NEXT
+   RETURN .T.
+
+STATIC FUNCTION LCJoinIdentityOK(a)
+   LOCAL sources:=a[LC_JOIN][1], s, ok:=.T., old:=Select()
+   IF !LCJoinSourcesOK(a)
+      RETURN .F.
+   ENDIF
+   FOR EACH s IN sources
+      dbSelectArea(s[1])
+      IF RddName()!="LETO" .OR. Empty(s[3]) .OR. leto_TableIdentity()!=s[3] .OR. ;
+         !leto_SQLSameConnection(sources[1][1],s[1])
+         ok:=.F.
+         EXIT
+      ENDIF
+   NEXT
+   dbSelectArea(old)
+   RETURN ok
+
+/* Commit all staged JOIN changes in one LETO transaction. No automatic
+ * retry after an uncertain commit outcome. Returns .T. or .F. with cError. */
+FUNCTION leto_SQLCursorCommit(cError)
+   LOCAL nWA:=Select(), a, meta, dirty, keys, key, item, source, i
+   LOCAL locks:={}, started:=.F., committing:={.F.}, ok:=.F., err
+   LOCAL bError:=ErrorBlock({|e| Break(e)})
+   cError:=""
+   BEGIN SEQUENCE
+      IF RddName()!="LETOSQLCUR"
+         Break("Select a SQL cursor first")
+      ENDIF
+      a:=USRRDD_AREADATA(nWA)
+      IF !LCIsJoin(a)
+         Break("Explicit cursor commit is only for JOIN cursors")
+      ENDIF
+      meta:=a[LC_JOIN]
+      IF !meta[3] .OR. !LCJoinIdentityOK(a)
+         Break("JOIN is not writable or its sources are unavailable")
+      ENDIF
+      dirty:=meta[2]
+      IF Len(dirty)==0
+         ok:=.T.
+      ELSE
+         keys:=hb_HKeys(dirty)
+         ASort(keys)
+         /* Lock and validate the complete write set before beginning. */
+         FOR EACH key IN keys
+            item:=dirty[key]
+            source:=meta[1][item[1]]
+            dbSelectArea(source[1])
+            IF leto_InTransaction()
+               Break("An active LETO transaction is not supported")
+            ENDIF
+            dbGoTo(item[2])
+            IF Eof() .OR. RecNo()!=item[2] .OR. !dbRLock(item[2])
+               Break("Source record is locked or unavailable")
+            ENDIF
+            AAdd(locks,{source[1],item[2]})
+            dbInfo(DBI_CLEARBUFFER)
+            dbGoTo(item[2])
+            IF Eof() .OR. Deleted()
+               Break("Source record was deleted")
+            ENDIF
+            FOR i:=1 TO FCount()
+               IF !(FieldGet(i)==item[3][i])
+                  Break("Source record changed; reopen cursor")
+               ENDIF
+            NEXT
+         NEXT
+         dbSelectArea(meta[1][1][1])
+         leto_BeginTransaction()
+         started:=leto_InTransaction()
+         IF !started
+            Break("Cannot begin LETO transaction")
+         ENDIF
+         FOR EACH key IN keys
+            item:=dirty[key]
+            dbSelectArea(meta[1][item[1]][1])
+            dbGoTo(item[2])
+            NetErr(.F.)
+            FOR i:=1 TO FCount()
+               IF !(item[3][i]==item[4][i])
+                  hb_FieldPut(i,item[4][i])
+               ENDIF
+            NEXT
+            dbCommit()
+            IF NetErr()
+               Break("Source record update failed")
+            ENDIF
+         NEXT
+         dbSelectArea(meta[1][1][1])
+         committing[1]:=.T.
+         IF !leto_CommitTransaction(.F.)
+            Break("LETO commit failed")
+         ENDIF
+         committing[1]:=.F.
+         started:=.F.
+         ok:=.T.
+         /* Read back stored values, including DBF padding and rounding. */
+         BEGIN SEQUENCE
+            LCJoinRebase(a,dirty)
+         RECOVER
+            meta[3]:=.F.
+            cError:="Commit succeeded; close and reopen cursor to refresh"
+         END SEQUENCE
+         meta[2]:={=>}
+      ENDIF
+   RECOVER USING err
+      IF ValType(err)=="C"
+         cError:=err
+      ELSEIF ValType(err)=="O"
+         cError:=err:Description
+      ELSE
+         cError:="JOIN commit failed"
+      ENDIF
+   ALWAYS
+      IF started
+         dbSelectArea(meta[1][1][1])
+         IF leto_InTransaction()
+            leto_Rollback(.F.)
+         ENDIF
+      ENDIF
+      FOR EACH source IN locks
+         dbSelectArea(source[1])
+         dbRUnlock(source[2])
+      NEXT
+      dbSelectArea(nWA)
+      ErrorBlock(bError)
+   END SEQUENCE
+   IF committing[1]
+      cError:="Commit outcome may be unknown; close and reopen cursor: "+cError
+      IF ValType(meta)=="A"
+         meta[3]:=.F.
+      ENDIF
+   ENDIF
+   RETURN ok
+
+STATIC FUNCTION LCJoinRebase(a,dirty)
+   LOCAL keys:=hb_HKeys(dirty), key, item, values, i, p
+   FOR EACH key IN keys
+      item:=dirty[key]
+      dbSelectArea(a[LC_JOIN][1][item[1]][1])
+      dbInfo(DBI_CLEARBUFFER)
+      dbGoTo(item[2])
+      IF Eof() .OR. RecNo()!=item[2]
+         Break("Cannot refresh source record")
+      ENDIF
+      values:={}
+      FOR i:=1 TO FCount()
+         AAdd(values,FieldGet(i))
+      NEXT
+      item[4]:=values
+   NEXT
+   FOR p:=1 TO Len(a[LC_ROWS])
+      FOR i:=1 TO Len(a[LC_JOIN][1])
+         key:=LCJoinKey(i,a[LC_ROWS][p][4][i][1])
+         IF hb_HHasKey(dirty,key)
+            a[LC_ROWS][p][4][i][2]:=AClone(dirty[key][4])
+         ENDIF
+      NEXT
+   NEXT
+   RETURN NIL
+
+FUNCTION leto_SQLCursorRollback()
+   LOCAL a
+   IF RddName()!="LETOSQLCUR"
+      RETURN .F.
+   ENDIF
+   a:=USRRDD_AREADATA(Select())
+   IF !LCIsJoin(a)
+      RETURN .F.
+   ENDIF
+   a[LC_JOIN][2]:={=>}
+   RETURN .T.

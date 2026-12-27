@@ -118,9 +118,14 @@ PROCEDURE Main(cEndpoint,cFlag)
    ENDIF
    cAlias:=leto_SQLCursor("SELECT a.ID FROM STOCK a JOIN STOCK b ON a.ID = b.ID","CUR",@cError,aSource)
    IF cAlias!=NIL
-      OutStd("JOIN should not be editable"+Chr(10))
-      nFails++
+      IF RLock()
+         OutStd("Read-only JOIN unexpectedly locked"+Chr(10))
+         nFails++
+      ENDIF
       dbCloseArea()
+   ELSE
+      OutStd("Read-only JOIN failed: "+cError+Chr(10))
+      nFails++
    ENDIF
    IF lRemote
       leto_FErase(cFile)

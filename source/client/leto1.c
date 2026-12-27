@@ -8447,6 +8447,24 @@ static void leto_SqlReleaseAreas( LETOCONNECTION * pConnection )
    hb_rddSelectWorkAreaNumber( iOldArea );
 }
 
+static void leto_LockTransArea( void );
+
+/* Compare actual connection objects, including thread-local connection pools. */
+HB_FUNC( LETO_SQLSAMECONNECTION )
+{
+   LETOAREAP a, b;
+   HB_BOOL same = HB_FALSE;
+   leto_mtxLock();
+   a = ( LETOAREAP ) hb_rddGetWorkAreaPointer( hb_parni( 1 ) );
+   b = ( LETOAREAP ) hb_rddGetWorkAreaPointer( hb_parni( 2 ) );
+   if( a && b && leto_CheckArea( a ) && leto_CheckArea( b ) &&
+       a->pTable && b->pTable )
+      same = letoGetConnPool( a->pTable->uiConnection ) ==
+             letoGetConnPool( b->pTable->uiConnection );
+   hb_retl( same );
+   leto_mtxUnlock();
+}
+
 HB_FUNC( LETO_SQLCANJOIN )
 {
    LETOCONNECTION * pConnection;
@@ -8457,8 +8475,6 @@ HB_FUNC( LETO_SQLCANJOIN )
             ! pConnection->fSqlRollbackOnly );
    leto_mtxUnlock();
 }
-
-static void leto_LockTransArea( void );
 
 HB_FUNC( LETO_SQLRETAINAREA )
 {

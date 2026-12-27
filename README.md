@@ -150,7 +150,36 @@ Harbour's `FieldPut( n, NIL )` does nothing. `hb_FieldPut( n, NIL )` forwards
 NIL to the RDD. This DBF cursor rejects NIL with a datatype error because
 it does not represent SQL NULL.
 
-This first version excludes joins, appends, deletes, file locks and active
+JOIN cursors are also supported. A plain JOIN is read-only. To stage
+updates to source fields, add `FOR UPDATE` to the query:
+
+```harbour
+cAlias := leto_SQLCursor( ;
+   "SELECT s.QTY, p.PRICE FROM STOCK s JOIN PRICES p ON s.ID = p.ITEM FOR UPDATE", ;
+   "CUR", @cError )
+IF cAlias != NIL
+   FieldPut( FieldPos( "QTY" ), 80 )
+   IF ! leto_SQLCursorCommit( @cError )
+      ? cError
+   ENDIF
+   dbCloseArea()
+ENDIF
+```
+
+JOIN edits are staged in the cursor. `leto_SQLCursorCommit(@cError)` locks
+and validates the changed source records, then writes them in one LETO
+transaction. `leto_SQLCursorRollback()` discards staged edits. Closing
+the cursor also discards uncommitted edits. JOIN cursors do not support
+RLock or dbCommit as a substitute for the explicit commit function.
+If the connection fails during commit, the outcome may be unknown; close
+and reopen the cursor to verify the data before retrying.
+
+Writable JOINs require distinct tables on the same LETO connection and
+server support for table identity. Local DBFCDX, mixed connections and
+self-joins remain read-only. Select unique output names with `AS` when
+necessary. Active LETO transactions are not supported by cursor commits.
+
+The cursor excludes appends, deletes, file locks and active
 LETO transactions. Close the cursor before beginning a transaction and use
 `leto_SQLExec()` for transactional writes. The cursor is local to the
 opening thread and connection. The snapshot is limited to 100,000 rows

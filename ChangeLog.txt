@@ -3,6 +3,20 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 13:57 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg
+    + Support JOIN cursors with SELECT aliases and explicit FOR UPDATE.
+      Stage field changes and commit them in one LETO transaction after
+      locking and validating the source records. Add cursor rollback.
+    ; Writable joins require distinct tables on the same LETO connection.
+      Local DBFCDX joins remain read-only.
+  * source/client/leto1.c, README.md
+    + Check connection and table identities before committing. Document
+      optimistic locking and uncertain commit outcomes.
+  * tests/test_sql_join_cursor.prg, tests/test_sql_cursor.prg
+    + Test multi-table writes, rollback, conflicts and field aliases.
+      Linux DBFCDX and LETO/TLS regressions passed.
+
 2026-12-27 13:43 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg, rddleto.hbp
     + Add an editable single-table SQL cursor with Harbour FieldPut and

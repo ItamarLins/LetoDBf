@@ -192,8 +192,8 @@ STATIC FUNCTION LQWord(s)
    RETURN t[2]
 
 STATIC FUNCTION LQReserved(c)
-   RETURN c $ "|FROM|INNER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|" .AND. ;
-      At("|"+c+"|","|FROM|INNER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|")>0
+   RETURN c $ "|FROM|INNER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|FOR|UPDATE|" .AND. ;
+      At("|"+c+"|","|FROM|INNER|JOIN|ON|WHERE|AND|ORDER|BY|ASC|DESC|AS|FOR|UPDATE|")>0
 
 STATIC FUNCTION LQTable(s)
    LOCAL name:=LQWord(s), alias:=name
@@ -229,8 +229,8 @@ STATIC FUNCTION LQOperand(s)
    ENDIF
    RETURN Break("Expected field or literal")
 
-STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder)
-   LOCAL c, t, lInner
+STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabels)
+   LOCAL c, t, lInner, label
    LQNeed(s,"SELECT")
    DO WHILE .T.
       c:=LQPeek(s)
@@ -240,9 +240,13 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder)
       ELSE
          AAdd(aSelect,LQWord(s))
       ENDIF
+      label:=""
       IF LQPeek(s)=="AS"
          s[2]++
-         LQWord(s) /* aliases do not change the positional result */
+         label:=LQWord(s)
+      ENDIF
+      IF ValType(aLabels)=="A"
+         AAdd(aLabels,label)
       ENDIF
       IF LQPeek(s)!=","
          EXIT
@@ -297,6 +301,11 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder)
          ENDIF
          s[2]++
       ENDDO
+   ENDIF
+   IF ValType(lForUpdate)=="L" .AND. LQPeek(s)=="FOR"
+      s[2]++
+      LQNeed(s,"UPDATE")
+      lForUpdate:=.T.
    ENDIF
    IF LQPeek(s)==";"
       s[2]++
@@ -518,8 +527,8 @@ STATIC FUNCTION LQTest(cond,tables)
    ENDCASE
    RETURN .F.
 
-STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats)
-   LOCAL t, i, key:=NIL, indexed:=.F., ok, vals, sort, area
+STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+   LOCAL t, i, j, key:=NIL, indexed:=.F., ok, vals, sort, area, refs, values, value
    IF depth>Len(tables)
       FOR i:=1 TO Len(joins)
          IF ! LQTest(joins[i],tables)
@@ -542,7 +551,28 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats)
       FOR i:=1 TO Len(orders)
          AAdd(sort,LQValue(orders[i][1],tables))
       NEXT
-      AAdd(rows,{vals,sort})
+      IF lCapture==.T.
+         refs:={}
+         FOR i:=1 TO Len(tables)
+            dbSelectArea(tables[i][3])
+            values:={}
+            FOR j:=1 TO FCount()
+               value:=FieldGet(j)
+               stats[4]+=16
+               IF ValType(value)$"CM"
+                  stats[4]+=Len(value)
+               ENDIF
+               IF stats[4]>67108864
+                  Break("SQL cursor snapshot exceeds 64 MiB")
+               ENDIF
+               AAdd(values,value)
+            NEXT
+            AAdd(refs,{RecNo(),values})
+         NEXT
+         AAdd(rows,{vals,sort,refs})
+      ELSE
+         AAdd(rows,{vals,sort})
+      ENDIF
       RETURN NIL
    ENDIF
    t:=tables[depth]
@@ -579,7 +609,7 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats)
       ENDIF
       IF ! Deleted()
          stats[3]++
-         LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats)
+         LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture)
       ENDIF
       dbSelectArea(area)
       dbSkip()
@@ -877,7 +907,7 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
    LOCAL s := { {}, 1 }, tables := {}, projection := {}, joins := {}, wheres := {}, orders := {}
    LOCAL opened := {}, used := {}, rows := {}, fields := {}, mapping := {}, structure, t
    LOCAL oldArea := Select(), oldError := ErrorBlock( {|e| Break(e)} ), failure, result := NIL
-   LOCAL i, j, values, keys, area, seen := {}, bytes := 0, value
+   LOCAL i, j, values, keys, area, seen := {}, bytes := 0, value, lForUpdate:=.F., labels:={}
    cError := ""
    BEGIN SEQUENCE
       IF ! HB_ISSTRING(cSql) .OR. Len(cSql)>65536
@@ -890,9 +920,12 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
          aSources:=leto_GetCurrentConnection()
       ENDIF
       s[1]:=LQTokens(cSql)
-      LQParse(s,projection,tables,joins,wheres,orders)
-      IF Len(tables)!=1
-         Break("Editable SQL cursor requires one table")
+      LQParse(s,projection,tables,joins,wheres,orders,@lForUpdate,labels)
+      IF Len(tables)>1
+         result:=LQJoinCursorPlan(tables,projection,joins,wheres,orders,aSources,lForUpdate,labels)
+      ELSE
+      IF lForUpdate
+         Break("FOR UPDATE currently requires a JOIN cursor")
       ENDIF
       LQOpen(tables[1],aSources,opened,.T.,.F.,used)
       t:=tables[1]
@@ -904,6 +937,9 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
       LQResolveOrder(orders,tables)
       FOR i:=1 TO Len(projection)
          j:=projection[i][3]
+         IF Len(labels)==Len(projection) .AND. !Empty(labels[i])
+            structure[j][1]:=labels[i]
+         ENDIF
          IF AScan(seen,j)>0
             Break("Duplicate cursor field "+structure[j][1])
          ENDIF
@@ -944,6 +980,7 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
          ASort(rows,,,{|a,b| LQLess(a[2],b[2],orders)})
       ENDIF
       result:={area,Alias(),mapping,fields,rows}
+      ENDIF
    RECOVER USING failure
       cError:=iif(ValType(failure)=="C",failure,"Cannot open SQL cursor")
    END SEQUENCE
@@ -954,3 +991,71 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
    dbSelectArea(oldArea)
    ErrorBlock(oldError)
    RETURN result
+
+/* All source areas belong to the cursor. Writes are enabled only when
+ * every area belongs to the same LETO connection. */
+STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,lForUpdate,labels)
+   LOCAL opened:={}, used:={}, rows:={}, fields:={}, mapping:={}, areas:={}
+   LOCAL names:={}, identities:={}, identity, stats:={0,0,0,0}, i,j,t, writable:=lForUpdate, err, result
+   BEGIN SEQUENCE
+      FOR i:=1 TO Len(tables)
+         LQOpen(tables[i],sources,opened,lForUpdate,.F.,used)
+         t:=tables[i]
+         dbSelectArea(t[3])
+         identity:=NIL
+         AAdd(areas,{t[3],Alias(),identity})
+         IF RddName()!="LETO" .OR. !leto_SQLSameConnection(tables[1][3],t[3])
+            writable:=.F.
+         ELSEIF leto_InTransaction()
+            Break("Close the active LETO transaction before opening a SQL cursor")
+         ELSEIF writable
+            identity:=leto_TableIdentity()
+            areas[i][3]:=identity
+            IF Empty(identity) .OR. AScan(identities,identity)>0
+               writable:=.F.
+            ELSE
+               AAdd(identities,identity)
+            ENDIF
+         ENDIF
+      NEXT
+      IF lForUpdate .AND. !writable
+         Break("FOR UPDATE requires distinct tables on one LETO connection with table identity support")
+      ENDIF
+      projection:=LQResolveSelect(projection,tables)
+      LQResolveConditions(joins,wheres,tables)
+      LQResolveOrder(orders,tables)
+      FOR i:=1 TO Len(projection)
+         t:=projection[i]
+         dbSelectArea(tables[t[2]][3])
+         j:=FieldName(t[3])
+         IF Len(labels)==Len(projection) .AND. !Empty(labels[i])
+            j:=labels[i]
+         ENDIF
+         IF AScan(names,j)>0
+            Break("Duplicate cursor field "+j+"; select unique field names")
+         ENDIF
+         AAdd(names,j)
+         AAdd(fields,dbStruct()[t[3]])
+         fields[Len(fields)][1]:=j
+         AAdd(mapping,{t[2],t[3]})
+      NEXT
+      LQWalk(1,tables,projection,joins,wheres,orders,rows,stats,.T.)
+      IF Len(orders)>0
+         ASort(rows,,,{|a,b| LQLess(a[2],b[2],orders)})
+      ENDIF
+      FOR i:=1 TO Len(rows)
+         /* Keep the existing cursor row layout for navigation. */
+         rows[i]:={i,rows[i][2],rows[i][1],rows[i][3]}
+      NEXT
+      result:={areas[1][1],areas[1][2],mapping,fields,rows,NIL,NIL,NIL,{areas,{=>},writable}}
+   RECOVER USING err
+      FOR i:=Len(opened) TO 1 STEP -1
+         dbSelectArea(opened[i])
+         dbCloseArea()
+      NEXT
+      Break(err)
+   END SEQUENCE
+   RETURN result
+
+FUNCTION leto_SQLCursorCheckValue(field,value)
+   RETURN LQCheckValue(field,value)
