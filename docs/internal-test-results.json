@@ -232,6 +232,28 @@
       "notes": [
         "Working-tree validation. Windows isolation checks run for CDX cases. Direct external writers are outside the recovery guarantee."
       ]
+    },
+    {
+      "id": "integrated-linux-20261227",
+      "date": "2026-12-27",
+      "revision": "1f8260490de8f1e32d8689aa1903ef5dc1eebcbc",
+      "test": "tests/run_integrated_regression.py",
+      "environment": {
+        "os": "Linux",
+        "alias": "local-linux-01",
+        "transport": "TLS"
+      },
+      "workload": {
+        "data": "synthetic",
+        "storage": "temporary local files"
+      },
+      "measurement": {
+        "result": "passed",
+        "checks": 10
+      },
+      "notes": [
+        "Includes SQL, memo parity, ownership, JOIN crash recovery and transaction crash recovery. Windows was not part of this run."
+      ]
     }
   ]
 }

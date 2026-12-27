@@ -117,3 +117,15 @@ guarantee requires exclusive server access with Share_Tables=0 and
 No_Save_WA=1. Direct external writers are outside the tested guarantee.
 See [transaction-recovery-design.md](transaction-recovery-design.md)
 for reproduction and limits.
+
+## Integrated Linux regression — 2026-12-27
+
+The integrated runner passed SQL cursor, JOIN cursor, JOIN transaction,
+aggregates, LEFT JOIN, independent JOIN locks, memo type parity, access
+ownership, JOIN crash recovery and transaction crash recovery checks.
+The tests used isolated temporary TLS servers and synthetic data.
+
+After building `rddleto.hbp` and `letodb.hbp`, run
+`python3 tests/run_integrated_regression.py` on Linux with Harbour and
+OpenSSL available. Crash tests build instrumented servers in temporary
+directories. No Windows coverage is implied by this run.

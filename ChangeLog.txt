@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 19:05 UTC-0300  Itamar Lins
+  * tests/run_integrated_regression.py, docs/internal-test-results.md,
+    docs/internal-test-results.json
+    + Add a reusable Linux TLS regression runner for SQL, JOIN, memo types,
+      ownership and crash recovery.
+    ; All ten integrated checks passed using disposable servers.
+
 2026-12-27 19:01 UTC-0300  Itamar Lins
   * tests/run_transaction_access_modes_windows.py,
     tests/Executar-TransactionAccess-Windows.ps1,
