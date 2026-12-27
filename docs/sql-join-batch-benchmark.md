@@ -48,3 +48,21 @@ Results depend on scheduling and conflicts. Measure the application's own
 lock duration and retry requirements before selecting a batch size.
 
 See [raw contention measurements](sql-join-contention-benchmark.json).
+
+## Batch-size sweep with recovery enabled
+
+The shared-range test was repeated three times per batch size. One initial
+attempt failed during seed startup and was excluded. Its replacement passed.
+All reported runs passed integrity verification.
+
+| Rows per commit | Median elapsed | Median rows/s | Median batch p95 |
+| --- | ---: | ---: | ---: |
+| 5 | 6.530 s | 122.52 | 281 ms |
+| 10 | 3.227 s | 247.89 | 274 ms |
+| 25 | 1.816 s | 440.45 | 513 ms |
+| 50 | 1.520 s | 526.36 | 684 ms |
+| 100 | 1.719 s | 465.43 | 1342 ms |
+
+Among these sizes, 50 had the highest median throughput. The 100-row batch
+had higher tail latency and lower throughput. Results are specific to this
+workload and scheduling. See [raw sweep results](sql-join-batch-sweep.json).

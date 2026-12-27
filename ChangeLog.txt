@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 18:53 UTC-0300  Itamar Lins
+  * docs/sql-join-batch-benchmark.md, docs/sql-join-batch-sweep.json
+    ; Record the shared-range batch-size sweep with recovery enabled.
+      A 50-row batch had the highest median throughput among tested sizes.
+      One failed startup was excluded and its replacement passed.
+
 2026-12-27 18:49 UTC-0300  Itamar Lins
   * docs/sql-join-batch-benchmark.md, docs/sql-join-contention-benchmark.json
     ; Record three TLS runs per SQL JOIN configuration with shared rows.
