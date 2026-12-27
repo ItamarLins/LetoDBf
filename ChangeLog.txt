@@ -3,6 +3,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 16:30 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg
+    + Allow JOIN cursors to submit changes to the caller's active LETO
+      transaction. Preserve ownership of retained areas and locks.
+    ! Reject cursors after their transaction ends. Mark the outer transaction
+      rollback-only if submission fails after writing starts.
+  * source/client/leto1.c
+    + Identify the owning transaction by connection and epoch without a
+      server request.
+  * tests/test_sql_join_transaction.prg, README.md
+    + Test pending reads, repeated JOIN submissions, cursor closure,
+      outer rollback and commit over TLS. Document transaction ownership.
+
 2026-12-27 16:16 UTC-0300  Itamar Lins
   * tests/run_sql_join_crash.py, tests/Executar-SQLJoin-Recovery-Windows.ps1
     + Run JOIN crash recovery tests on Windows with Zig, OpenSSL and NTFS.

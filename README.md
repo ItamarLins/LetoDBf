@@ -168,7 +168,8 @@ ENDIF
 
 JOIN edits are staged in the cursor. `leto_SQLCursorCommit(@cError)` locks
 and validates the changed source records, then writes them in one LETO
-transaction. `leto_SQLCursorRollback()` discards staged edits. Closing
+transaction, or submits them to an existing caller-owned transaction.
+`leto_SQLCursorRollback()` discards staged edits. Closing
 the cursor also discards uncommitted edits. JOIN cursors do not support
 RLock or dbCommit as a substitute for the explicit commit function.
 If the connection fails during commit, the outcome may be unknown; close
@@ -177,12 +178,19 @@ and reopen the cursor to verify the data before retrying.
 Writable JOINs require distinct tables on the same LETO connection and
 server support for table identity. Local DBFCDX, mixed connections and
 self-joins remain read-only. Select unique output names with `AS` when
-necessary. Active LETO transactions are not supported by cursor commits.
+necessary. A JOIN opened inside an active LETO transaction uses the
+caller's connection and transaction. `leto_SQLCursorCommit(@cError)`
+validates and submits its staged changes to that transaction. The caller
+must still call `leto_CommitTransaction()` or `leto_Rollback()`.
+A write failure after submission begins makes the transaction rollback-only.
+Locks and retained source areas remain under the caller's transaction
+until it ends. Close the cursor and reopen it after the transaction ends.
+`leto_SQLCursorRollback()` discards only edits still staged in the cursor.
+It cannot undo changes already submitted to the outer transaction.
 
-The cursor excludes appends, deletes, file locks and active
-LETO transactions. Close the cursor before beginning a transaction and use
-`leto_SQLExec()` for transactional writes. The cursor is local to the
-opening thread and connection. The snapshot is limited to 100,000 rows
+The cursor excludes appends, deletes and file locks. Single-table cursors
+cannot be opened inside an active LETO transaction. The cursor is local to
+the opening thread and connection. The snapshot is limited to 100,000 rows
 and an estimated 64 MiB of field data. It reads all source fields for
 conflict detection, including memo fields. For large updates use SQLExec.
 

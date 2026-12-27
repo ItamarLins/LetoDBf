@@ -160,6 +160,10 @@ STATIC FUNCTION LCIsJoin(a)
 STATIC FUNCTION LCCloseSources(a)
    LOCAL i, source
    IF LCIsJoin(a)
+      /* The outer transaction owns retained work areas. */
+      IF a[LC_JOIN][4]
+         RETURN NIL
+      ENDIF
       FOR i:=Len(a[LC_JOIN][1]) TO 1 STEP -1
          source:=a[LC_JOIN][1][i]
          IF Select(source[2])==source[1]
@@ -406,7 +410,7 @@ STATIC FUNCTION LCJoinKey(nTable,nRec)
 STATIC FUNCTION LCJoinPut(nWA,a,nField,xValue)
    LOCAL meta:=a[LC_JOIN], m:=a[LC_MAP][nField], ref, key, dirty:=meta[2]
    LOCAL source, err, ok:=.F., bError:=ErrorBlock({|e| Break(e)})
-   IF !meta[3] .OR. !LCJoinSourcesOK(a)
+   IF !meta[3] .OR. !LCJoinSourcesOK(a) .OR. !LCJoinTransactionOK(a)
       ErrorBlock(bError)
       RETURN LCError(nWA,EG_UNSUPPORTED,"JOIN requires FOR UPDATE and distinct tables on one LETO connection")
    ENDIF
@@ -454,6 +458,21 @@ STATIC FUNCTION LCJoinSourcesOK(a)
    NEXT
    RETURN .T.
 
+/* A cursor enlisted in a transaction cannot outlive that transaction. */
+STATIC FUNCTION LCJoinTransactionOK(a)
+   LOCAL meta:=a[LC_JOIN], token
+   IF !meta[4]
+      RETURN .T.
+   ENDIF
+   IF !LCJoinSourcesOK(a)
+      RETURN .F.
+   ENDIF
+   token:=leto_SQLTransactionToken(meta[1][1][1])
+   IF ValType(token)!="A" .OR. ValType(meta[5])!="A"
+      RETURN .F.
+   ENDIF
+   RETURN LCEqual(token,meta[5])
+
 STATIC FUNCTION LCJoinIdentityOK(a)
    LOCAL sources:=a[LC_JOIN][1], s, ok:=.T., old:=Select()
    IF !LCJoinSourcesOK(a)
@@ -475,6 +494,7 @@ STATIC FUNCTION LCJoinIdentityOK(a)
 FUNCTION leto_SQLCursorCommit(cError)
    LOCAL nWA:=Select(), a, meta, dirty, keys, key, item, source, i
    LOCAL locks:={}, started:=.F., committing:={.F.}, ok:=.F., err
+   LOCAL enlisted:=.F., writing:=.F.
    LOCAL bError:=ErrorBlock({|e| Break(e)})
    cError:=""
    BEGIN SEQUENCE
@@ -486,7 +506,8 @@ FUNCTION leto_SQLCursorCommit(cError)
          Break("Explicit cursor commit is only for JOIN cursors")
       ENDIF
       meta:=a[LC_JOIN]
-      IF !meta[3] .OR. !LCJoinIdentityOK(a)
+      enlisted:=meta[4]
+      IF !meta[3] .OR. !LCJoinTransactionOK(a) .OR. !LCJoinIdentityOK(a)
          Break("JOIN is not writable or its sources are unavailable")
       ENDIF
       dirty:=meta[2]
@@ -500,7 +521,7 @@ FUNCTION leto_SQLCursorCommit(cError)
             item:=dirty[key]
             source:=meta[1][item[1]]
             dbSelectArea(source[1])
-            IF leto_InTransaction()
+            IF !enlisted .AND. leto_InTransaction()
                Break("An active LETO transaction is not supported")
             ENDIF
             dbGoTo(item[2])
@@ -508,6 +529,7 @@ FUNCTION leto_SQLCursorCommit(cError)
                Break("Source record is locked or unavailable")
             ENDIF
             AAdd(locks,{source[1],item[2]})
+            /* Refresh the server image; FieldGet reapplies the transaction overlay. */
             dbInfo(DBI_CLEARBUFFER)
             dbGoTo(item[2])
             IF Eof() .OR. Deleted()
@@ -520,16 +542,19 @@ FUNCTION leto_SQLCursorCommit(cError)
             NEXT
          NEXT
          dbSelectArea(meta[1][1][1])
-         leto_BeginTransaction()
-         started:=leto_InTransaction()
-         IF !started
-            Break("Cannot begin LETO transaction")
+         IF !enlisted
+            leto_BeginTransaction()
+            started:=leto_InTransaction()
+            IF !started
+               Break("Cannot begin LETO transaction")
+            ENDIF
          ENDIF
          FOR EACH key IN keys
             item:=dirty[key]
             dbSelectArea(meta[1][item[1]][1])
             dbGoTo(item[2])
             NetErr(.F.)
+            writing:=.T.
             FOR i:=1 TO FCount()
                IF !(item[3][i]==item[4][i])
                   hb_FieldPut(i,item[4][i])
@@ -541,19 +566,22 @@ FUNCTION leto_SQLCursorCommit(cError)
             ENDIF
          NEXT
          dbSelectArea(meta[1][1][1])
-         committing[1]:=.T.
-         IF !leto_CommitTransaction(.F.)
-            Break("LETO commit failed")
+         IF !enlisted
+            committing[1]:=.T.
+            IF !leto_CommitTransaction(.F.)
+               Break("LETO commit failed")
+            ENDIF
+            committing[1]:=.F.
+            started:=.F.
          ENDIF
-         committing[1]:=.F.
-         started:=.F.
          ok:=.T.
          /* Read back stored values, including DBF padding and rounding. */
          BEGIN SEQUENCE
             LCJoinRebase(a,dirty)
          RECOVER
             meta[3]:=.F.
-            cError:="Commit succeeded; close and reopen cursor to refresh"
+            cError:=IIF(enlisted,"Changes submitted to the transaction","Commit succeeded")+ ;
+               "; close and reopen cursor to refresh"
          END SEQUENCE
          meta[2]:={=>}
       ENDIF
@@ -576,14 +604,26 @@ FUNCTION leto_SQLCursorCommit(cError)
             /* A disconnected server cannot acknowledge a rollback. */
          END SEQUENCE
       ENDIF
-      FOR EACH source IN locks
+      IF enlisted .AND. writing .AND. !ok
          BEGIN SEQUENCE
-            dbSelectArea(source[1])
-            dbRUnlock(source[2])
+            dbSelectArea(meta[1][1][1])
+            IF LCJoinTransactionOK(a)
+               leto_SQLMarkRollback()
+            ENDIF
          RECOVER
-            /* Cleanup must not mask the original commit error. */
          END SEQUENCE
-      NEXT
+      ENDIF
+      /* The caller keeps locks until its transaction ends. */
+      IF !enlisted
+         FOR EACH source IN locks
+            BEGIN SEQUENCE
+               dbSelectArea(source[1])
+               dbRUnlock(source[2])
+            RECOVER
+               /* Cleanup must not mask the original commit error. */
+            END SEQUENCE
+         NEXT
+      ENDIF
       dbSelectArea(nWA)
       ErrorBlock(bError)
    END SEQUENCE

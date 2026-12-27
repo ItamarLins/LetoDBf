@@ -907,23 +907,28 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
    LOCAL s := { {}, 1 }, tables := {}, projection := {}, joins := {}, wheres := {}, orders := {}
    LOCAL opened := {}, used := {}, rows := {}, fields := {}, mapping := {}, structure, t
    LOCAL oldArea := Select(), oldError := ErrorBlock( {|e| Break(e)} ), failure, result := NIL
-   LOCAL i, j, values, keys, area, seen := {}, bytes := 0, value, lForUpdate:=.F., labels:={}
+   LOCAL i, j, values, keys, area, seen := {}, bytes := 0, value, lForUpdate:=.F., labels:={}, joined
    cError := ""
    BEGIN SEQUENCE
       IF ! HB_ISSTRING(cSql) .OR. Len(cSql)>65536
          Break("Invalid SQL text")
       ENDIF
-      IF leto_ConnectionInTransaction()
-         Break("Close the active LETO transaction before opening a SQL cursor")
-      ENDIF
       IF aSources==NIL
          aSources:=leto_GetCurrentConnection()
+      ENDIF
+      joined:=leto_ConnectionInTransaction()
+      IF joined .AND. (!leto_SQLCanJoin() .OR. ValType(aSources)!="C" .OR. ;
+         aSources!=leto_GetCurrentConnection())
+         Break("The active LETO transaction cannot accept this cursor")
       ENDIF
       s[1]:=LQTokens(cSql)
       LQParse(s,projection,tables,joins,wheres,orders,@lForUpdate,labels)
       IF Len(tables)>1
-         result:=LQJoinCursorPlan(tables,projection,joins,wheres,orders,aSources,lForUpdate,labels)
+         result:=LQJoinCursorPlan(tables,projection,joins,wheres,orders,aSources,lForUpdate,labels,joined)
       ELSE
+      IF joined
+         Break("Close the active LETO transaction before opening a single-table cursor")
+      ENDIF
       IF lForUpdate
          Break("FOR UPDATE currently requires a JOIN cursor")
       ENDIF
@@ -994,20 +999,22 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
 
 /* All source areas belong to the cursor. Writes are enabled only when
  * every area belongs to the same LETO connection. */
-STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,lForUpdate,labels)
+STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,lForUpdate,labels,joined)
    LOCAL opened:={}, used:={}, rows:={}, fields:={}, mapping:={}, areas:={}
-   LOCAL names:={}, identities:={}, identity, stats:={0,0,0,0}, i,j,t, writable:=lForUpdate, err, result
+   LOCAL names:={}, identities:={}, identity, stats:={0,0,0,0}, i,j,t, writable:=lForUpdate, err, result, token:=NIL
    BEGIN SEQUENCE
       FOR i:=1 TO Len(tables)
-         LQOpen(tables[i],sources,opened,lForUpdate,.F.,used)
+         LQOpen(tables[i],sources,opened,lForUpdate,joined,used)
          t:=tables[i]
          dbSelectArea(t[3])
          identity:=NIL
          AAdd(areas,{t[3],Alias(),identity})
          IF RddName()!="LETO" .OR. !leto_SQLSameConnection(tables[1][3],t[3])
             writable:=.F.
-         ELSEIF leto_InTransaction()
-            Break("Close the active LETO transaction before opening a SQL cursor")
+         ELSEIF leto_InTransaction() .AND. !joined
+            Break("Unexpected active LETO transaction")
+         ELSEIF joined .AND. Empty(leto_SQLTransactionToken(t[3]))
+            Break("The source does not belong to the active LETO transaction")
          ELSEIF writable
             identity:=leto_TableIdentity()
             areas[i][3]:=identity
@@ -1047,7 +1054,10 @@ STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,l
          /* Keep the existing cursor row layout for navigation. */
          rows[i]:={i,rows[i][2],rows[i][1],rows[i][3]}
       NEXT
-      result:={areas[1][1],areas[1][2],mapping,fields,rows,NIL,NIL,NIL,{areas,{=>},writable}}
+      IF joined
+         token:=leto_SQLTransactionToken(areas[1][1])
+      ENDIF
+      result:={areas[1][1],areas[1][2],mapping,fields,rows,NIL,NIL,NIL,{areas,{=>},writable,joined,token}}
    RECOVER USING err
       FOR i:=Len(opened) TO 1 STEP -1
          dbSelectArea(opened[i])

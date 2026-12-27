@@ -8476,6 +8476,27 @@ HB_FUNC( LETO_SQLCANJOIN )
    leto_mtxUnlock();
 }
 
+/* Identify the owning transaction without issuing a server request. */
+HB_FUNC( LETO_SQLTRANSACTIONTOKEN )
+{
+   LETOAREAP pArea;
+   LETOCONNECTION * pConnection;
+   leto_mtxLock();
+   pArea = ( LETOAREAP ) hb_rddGetWorkAreaPointer( hb_parni( 1 ) );
+   if( pArea && leto_CheckArea( pArea ) && pArea->pTable &&
+       ( pConnection = letoGetConnPool( pArea->pTable->uiConnection ) ) != NULL &&
+       pConnection->fTransActive && pConnection->pTransOwner == leto_SqlStack() &&
+       ! pConnection->fSqlRollbackOnly )
+   {
+      hb_reta( 2 );
+      hb_arraySetNI( hb_stackReturnItem(), 1, pArea->pTable->uiConnection );
+      hb_arraySetNInt( hb_stackReturnItem(), 2, ( HB_MAXINT ) pConnection->ullTransEpoch );
+   }
+   else
+      hb_ret();
+   leto_mtxUnlock();
+}
+
 HB_FUNC( LETO_SQLRETAINAREA )
 {
    LETOAREAP pArea = ( LETOAREAP ) hb_rddGetCurrentWorkAreaPointer();
