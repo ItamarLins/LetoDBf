@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 14:00 UTC-0300  Itamar Lins
+  * source/client/letomgmn.c
+    ! Keep the item returned by hb_itemPutCL when reading server time.
+      The initial item pointer is NULL.
+
 2026-12-27 13:59 UTC-0300  Itamar Lins
   * tests/test_sql_join_lock.prg, tests/run_sql_join_lock.py, README.md
     + Validate JOIN locking with independent TLS clients. Confirm that a
