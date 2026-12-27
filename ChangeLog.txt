@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 19:54 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg,
+    tests/test_sql_left_cursor_write.prg, tests/run_integrated_regression.py,
+    tests/run_integrated_regression_windows.py, docs/left-join-cursors.md,
+    docs/implementation-checklist.md, docs/internal-test-results.md
+    + Support editable LEFT JOIN cursors for existing LETO records.
+    ! Preserve missing outer rows as NIL and reject writes to missing records
+      and join keys. Reuse the transactional JOIN commit path.
+    ; Validate commit, rollback and caller transactions on Linux and Windows
+      with isolated TLS servers. Add a focused Windows test option.
+
 2026-12-27 19:43 UTC-0300  Itamar Lins
   * tests/run_integrated_regression_windows.py, docs/implementation-checklist.md
     + Add a focused Windows SQL priority 3 validation option.

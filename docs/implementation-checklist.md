@@ -18,15 +18,12 @@ imply that the evaluated features have been enabled.
   OR and AND support parentheses and precedence in WHERE and SQL writes.
   RIGHT/FULL support equality joins in SQLQuery. HAVING supports grouped
   fields, projected aliases and COUNT, SUM, AVG, MIN and MAX in SQLQuery.
-  Outer join cursors remain read-only through SQLQuery; SQL cursor APIs
-  reject outer joins. See `tests/test_sql_priority3.prg`.
-- [x] 4. Evaluate editable LEFT JOIN cursors. The existing JOIN cursor
-  commit path assumes a physical source record for each projected field.
-  A null-extended row has no record to update. A safe extension would need
-  explicit source identity, rejection of writes to missing rows, validation
-  of duplicate source references and changes to join keys, and the same
-  locked transactional validation used by INNER JOIN. No outer cursor
-  writes are enabled by this evaluation.
+  RIGHT and FULL joins are available through SQLQuery. See
+  `tests/test_sql_priority3.prg`.
+- [x] 4. Implement editable LEFT JOIN cursors for existing records on one
+  LETO connection. Missing right-side records and JOIN key writes are
+  rejected. The existing transactional commit path handles staged changes.
+  See [left-join-cursors.md](left-join-cursors.md).
 - [x] 5. Evaluate local DBFCDX SQL writes. Local files lack the server's
   exclusive ownership and recovery guarantees. The Linux lock-retention
   experiment showed that closing another descriptor in the owning process
@@ -48,3 +45,12 @@ Run `hbmk2 rddleto.hbp`, then build `tests/test_sql_priority3.prg` with
 DBFCDX or use `tests/run_sql_cursor.py` with the built server and client.
 On Windows, with Zig, Harbour, Python and OpenSSL available, run
 `python tests/run_integrated_regression_windows.py --priority3-only`.
+
+## Editable LEFT JOIN validation
+
+`tests/test_sql_left_cursor_write.prg` passed against isolated LETO/TLS
+servers on Linux and Windows on 2026-12-27. It covers staged writes,
+missing-side and key rejection, duplicate source references, commit,
+rollback and enlistment in a caller transaction. Windows peak sampled CPU
+was 59%, with at least 3349 MiB free. On Windows, run
+`python tests/run_integrated_regression_windows.py --left-cursor-only`.

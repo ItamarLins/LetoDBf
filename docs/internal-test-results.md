@@ -64,8 +64,9 @@ above contains one reported run.
 
 Chained LEFT and INNER joins, unmatched NIL values, NULL predicates and
 indexed lookups passed with synthetic data on local DBFCDX and LETO/TLS.
-The feature is available through `leto_SQLQuery()`. LEFT JOIN cursors
-remain unsupported.
+At that revision, the feature was available through `leto_SQLQuery()`.
+Editable LEFT JOIN cursors were added later. See
+[left-join-cursors.md](left-join-cursors.md).
 
 
 ## SQL aggregates — local-linux-01, 2026-12-27

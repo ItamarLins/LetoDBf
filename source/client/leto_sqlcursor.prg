@@ -246,12 +246,16 @@ STATIC FUNCTION LCGet(nWA,nField,xValue)
    ELSEIF LCIsJoin(a)
       m:=a[LC_MAP][nField]
       ref:=a[LC_ROWS][p][4][m[1]]
-      key:=LCJoinKey(m[1],ref[1])
-      dirty:=a[LC_JOIN][2]
-      IF hb_HHasKey(dirty,key)
-         xValue:=dirty[key][4][m[2]]
+      IF ref[1]==0
+         xValue:=NIL
       ELSE
-         xValue:=ref[2][m[2]]
+         key:=LCJoinKey(m[1],ref[1])
+         dirty:=a[LC_JOIN][2]
+         IF hb_HHasKey(dirty,key)
+            xValue:=dirty[key][4][m[2]]
+         ELSE
+            xValue:=ref[2][m[2]]
+         ENDIF
       ENDIF
    ELSE
       xValue := a[LC_ROWS][p][3][a[LC_MAP][nField]]
@@ -414,7 +418,19 @@ STATIC FUNCTION LCJoinPut(nWA,a,nField,xValue)
       ErrorBlock(bError)
       RETURN LCError(nWA,EG_UNSUPPORTED,"JOIN requires FOR UPDATE and distinct tables on one LETO connection")
    ENDIF
+   IF a[LC_POS]<1 .OR. a[LC_POS]>Len(a[LC_ROWS])
+      ErrorBlock(bError)
+      RETURN LCError(nWA,EG_BOUND,"Invalid cursor position")
+   ENDIF
    ref:=a[LC_ROWS][a[LC_POS]][4][m[1]]
+   IF ref[1]==0
+      ErrorBlock(bError)
+      RETURN LCError(nWA,EG_UNSUPPORTED,"Cannot update a missing outer join record")
+   ENDIF
+   IF Len(m)>=3 .AND. m[3]
+      ErrorBlock(bError)
+      RETURN LCError(nWA,EG_UNSUPPORTED,"Cannot change an outer join key; update the source table and reopen the cursor")
+   ENDIF
    key:=LCJoinKey(m[1],ref[1])
    source:=meta[1][m[1]]
    BEGIN SEQUENCE
@@ -653,6 +669,9 @@ STATIC FUNCTION LCJoinRebase(a,dirty)
    NEXT
    FOR p:=1 TO Len(a[LC_ROWS])
       FOR i:=1 TO Len(a[LC_JOIN][1])
+         IF a[LC_ROWS][p][4][i][1]==0
+            LOOP
+         ENDIF
          key:=LCJoinKey(i,a[LC_ROWS][p][4][i][1])
          IF hb_HHasKey(dirty,key)
             a[LC_ROWS][p][4][i][2]:=AClone(dirty[key][4])

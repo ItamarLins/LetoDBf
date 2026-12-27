@@ -1092,6 +1092,11 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,
       IF lCapture==.T.
          refs:={}
          FOR i:=1 TO Len(tables)
+            /* An outer-join row has no physical record on this side. */
+            IF tables[i][8]
+               AAdd(refs,{0,NIL})
+               LOOP
+            ENDIF
             dbSelectArea(tables[i][3])
             values:={}
             FOR j:=1 TO FCount()
@@ -1509,8 +1514,8 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
       s[1]:=LQTokens(cSql)
       LQParse(s,projection,tables,joins,wheres,orders,@lForUpdate,labels)
       FOR i:=1 TO Len(joins)
-         IF joins[i][4]!="INNER"
-            Break("Outer joins are currently available through SQLQuery only")
+         IF joins[i][4]!="INNER" .AND. joins[i][4]!="LEFT"
+            Break("RIGHT and FULL joins are available through SQLQuery only")
          ENDIF
       NEXT
       IF Len(tables)>1
@@ -1592,6 +1597,7 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
 STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,lForUpdate,labels,joined)
    LOCAL opened:={}, used:={}, rows:={}, fields:={}, mapping:={}, areas:={}
    LOCAL names:={}, identities:={}, identity, stats:={0,0,0,0}, i,j,t, writable:=lForUpdate, err, result, token:=NIL
+   LOCAL outer:=.F., protected:={=>}, operand
    BEGIN SEQUENCE
       FOR i:=1 TO Len(tables)
          LQOpen(tables[i],sources,opened,lForUpdate,joined,used)
@@ -1620,6 +1626,14 @@ STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,l
       ENDIF
       projection:=LQResolveSelect(projection,tables)
       LQResolveConditions(joins,wheres,tables)
+      FOR i:=1 TO Len(joins)
+         IF joins[i][4]=="LEFT"
+            outer:=.T.
+         ENDIF
+         FOR EACH operand IN {joins[i][1],joins[i][3]}
+            protected[hb_ntos(operand[2])+":"+hb_ntos(operand[3])]:=.T.
+         NEXT
+      NEXT
       LQResolveOrder(orders,tables)
       FOR i:=1 TO Len(projection)
          t:=projection[i]
@@ -1634,7 +1648,8 @@ STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,l
          AAdd(names,j)
          AAdd(fields,dbStruct()[t[3]])
          fields[Len(fields)][1]:=j
-         AAdd(mapping,{t[2],t[3]})
+         AAdd(mapping,{t[2],t[3],outer .AND. ;
+            hb_HHasKey(protected,hb_ntos(t[2])+":"+hb_ntos(t[3]))})
       NEXT
       LQWalk(1,tables,projection,joins,wheres,orders,rows,stats,.T.)
       IF Len(orders)>0
