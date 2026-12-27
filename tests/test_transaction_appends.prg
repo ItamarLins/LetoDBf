@@ -3,6 +3,7 @@
  */
 REQUEST LETO
 #include "set.ch"
+#include "dbinfo.ch"
 #ifdef TEST_PT
 REQUEST HB_CODEPAGE_PTISO
 #endif
@@ -72,6 +73,8 @@ PROCEDURE Main(cPort,cFlag)
    INDEX ON Str(ID,6,0) TAG STRID
    INDEX ON ID TAG CONDID FOR ID>=2
    INDEX ON ID TAG UNIQUEID UNIQUE
+   INDEX ON ID TAG CUSTOMID
+   dbOrderInfo(DBOI_CUSTOM,,"CUSTOMID",.T.)
    OrdSetFocus("ID")
 #endif
    dbAppend(.F.)
@@ -137,6 +140,11 @@ PROCEDURE Main(cPort,cFlag)
          WB->(OrdSetFocus("UNIQUEID"))
          IF !RejectedIndex({|| WB->(dbSeek(2))})
             OutStd("Unique order was not rejected"+Chr(10))
+            ok:=.F.
+         ENDIF
+         WB->(OrdSetFocus("CUSTOMID"))
+         IF !WB->(dbOrderInfo(DBOI_CUSTOM)) .OR. !RejectedIndex({|| WB->(dbGoTop())})
+            OutStd("Custom order was not rejected"+Chr(10))
             ok:=.F.
          ENDIF
 #endif

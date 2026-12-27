@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 18:58 UTC-0300  Itamar Lins
+  * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
+    + Verify that custom CDX orders reject navigation while transaction
+      updates are pending. Conditional and unique orders remain covered.
+    ; The isolated TLS test passed.
+
 2026-12-27 18:56 UTC-0300  Itamar Lins
   * tests/run_sql_cursor.py
     ! Check both test ports and wait for the disposable TLS server.
