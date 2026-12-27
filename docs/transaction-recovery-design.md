@@ -179,6 +179,11 @@ e verifica DBF, memo e índices após cada reinício. Também verifica um
 commit concluído após reinício. Requer `rddleto.hbp` compilado e OpenSSL.
 A injeção de falha existe apenas na cópia temporária do servidor.
 
+No Windows, execute `tests/Executar-SQLJoin-Recovery-Windows.ps1`.
+O script compila com Zig e OpenSSL, usa uma cópia temporária em NTFS
+e executa a mesma validação de JOIN sobre TLS. Requer Python 3,
+`hbmk2` e OpenSSL disponíveis na máquina.
+
 ## Acesso direto por aplicações externas
 
 Com `Share_Tables=1`, o servidor utiliza os bloqueios do RDD. O esquema

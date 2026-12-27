@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 16:16 UTC-0300  Itamar Lins
+  * tests/run_sql_join_crash.py, tests/Executar-SQLJoin-Recovery-Windows.ps1
+    + Run JOIN crash recovery tests on Windows with Zig, OpenSSL and NTFS.
+      Verified recovery after both interrupted records and after commit
+      over TLS in a disposable Windows VM environment.
+  * docs/transaction-recovery-design.md
+    ; Document the Windows test requirements and command.
+
 2026-12-27 14:17 UTC-0300  Itamar Lins
   * source/client/leto_sqlcursor.prg
     ! Preserve the commit error if rollback or unlock fails after a
