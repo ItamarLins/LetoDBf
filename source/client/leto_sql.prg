@@ -453,6 +453,9 @@ STATIC FUNCTION LQResolveConditions(joins,wheres,tables)
          key:=a
       ENDIF
       t:=tables[i+1]
+      t[5]:=field[3]
+      t[6]:=key
+      AAdd(t,NIL) /* Lazy, bounded lookup for joins without a usable tag. */
       dbSelectArea(t[3])
       expr:=Upper(FieldName(field[3]))
       FOR tag:=1 TO OrdCount()
@@ -527,8 +530,53 @@ STATIC FUNCTION LQTest(cond,tables)
    ENDCASE
    RETURN .F.
 
+/* Normalize only the scalar types whose equality matches LQCmp. */
+STATIC FUNCTION LQHashKey(value)
+   DO CASE
+   CASE ValType(value)=="C"
+      RETURN RTrim(value)
+   CASE ValType(value)$"ND"
+      RETURN value
+   CASE ValType(value)=="L"
+      RETURN IIF(value,"T","F")
+   ENDCASE
+   RETURN NIL
+
+/* Build once per inner source. Fall back to scanning if the bound is
+ * exceeded, so large tables do not require an unbounded client allocation. */
+STATIC FUNCTION LQBuildLookup(t,stats)
+   LOCAL lookup:={=>}, key, value, count:=0, bytes:=0
+   dbSelectArea(t[3])
+   OrdSetFocus(0)
+   stats[2]++
+   dbGoTop()
+   DO WHILE ! Eof()
+      IF ! Deleted()
+         stats[3]++
+         value:=FieldGet(t[5])
+         key:=LQHashKey(value)
+         IF key!=NIL
+            count++
+            bytes+=32
+            IF ValType(key)=="C"
+               bytes+=Len(key)
+            ENDIF
+            IF count>32768 .OR. bytes>4194304
+               RETURN .F.
+            ENDIF
+            IF ! hb_HHasKey(lookup,key)
+               lookup[key]:={}
+            ENDIF
+            AAdd(lookup[key],RecNo())
+         ENDIF
+      ENDIF
+      dbSkip()
+   ENDDO
+   RETURN lookup
+
 STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
    LOCAL t, i, j, key:=NIL, indexed:=.F., ok, vals, sort, area, refs, values, value
+   LOCAL lookup, matches
    IF depth>Len(tables)
       FOR i:=1 TO Len(joins)
          IF ! LQTest(joins[i],tables)
@@ -578,6 +626,34 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture)
    t:=tables[depth]
    area:=t[3]
    /* CDX on the server does not contain buffered key changes. */
+   IF depth>1 .AND. (t[4]==0 .OR. leto_ConnectionInTransaction()) .AND. ;
+      FieldType(t[5]) $ "CNDL"
+      IF t[7]==NIL
+         t[7]:=LQBuildLookup(t,stats)
+      ENDIF
+      lookup:=t[7]
+      IF ValType(lookup)=="H"
+         key:=LQValue(t[6],tables)
+         dbSelectArea(area)
+         IF ValType(key)!=FieldType(t[5])
+            RETURN NIL
+         ENDIF
+         key:=LQHashKey(key)
+         IF key==NIL .OR. ! hb_HHasKey(lookup,key)
+            RETURN NIL
+         ENDIF
+         matches:=lookup[key]
+         FOR EACH i IN matches
+            dbSelectArea(area)
+            dbGoTo(i)
+            IF ! Eof() .AND. ! Deleted()
+               stats[3]++
+               LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture)
+            ENDIF
+         NEXT
+         RETURN NIL
+      ENDIF
+   ENDIF
    IF t[4]>0 .AND. ! leto_ConnectionInTransaction()
       key:=LQValue(t[6],tables)
       dbSelectArea(area)

@@ -105,7 +105,11 @@ The default RDD for mapped sources is DBFCDX. With LETO, the server's
 configured RDD and access rules apply. SQL execution takes place in the
 client, so scans can generate network traffic. Use a simple CDX tag on the
 joined field for indexed lookups. Conditional, unique and custom tags are
-not used for join lookups.
+not used for join lookups. When no suitable tag is available, the client
+builds a bounded lookup for scalar join keys. It falls back to scans when
+the lookup exceeds 32,768 entries or its estimated 4 MiB budget per source.
+Inside a transaction, lookups are built from the visible buffered records
+instead of using potentially stale CDX keys.
 
 Supported syntax includes SELECT field lists or *, FROM with aliases,
 INNER JOIN / JOIN with a single field equality, WHERE with comparisons

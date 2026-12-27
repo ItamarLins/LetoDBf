@@ -3,6 +3,18 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 16:36 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    % Build a bounded lookup for unindexed JOIN keys and for transactions
+      whose buffered keys cannot be read safely through CDX.
+    ; Fall back to scans above the lookup limit. Preserve indexed seeks
+      when a suitable tag is available outside a transaction.
+  * tests/test_sql_join_lookup.prg, tests/test_sql_join_lookup_types.prg
+    + Compare nested scans and lookup results. Test duplicate keys, scalar
+      key types, indexed results and the memory-limit fallback.
+  * README.md
+    ; Document lookup limits and transaction behavior.
+
 2026-12-27 16:30 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg
     + Allow JOIN cursors to submit changes to the caller's active LETO
