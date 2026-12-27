@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 19:43 UTC-0300  Itamar Lins
+  * tests/run_integrated_regression_windows.py, docs/implementation-checklist.md
+    + Add a focused Windows SQL priority 3 validation option.
+    ; Windows Zig/TLS validation passed with peak sampled CPU at 52%.
+
 2026-12-27 19:35 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, tests/test_sql_priority3.prg,
     tests/run_integrated_regression.py, docs/implementation-checklist.md

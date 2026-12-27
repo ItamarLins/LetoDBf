@@ -38,9 +38,13 @@ imply that the evaluated features have been enabled.
 
 Synthetic data passed on Linux with local DBFCDX and an isolated LETO/TLS
 server. The focused SQL regression also passed cursor, JOIN, transaction,
-aggregate, LEFT JOIN, lock and memo checks. Windows validation of the new
-priority 3 features has not been performed.
+aggregate, LEFT JOIN, lock and memo checks. The priority 3 test passed on
+Windows with Zig and TLS on 2026-12-27. Peak sampled guest CPU was 52%,
+with at least 3336 MiB of free guest memory. No additional Windows matrix
+was run for this change.
 
 Run `hbmk2 rddleto.hbp`, then build `tests/test_sql_priority3.prg` with
 `letodb.hbc -mt -gtstd`. Run it in an empty temporary directory for local
 DBFCDX or use `tests/run_sql_cursor.py` with the built server and client.
+On Windows, with Zig, Harbour, Python and OpenSSL available, run
+`python tests/run_integrated_regression_windows.py --priority3-only`.

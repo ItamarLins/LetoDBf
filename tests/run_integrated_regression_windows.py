@@ -39,6 +39,9 @@ def run(command, cwd, env, timeout=240):
 def main():
     if os.name != "nt":
         raise SystemExit("Windows is required.")
+    if sys.argv[1:] not in ([], ["--priority3-only"]):
+        raise SystemExit("Usage: run_integrated_regression_windows.py [--priority3-only]")
+    priority3_only = bool(sys.argv[1:])
     env = os.environ.copy()
     env["HB_COMPILER"] = "zig"
     run(["hbmk2", "rddleto.hbp", "-comp=zig", "-rebuild"], ROOT, env)
@@ -52,7 +55,7 @@ def main():
         env.pop("LETO_TX_RECOVERY", None)
         context = ssl.create_default_context(cafile=str(work / "ca.pem"))
         context.minimum_version = ssl.TLSVersion.TLSv1_3
-        for name in SQL_TESTS:
+        for name in (("sql_priority3",) if priority3_only else SQL_TESTS):
             case = work / name
             case.mkdir()
             client = case / "client.exe"
@@ -113,6 +116,8 @@ def main():
                         process.wait(timeout=10)
             print(f"{name}: PASS", flush=True)
 
+    if priority3_only:
+        return
     for script in ("run_transaction_access_modes_windows.py", "run_sql_join_crash.py",
                    "run_transaction_crash_windows.py"):
         run([sys.executable, str(ROOT / "tests" / script)], ROOT, env, 300)
