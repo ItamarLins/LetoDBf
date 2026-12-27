@@ -29,3 +29,22 @@ python3 tests/run_sql_join_load.py bin/letodb /path/to/test-client \
   --clients 4 --rows-per-client 100 --rounds 2 --batch 25 \
   --recovery both --timeout 120
 ```
+
+## Shared-range contention
+
+The same workload was repeated with all four clients updating the same
+100 rows. Each configuration ran three times and passed integrity checks.
+
+| Rows per commit | Recovery | Median elapsed | Median rows/s | Median batch p95 |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Off | 26.549 s | 30.13 | 262 ms |
+| 1 | On | 32.434 s | 24.67 | 293 ms |
+| 25 | Off | 1.814 s | 440.99 | 492 ms |
+| 25 | On | 1.816 s | 440.45 | 513 ms |
+
+The 25-row batch completed about 17.9 times faster with recovery enabled
+in this specific workload. Each batch took longer at the 95th percentile.
+Results depend on scheduling and conflicts. Measure the application's own
+lock duration and retry requirements before selecting a batch size.
+
+See [raw contention measurements](sql-join-contention-benchmark.json).

@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 18:49 UTC-0300  Itamar Lins
+  * docs/sql-join-batch-benchmark.md, docs/sql-join-contention-benchmark.json
+    ; Record three TLS runs per SQL JOIN configuration with shared rows.
+      With recovery enabled, 25-row batches completed 17.9 times faster
+      than single-row commits in this workload. Integrity checks passed.
+
 2026-12-27 18:45 UTC-0300  Itamar Lins
   * docs/sql-join-batch-benchmark.md, docs/sql-join-batch-benchmark.json
     ; Record three Linux TLS runs per SQL JOIN batch configuration.
