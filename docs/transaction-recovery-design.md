@@ -174,6 +174,10 @@ defina `LETO_TEST_NTX=1` no ambiente do teste
 de recuperação Linux ou Windows. O teste verifica os arquivos criados,
 a recuperação após falhas e os dados e índices após um commit.
 
+No Linux, `python3 tests/run_transaction_access_modes.py` verifica a recusa
+de configurações incompatíveis e a exclusão entre instâncias sobre o mesmo
+diretório. O teste usa apenas servidores e diretórios temporários.
+
 Para executar a matriz Windows completa, gere o arquivo temporário no
 Linux ou Windows com `python3 tests/prepare_transaction_matrix.py` e execute
 `tests/Executar-TransactionMatrix-Windows.ps1` no Windows. São necessários

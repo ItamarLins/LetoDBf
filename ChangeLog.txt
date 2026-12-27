@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 18:40 UTC-0300  Itamar Lins
+  * tests/run_transaction_access_modes.py, docs/transaction-recovery-design.md
+    + Verify recovery ownership and reject incompatible access modes on Linux.
+    ; Seven isolated startup and directory-lock scenarios passed.
+
 2026-12-27 18:38 UTC-0300  Itamar Lins
   * tests/test_memo_value_types.prg
     + Compare direct and assigned memo values and types between DBFCDX
