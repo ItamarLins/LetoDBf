@@ -7,7 +7,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 SQL_TESTS = (
     "sql_cursor", "sql_join_cursor", "sql_join_transaction", "sql_aggregates",
-    "sql_left_join", "sql_join_lock", "memo_value_types",
+    "sql_left_join", "sql_priority3", "sql_join_lock", "memo_value_types",
 )
 
 

@@ -8,7 +8,7 @@ REQUEST DBFCDX
 FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
    LOCAL s := { {}, 1 }, aTables := {}, aSelect := {}, aJoins := {}, aWhere := {}, aOrder := {}
    LOCAL aRows := {}, aOpen := {}, nOld := Select(), bOld := ErrorBlock( {|e| Break(e)} )
-   LOCAL aGroups:={}, labels:={}, aggregate:=NIL
+   LOCAL aGroups:={}, labels:={}, aggregate:=NIL, having:={}, visible
    LOCAL xError, lOk := .F., n, lJoined, aUsed:={}
    LOCAL aExecution := {0,0,0} /* seeks, full scans, visited records */
    cError := ""
@@ -29,19 +29,26 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
          ENDIF
       ENDIF
       s[1] := LQTokens(cSql)
-      LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,NIL,labels,aGroups)
+      LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,NIL,labels,aGroups,having)
       FOR n:=1 TO Len(aTables)
          LQOpen(aTables[n],aSources,aOpen,.F.,lJoined,aUsed)
       NEXT
       aSelect := LQResolveSelect(aSelect,aTables)
       LQResolveConditions(aJoins,aWhere,aTables)
+      visible:=Len(aSelect)
+      IF Len(having)>0
+         IF Len(aGroups)==0 .AND. !LQHasAggregate(aSelect)
+            Break("HAVING requires GROUP BY or an aggregate")
+         ENDIF
+         LQResolveHaving(having[1],aSelect,aGroups,labels,aTables)
+      ENDIF
       IF Len(aGroups)>0 .OR. LQHasAggregate(aSelect)
          aggregate:=LQAggregatePlan(aSelect,aGroups,aOrder,labels,aTables)
-         LQWalk(1,aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution,.F.,aggregate)
-         aRows:=LQAggregateFinish(aggregate,aOrder)
+         LQExecute(aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution,aggregate)
+         aRows:=LQAggregateFinish(aggregate,aOrder,having,visible)
       ELSE
          LQResolveOrder(aOrder,aTables)
-         LQWalk(1,aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution)
+         LQExecute(aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution)
       ENDIF
       IF Len(aOrder)>0
          ASort(aRows,,,{|a,b| LQLess(a[2],b[2],aOrder)})
@@ -199,8 +206,8 @@ STATIC FUNCTION LQWord(s)
    RETURN t[2]
 
 STATIC FUNCTION LQReserved(c)
-   RETURN c $ "|FROM|INNER|LEFT|OUTER|JOIN|ON|WHERE|AND|GROUP|BY|ORDER|ASC|DESC|AS|FOR|UPDATE|" .AND. ;
-      At("|"+c+"|","|FROM|INNER|LEFT|OUTER|JOIN|ON|WHERE|AND|GROUP|BY|ORDER|ASC|DESC|AS|FOR|UPDATE|")>0
+   RETURN c $ "|FROM|INNER|LEFT|RIGHT|FULL|OUTER|JOIN|ON|WHERE|AND|OR|GROUP|BY|HAVING|ORDER|ASC|DESC|AS|FOR|UPDATE|" .AND. ;
+      At("|"+c+"|","|FROM|INNER|LEFT|RIGHT|FULL|OUTER|JOIN|ON|WHERE|AND|OR|GROUP|BY|HAVING|ORDER|ASC|DESC|AS|FOR|UPDATE|")>0
 
 STATIC FUNCTION LQTable(s)
    LOCAL name:=LQWord(s), alias:=name
@@ -236,8 +243,99 @@ STATIC FUNCTION LQOperand(s)
    ENDIF
    RETURN Break("Expected field or literal")
 
-STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabels,aGroups)
-   LOCAL c, t, lInner, label, joinType, arg
+/* SQL boolean expressions use AND before OR. Parentheses override precedence.
+ * Bound the tree to keep parsing and evaluation safe for untrusted SQL. */
+STATIC FUNCTION LQPredicateOr(s,budget,depth)
+   LOCAL node:=LQPredicateAnd(s,budget,depth)
+   DO WHILE LQPeek(s)=="OR"
+      s[2]++
+      node:={"OR",node,LQPredicateAnd(s,budget,depth)}
+   ENDDO
+   RETURN node
+
+STATIC FUNCTION LQPredicateAnd(s,budget,depth)
+   LOCAL node:=LQPredicateAtom(s,budget,depth)
+   DO WHILE LQPeek(s)=="AND"
+      s[2]++
+      node:={"AND",node,LQPredicateAtom(s,budget,depth)}
+   ENDDO
+   RETURN node
+
+STATIC FUNCTION LQPredicateAtom(s,budget,depth)
+   LOCAL node, lhs, token, op, rhs
+   IF depth>32
+      Break("SQL predicate nesting exceeds 32")
+   ENDIF
+   IF LQPeek(s)=="("
+      s[2]++
+      node:=LQPredicateOr(s,budget,depth+1)
+      LQNeed(s,")")
+      RETURN node
+   ENDIF
+   budget[1]++
+   IF budget[1]>128
+      Break("SQL predicate exceeds 128 comparisons")
+   ENDIF
+   lhs:=LQPredicateOperand(s,budget)
+   token:=LQTake(s)
+   IF token[1]=="W" .AND. token[2]=="IS"
+      op:="IS NULL"
+      IF LQPeek(s)=="NOT"
+         s[2]++
+         op:="IS NOT NULL"
+      ENDIF
+      LQNeed(s,"NULL")
+      rhs:={"L",NIL,0}
+   ELSE
+      IF token[1]!="P" .OR. AScan({"=","<>","!=","<",">","<=",">="},token[2])==0
+         Break("Unsupported predicate operator")
+      ENDIF
+      op:=token[2]
+      rhs:=LQPredicateOperand(s,budget)
+   ENDIF
+   RETURN {"P",lhs,{op,rhs}}
+
+STATIC FUNCTION LQPredicateOperand(s,budget)
+   LOCAL name, field
+   IF Len(budget)>1 .AND. budget[2] .AND. ;
+      ASCan({"COUNT","SUM","AVG","MIN","MAX"},{|v| v==LQPeek(s)})>0
+      name:=LQWord(s)
+      LQNeed(s,"(")
+      IF LQPeek(s)=="*"
+         IF name!="COUNT"
+            Break("Only COUNT accepts *")
+         ENDIF
+         field:="*"
+         s[2]++
+      ELSE
+         field:=LQWord(s)
+      ENDIF
+      LQNeed(s,")")
+      RETURN {"A",name,field}
+   ENDIF
+   RETURN LQOperand(s)
+
+STATIC FUNCTION LQResolvePredicate(node,tables)
+   IF node[1]=="P"
+      node[2]:=LQResolve(node[2],tables)
+      node[3][2]:=LQResolve(node[3][2],tables)
+   ELSE
+      LQResolvePredicate(node[2],tables)
+      LQResolvePredicate(node[3],tables)
+   ENDIF
+   RETURN NIL
+
+STATIC FUNCTION LQEvalPredicate(node,tables)
+   DO CASE
+   CASE node[1]=="AND"
+      RETURN LQEvalPredicate(node[2],tables) .AND. LQEvalPredicate(node[3],tables)
+   CASE node[1]=="OR"
+      RETURN LQEvalPredicate(node[2],tables) .OR. LQEvalPredicate(node[3],tables)
+   ENDCASE
+   RETURN LQTest({node[2],node[3][1],node[3][2]},tables)
+
+STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabels,aGroups,aHaving)
+   LOCAL c, lInner, label, joinType, arg
    LQNeed(s,"SELECT")
    DO WHILE .T.
       c:=LQPeek(s)
@@ -281,10 +379,10 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabel
    ENDDO
    LQNeed(s,"FROM")
    AAdd(aTables,LQTable(s))
-   DO WHILE LQPeek(s)=="INNER" .OR. LQPeek(s)=="LEFT" .OR. LQPeek(s)=="JOIN"
+   DO WHILE !Empty(LQPeek(s)) .AND. ASCan({"INNER","LEFT","RIGHT","FULL","JOIN"},LQPeek(s))>0
       joinType:="INNER"
-      IF LQPeek(s)=="LEFT"
-         joinType:="LEFT"
+      IF ASCan({"LEFT","RIGHT","FULL"},LQPeek(s))>0
+         joinType:=LQPeek(s)
          s[2]++
          IF LQPeek(s)=="OUTER"
             s[2]++
@@ -304,29 +402,7 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabel
    ENDDO
    IF LQPeek(s)=="WHERE"
       s[2]++
-      DO WHILE .T.
-         t:=LQOperand(s)
-         c:=LQTake(s)
-         IF c[1]=="W" .AND. c[2]=="IS"
-            c:="IS NULL"
-            IF LQPeek(s)=="NOT"
-               s[2]++
-               c:="IS NOT NULL"
-            ENDIF
-            LQNeed(s,"NULL")
-            AAdd(aWhere,{t,c,{"L",NIL,0}})
-         ELSE
-            IF c[1]!="P" .OR. ! ( c[2]=="=" .OR. c[2]=="<>" .OR. c[2]=="!=" .OR. ;
-               c[2]=="<" .OR. c[2]==">" .OR. c[2]=="<=" .OR. c[2]==">=" )
-               Break("Unsupported WHERE operator")
-            ENDIF
-            AAdd(aWhere,{t,c[2],LQOperand(s)})
-         ENDIF
-         IF LQPeek(s)!="AND"
-            EXIT
-         ENDIF
-         s[2]++
-      ENDDO
+      AAdd(aWhere,{"EXPR",LQPredicateOr(s,{0},0),NIL})
    ENDIF
    IF LQPeek(s)=="GROUP"
       IF ValType(aGroups)!="A"
@@ -341,6 +417,13 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabel
          ENDIF
          s[2]++
       ENDDO
+   ENDIF
+   IF LQPeek(s)=="HAVING"
+      IF ValType(aHaving)!="A"
+         Break("HAVING is available through SQLQuery only")
+      ENDIF
+      s[2]++
+      AAdd(aHaving,LQPredicateOr(s,{0,.T.},0))
    ENDIF
    IF LQPeek(s)=="ORDER"
       s[2]++
@@ -499,6 +582,11 @@ STATIC FUNCTION LQResolveSelect(a,tables)
 
 STATIC FUNCTION LQResolveConditions(joins,wheres,tables)
    LOCAL i,a,b,t,field,key,tag,expr
+   IF Len(tables)>0
+      AAdd(tables[1],NIL)
+      AAdd(tables[1],.F.)
+      AAdd(tables[1],NIL)
+   ENDIF
    FOR i:=1 TO Len(joins)
       joins[i][1]:=LQResolve(joins[i][1],tables)
       joins[i][3]:=LQResolve(joins[i][3],tables)
@@ -519,7 +607,8 @@ STATIC FUNCTION LQResolveConditions(joins,wheres,tables)
       t[5]:=field[3]
       t[6]:=key
       AAdd(t,NIL) /* Lazy, bounded lookup for joins without a usable tag. */
-      AAdd(t,.F.) /* Null-extended row for a LEFT JOIN. */
+      AAdd(t,.F.) /* Null-extended row for an outer join. */
+      AAdd(t,IIF(ASCan({"RIGHT","FULL"},joins[i][4])>0,{=>},NIL))
       dbSelectArea(t[3])
       expr:=Upper(FieldName(field[3]))
       FOR tag:=1 TO OrdCount()
@@ -533,8 +622,12 @@ STATIC FUNCTION LQResolveConditions(joins,wheres,tables)
       NEXT
    NEXT
    FOR i:=1 TO Len(wheres)
-      wheres[i][1]:=LQResolve(wheres[i][1],tables)
-      wheres[i][3]:=LQResolve(wheres[i][3],tables)
+      IF ValType(wheres[i][1])=="C" .AND. wheres[i][1]=="EXPR"
+         LQResolvePredicate(wheres[i][2],tables)
+      ELSE
+         wheres[i][1]:=LQResolve(wheres[i][1],tables)
+         wheres[i][3]:=LQResolve(wheres[i][3],tables)
+      ENDIF
    NEXT
    RETURN NIL
 
@@ -576,6 +669,12 @@ STATIC FUNCTION LQCmp(a,b)
    RETURN iif(a<b,-1,1)
 
 STATIC FUNCTION LQTest(cond,tables)
+   IF ValType(cond[1])=="C" .AND. cond[1]=="EXPR"
+      RETURN LQEvalPredicate(cond[2],tables)
+   ENDIF
+   RETURN LQCompareTest(cond,tables)
+
+STATIC FUNCTION LQCompareTest(cond,tables)
    LOCAL a:=LQValue(cond[1],tables), b:=LQValue(cond[3],tables), n
    IF cond[2]=="IS NULL"
       RETURN a==NIL
@@ -718,6 +817,86 @@ STATIC FUNCTION LQGroupEntry(plan,values)
    NEXT
    RETURN NIL
 
+/* Bind HAVING to projected or hidden aggregate/group values. */
+STATIC FUNCTION LQHavingRef(op,projection,groups,labels,tables)
+   LOCAL resolved, i, field, group
+   IF op[1]=="L"
+      RETURN op
+   ENDIF
+   IF op[1]=="A"
+      field:=IIF(op[3]=="*",NIL,{"F",op[3],0})
+      IF field!=NIL
+         field:=LQResolve(field,tables)
+      ENDIF
+      resolved:={"A",op[2],field}
+   ELSE
+      FOR i:=1 TO Len(labels)
+         IF !Empty(labels[i]) .AND. labels[i]==op[2]
+            RETURN {"H",i,0}
+         ENDIF
+      NEXT
+      resolved:=LQResolve(op,tables)
+      group:=.F.
+      FOR i:=1 TO Len(groups)
+         field:=LQResolve(groups[i],tables)
+         IF resolved[2]==field[2] .AND. resolved[3]==field[3]
+            group:=.T.
+            EXIT
+         ENDIF
+      NEXT
+      IF !group
+         Break("HAVING field must appear in GROUP BY")
+      ENDIF
+   ENDIF
+   FOR i:=1 TO Len(projection)
+      group:=projection[i]
+      IF resolved[1]=="A" .AND. group[1]=="A"
+         IF resolved[2]==group[2]
+            IF resolved[3]==NIL .AND. group[3]==NIL
+               RETURN {"H",i,0}
+            ELSEIF ValType(resolved[3])=="A" .AND. ValType(group[3])=="A"
+               IF resolved[3][2]==group[3][2] .AND. resolved[3][3]==group[3][3]
+                  RETURN {"H",i,0}
+               ENDIF
+            ENDIF
+         ENDIF
+      ELSEIF resolved[1]=="F" .AND. group[1]=="F"
+         IF resolved[2]==group[2] .AND. resolved[3]==group[3]
+            RETURN {"H",i,0}
+         ENDIF
+      ENDIF
+   NEXT
+   AAdd(projection,resolved)
+   AAdd(labels,"")
+   RETURN {"H",Len(projection),0}
+
+STATIC FUNCTION LQResolveHaving(node,projection,groups,labels,tables)
+   IF node[1]=="P"
+      node[2]:=LQHavingRef(node[2],projection,groups,labels,tables)
+      node[3][2]:=LQHavingRef(node[3][2],projection,groups,labels,tables)
+   ELSE
+      LQResolveHaving(node[2],projection,groups,labels,tables)
+      LQResolveHaving(node[3],projection,groups,labels,tables)
+   ENDIF
+   RETURN NIL
+
+STATIC FUNCTION LQHavingTest(node,values)
+   LOCAL lhs, rhs
+   IF node[1]=="AND"
+      RETURN LQHavingTest(node[2],values) .AND. LQHavingTest(node[3],values)
+   ELSEIF node[1]=="OR"
+      RETURN LQHavingTest(node[2],values) .OR. LQHavingTest(node[3],values)
+   ENDIF
+   lhs:=node[2]
+   rhs:=node[3][2]
+   IF lhs[1]=="H"
+      lhs:={"L",values[lhs[2]],0}
+   ENDIF
+   IF rhs[1]=="H"
+      rhs:={"L",values[rhs[2]],0}
+   ENDIF
+   RETURN LQCompareTest({lhs,node[3][1],rhs},{})
+
 STATIC FUNCTION LQAggregatePlan(projection,groups,orders,labels,tables)
    LOCAL plan:={projection,groups,{=>},{},{},0}, i, j, item, field, idx, label
    FOR i:=1 TO Len(groups)
@@ -813,7 +992,7 @@ STATIC FUNCTION LQAggregateAdd(plan,tables)
    NEXT
    RETURN NIL
 
-STATIC FUNCTION LQAggregateFinish(plan,orders)
+STATIC FUNCTION LQAggregateFinish(plan,orders,having,visible)
    LOCAL rows:={}, entry, vals, sort, i, item, acc, value, ref
    FOR EACH entry IN plan[4]
       vals:={}
@@ -842,13 +1021,50 @@ STATIC FUNCTION LQAggregateFinish(plan,orders)
          ENDIF
          AAdd(vals,value)
       NEXT
+      IF Len(having)>0
+         IF !LQHavingTest(having[1],vals)
+            LOOP
+         ENDIF
+      ENDIF
       FOR i:=1 TO Len(orders)
          ref:=orders[i][1]
          AAdd(sort,IIF(ref[1]=="O",vals[ref[2]],entry[1][ref[2]]))
       NEXT
+      ASize(vals,visible)
       AAdd(rows,{vals,sort})
    NEXT
    RETURN rows
+
+/* Emit unmatched right rows after the corresponding left-prefix scan.
+ * Earlier outer joins are completed first, so chained joins see their rows. */
+STATIC FUNCTION LQExecute(tables,sel,joins,wheres,orders,rows,stats,aggregate)
+   LOCAL i,j,t,oldNull
+   LQWalk(1,tables,sel,joins,wheres,orders,rows,stats,.F.,aggregate)
+   FOR i:=2 TO Len(tables)
+      IF ASCan({"RIGHT","FULL"},joins[i-1][4])==0
+         LOOP
+      ENDIF
+      t:=tables[i]
+      oldNull:={}
+      FOR j:=1 TO i-1
+         AAdd(oldNull,tables[j][8])
+         tables[j][8]:=.T.
+      NEXT
+      dbSelectArea(t[3])
+      OrdSetFocus(0)
+      dbGoTop()
+      DO WHILE !Eof()
+         IF !Deleted() .AND. !hb_HHasKey(t[9],RecNo())
+            LQWalk(i+1,tables,sel,joins,wheres,orders,rows,stats,.F.,aggregate)
+         ENDIF
+         dbSelectArea(t[3])
+         dbSkip()
+      ENDDO
+      FOR j:=1 TO i-1
+         tables[j][8]:=oldNull[j]
+      NEXT
+   NEXT
+   RETURN NIL
 
 STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
    LOCAL t, i, j, ok, vals, sort, refs, values, value
@@ -899,7 +1115,7 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,
    ENDIF
    t:=tables[depth]
    ok:=LQWalkRows(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
-   IF depth>1 .AND. !ok .AND. joins[depth-1][4]=="LEFT"
+   IF depth>1 .AND. !ok .AND. ASCan({"LEFT","FULL"},joins[depth-1][4])>0
       t[8]:=.T.
       LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
       t[8]:=.F.
@@ -908,8 +1124,17 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,
 
 /* A match is determined by ON before WHERE or any subsequent join. */
 STATIC FUNCTION LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
+   LOCAL t
    IF depth>1 .AND. !LQTest(joins[depth-1],tables)
       RETURN .F.
+   ENDIF
+   IF depth>1 .AND. ASCan({"RIGHT","FULL"},joins[depth-1][4])>0
+      t:=tables[depth]
+      dbSelectArea(t[3])
+      IF Len(t[9])>=100000 .AND. !hb_HHasKey(t[9],RecNo())
+         Break("Outer join exceeds 100000 matched right rows")
+      ENDIF
+      t[9][RecNo()]:=.T.
    ENDIF
    LQWalk(depth+1,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
    RETURN .T.
@@ -1079,20 +1304,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected)
       ENDIF
       IF op!="INSERT" .AND. LQPeek(s)=="WHERE"
          s[2]++
-         DO WHILE .T.
-            row:=LQOperand(s)
-            value:=LQTake(s)
-            IF value[1]!="P" .OR. ! (value[2]=="=" .OR. value[2]=="<>" .OR. ;
-               value[2]=="!=" .OR. value[2]=="<" .OR. value[2]==">" .OR. ;
-               value[2]=="<=" .OR. value[2]==">=")
-               Break("Unsupported WHERE operator")
-            ENDIF
-            AAdd(wheres,{row,value[2],LQOperand(s)})
-            IF LQPeek(s)!="AND"
-               EXIT
-            ENDIF
-            s[2]++
-         ENDDO
+         AAdd(wheres,{"EXPR",LQPredicateOr(s,{0},0),NIL})
       ENDIF
       IF LQPeek(s)==";"
          s[2]++
@@ -1297,8 +1509,8 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
       s[1]:=LQTokens(cSql)
       LQParse(s,projection,tables,joins,wheres,orders,@lForUpdate,labels)
       FOR i:=1 TO Len(joins)
-         IF joins[i][4]=="LEFT"
-            Break("LEFT JOIN is currently available through SQLQuery only")
+         IF joins[i][4]!="INNER"
+            Break("Outer joins are currently available through SQLQuery only")
          ENDIF
       NEXT
       IF Len(tables)>1
