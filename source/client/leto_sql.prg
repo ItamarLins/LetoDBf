@@ -4,6 +4,7 @@
  * See README.md for the supported grammar and limitations.
  */
 REQUEST DBFCDX
+REQUEST DBFNTX
 
 FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
    LOCAL s := { {}, 1 }, aTables := {}, aSelect := {}, aJoins := {}, aWhere := {}, aOrder := {}
@@ -474,7 +475,7 @@ STATIC FUNCTION LQOpen(t,aSources,aOpen,lWritable,lRetain,aUsed,lInsert)
             file:=aSources[i][2]
             IF Len(aSources[i])>=3
                driver:=Upper(aSources[i][3])
-               IF driver!="DBFCDX" .AND. driver!="LETO"
+               IF driver!="DBFCDX" .AND. driver!="DBFNTX" .AND. driver!="LETO"
                   Break("Unsupported RDD "+driver)
                ENDIF
             ENDIF
@@ -1248,7 +1249,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
    LOCAL oldArea:=Select(), oldError:=ErrorBlock({|e| Break(e)})
    LOCAL address, err, own:=.F., joined:=.F., started:=.F.
    LOCAL committing:=.F., success:=.F., count:=0, used:={}
-   LOCAL localMode:=ValType(aLocal)=="A", localActive:=.F., localFile, localError, indexFile
+   LOCAL localMode:=ValType(aLocal)=="A", localActive:=.F., localFile, localError, indexFile, localDriver:="DBFCDX", indexExt:=".cdx"
    LOCAL localCloseFailed:=.F.
    cError:=""
    nAffected:=0
@@ -1261,8 +1262,13 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
       ENDIF
       IF localMode
          IF Len(aLocal)!=3 .OR. ValType(aLocal[1])!="C" .OR. ;
-            ValType(aLocal[2])!="C" .OR. aLocal[3]!="DBFCDX_EXCLUSIVE"
-            Break("Local SQL requires { table, path, 'DBFCDX_EXCLUSIVE' }")
+            ValType(aLocal[2])!="C" .OR. ;
+            !(aLocal[3]=="DBFCDX_EXCLUSIVE" .OR. aLocal[3]=="DBFNTX_EXCLUSIVE")
+            Break("Local SQL requires DBFCDX_EXCLUSIVE or DBFNTX_EXCLUSIVE")
+         ENDIF
+         IF aLocal[3]=="DBFNTX_EXCLUSIVE"
+            localDriver:="DBFNTX"
+            indexExt:=".ntx"
          ENDIF
          IF leto_ConnectionInTransaction()
             Break("Local SQL cannot join a LETO transaction")
@@ -1347,7 +1353,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
             Break(localError)
          ENDIF
          localActive:=.T.
-         address:={{name,leto_LocalTxPath(localFile),"DBFCDX"}}
+         address:={{name,leto_LocalTxPath(localFile),localDriver}}
       ENDIF
       LQOpen(t,address,opened,.T.,joined,used,op=="INSERT")
       dbSelectArea(t[3])
@@ -1355,14 +1361,14 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
          IF ! FLock()
             Break("Cannot acquire exclusive DBFCDX file lock")
          ENDIF
-         indexFile:=Left(localFile,Len(localFile)-4)+".cdx"
+         indexFile:=Left(localFile,Len(localFile)-4)+indexExt
          IF ! File(indexFile)
-            indexFile:=Left(localFile,Len(localFile)-4)+".CDX"
+            indexFile:=Left(localFile,Len(localFile)-4)+Upper(indexExt)
          ENDIF
          IF File(indexFile) .AND. OrdCount()==0
             OrdListAdd(leto_LocalTxPath(indexFile))
             IF OrdCount()==0
-               Break("Cannot open structural CDX")
+               Break("Cannot open local index")
             ENDIF
          ENDIF
          IF ! leto_LocalTxSeal()

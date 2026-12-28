@@ -246,7 +246,7 @@ HB_FUNC( LETO_LOCALTXPATH )
 /* The caller holds an RDD file lock before taking the snapshot. */
 HB_FUNC( LETO_LOCALTXSEAL )
 {
-   static const char * extensions[] = { ".cdx", ".CDX", ".fpt", ".FPT",
+   static const char * extensions[] = { ".cdx", ".CDX", ".ntx", ".NTX", ".fpt", ".FPT",
                                           ".dbt", ".DBT", ".smt", ".SMT" };
    char path[ LOCAL_PATH_MAX ];
    HB_BOOL ok = HB_FALSE;

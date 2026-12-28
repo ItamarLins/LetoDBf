@@ -47,6 +47,13 @@ The timings include SQL scanning and verification follows each update.
 This measures local SQL writes, without a network connection or TLS.
 Reproduce with `tests/Executar-Benchmark-Journal-Windows.ps1`.
 
+## Managed local DBFNTX SQL — 2026-12-28
+
+Linux and Windows/Zig passed indexed updates, inserts, deletes and recovery
+with snapshot and incremental journals using synthetic DBF/NTX/DBT files.
+The supported NTX must share the DBF base name. Other NTX layouts are outside
+the managed contract. No performance comparison was made for DBFNTX.
+
 Reproduce with `python3 tests/run_benchmark_local_journal.py` after building
 the RDD. Set `TMPDIR` to a directory on the filesystem being measured.
 

@@ -67,7 +67,7 @@ static int allowed( const char * p )
    size_t n = strlen( table );
    if( !p || n < 4 || strlen( p ) != n || pathncmp( p, table, n - 4 ) ) return 0;
    return !strcasecmp( p + n - 4, ".dbf" ) || !strcasecmp( p + n - 4, ".cdx" ) ||
-          !strcasecmp( p + n - 4, ".fpt" ) || !strcasecmp( p + n - 4, ".dbt" ) ||
+          !strcasecmp( p + n - 4, ".ntx" ) || !strcasecmp( p + n - 4, ".fpt" ) || !strcasecmp( p + n - 4, ".dbt" ) ||
           !strcasecmp( p + n - 4, ".smt" );
 }
 /* Return 1 for a regular file, 0 for a missing path, and -1 for an unsafe path. */
@@ -253,7 +253,7 @@ HB_BOOL leto_LocalUndoActive( void ) { return mine(); }
 HB_BOOL leto_LocalUndoReady( void )
 {
    static const char * extensions[] = { ".dbf", ".DBF", ".cdx", ".CDX",
-      ".fpt", ".FPT", ".dbt", ".DBT", ".smt", ".SMT" };
+      ".ntx", ".NTX", ".fpt", ".FPT", ".dbt", ".DBT", ".smt", ".SMT" };
    size_t n, i;
    char path[HB_PATH_MAX];
    if(!mine() || failed || !nhandles) return HB_FALSE;
@@ -345,7 +345,7 @@ static int resolve( void * c, const char * path, leto_undo_io * io )
    if(strncmp(path,root,n) || path[n]!='/' || !path[n+1] || strchr(path+n+1,'/')) return 0;
 #endif
    ext=strrchr(path,'.');
-   if(!ext || (strcasecmp(ext,".dbf") && strcasecmp(ext,".cdx") &&
+   if(!ext || (strcasecmp(ext,".dbf") && strcasecmp(ext,".cdx") && strcasecmp(ext,".ntx") &&
                strcasecmp(ext,".fpt") && strcasecmp(ext,".dbt") && strcasecmp(ext,".smt"))) return 0;
 #if ! defined(HB_OS_WIN)
    canonical=realpath(path,NULL);

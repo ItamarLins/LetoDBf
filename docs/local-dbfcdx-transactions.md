@@ -82,6 +82,22 @@ The journal and managed directory must remain protected by the operating
 system's permissions.
 See [incremental-journal-plan.md](incremental-journal-plan.md).
 
+## Local DBFNTX
+
+Managed SQL writes also accept `{"ITEMS", "/data/items.dbf", "DBFNTX_EXCLUSIVE"}`
+as the fifth argument to `leto_SQLExec()`. The same directory ownership,
+locking and recovery rules apply. The supported index is a single NTX with
+the same base name as the DBF, such as `items.ntx`. The index is opened and
+maintained during writes. Independently named NTX files and multiple NTX
+indexes are unsupported and must not be used with this mode. The caller must
+ensure this contract before writing. Snapshot remains the default, and
+`LETO_LOCAL_INCREMENTAL=1` also enables incremental journaling for this mode.
+
+Use `python3 tests/run_sql_local_ntx.py` on Linux or
+`tests/Executar-SQLLocalNTX-Windows.ps1` with Zig on Windows after building
+the RDD. The tests cover indexed writes, memo data and interrupted recovery
+with both journal modes.
+
 ## Validation
 
 After building `rddleto.hbp`, run `python tests/run_sql_local_write.py`.
