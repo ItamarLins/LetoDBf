@@ -58,6 +58,24 @@ The probe is not a journal and must not be used for production writes.
 
 ## Checkpoint 3 — Implement durable undo (5–8 working days)
 
+The Linux prototype in `source/client/leto_undo.c` stores checksummed
+4 KiB before-images and original sizes. It deduplicates blocks, syncs the
+journal before returning from capture, and syncs data before recording the
+commit decision. It uses caller-owned file handles to avoid opening and
+closing extra descriptors while RDD locks are held.
+
+Run `python3 tests/run_journal_undo.py` on Linux. The disposable tests cover
+rollback, overlapping writes, truncation, append and commit. A sparse 1 GiB
+file confirms a small edit produces a journal below 8 KiB. The Harbour probe
+also verifies DBF, CDX and FPT contents after rollback and commit by reopening
+with ordinary DBFCDX.
+
+**Stop at the prototype boundary.** The driver is test-only, rejects truncating
+opens and requires existing files. It is not registered by production SQL.
+Crash recovery, validation of persisted paths and records, directory ownership,
+lock lifetime and Windows support remain for checkpoint 4. Keep the existing
+snapshot implementation active until those requirements are met.
+
 - Record original file sizes and checksummed before-images of each affected
   range before the first modification. Deduplicate overlapping ranges within a
   transaction. Appended data is undone by restoring the original length.
@@ -69,6 +87,25 @@ The probe is not a journal and must not be used for production writes.
 - Stop when ordinary writes and rollback work on disposable DBF/CDX/FPT files.
 
 ## Checkpoint 4 — Recovery and locking (6–10 working days)
+
+Linux recovery is implemented in the standalone prototype. The journal
+records device and inode identities. Recovery validates the record sequence,
+checksums and file identities before replay. It recognizes a durable commit,
+and accepts an incomplete final record as a torn tail. A complete record with
+an invalid checksum fails closed. Recovery requires a caller-held exclusive
+directory gate and an authorized path resolver. The journal itself also
+uses a nonblocking file lock.
+
+The Linux test simulates a writer exiting after changing two files, a replaced
+file, journal corruption, a torn tail and interruption during recovery.
+It verifies that recovery can be repeated. Run
+`python3 tests/run_journal_undo.py`.
+
+**Current stop:** recovery is proven only in the disposable prototype.
+Production integration still needs the existing directory gate, a canonical
+path resolver, correct RDD lock lifetime and a Windows implementation.
+The prototype limits files to 1 TiB and eight existing files per journal.
+Do not enable it in SQL until those requirements are met.
 
 - Recover incomplete transactions idempotently under the existing managed
   directory exclusion. Validate checksums, paths and journal boundaries before

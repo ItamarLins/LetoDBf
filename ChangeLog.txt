@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 22:34 UTC-0300  Itamar Lins
+  * include/leto_undo.h, source/client/leto_undo.c,
+    tests/test_leto_undo.c, tests/journal_rdd_undo.prg,
+    tests/journal_probe_driver.c, tests/run_journal_undo.py,
+    docs/incremental-journal-plan.md
+    + Prototype incremental Linux undo with checksummed before-images,
+      file identities, durable commit records and repeatable recovery.
+    ; Validate interrupted writes and recovery, replacement files, corruption
+      and torn tails using disposable data. Production SQL remains unchanged.
+
 2026-12-27 21:27 UTC-0300  Itamar Lins
   * tests/journal_probe.prg, tests/journal_probe_driver.c,
     tests/journal_probe_audit.c, tests/run_journal_probe.py,
