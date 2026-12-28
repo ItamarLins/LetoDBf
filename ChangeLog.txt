@@ -3,6 +3,22 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 08:00 UTC  Pritpal Bedi
+  * source/client/letocl.c
+  * source/server/letofunc.c
+  * source/server/server.prg
+  * bin/letodb.ini
+  * Readme.txt
+  * tests/test_open.prg
+    + letodb.ini: Open_Bag = 1 and Bottom_Prefetch = 1 switch LETOF_OPENBAG()
+      and LETOF_BOTTOMPREFETCH() on for all clients, without environment and
+      without a change in the application. Both are OFF by default, and described
+      in detail in bin/letodb.ini. The server sends them in its answer for
+      LETOCMD_intro, as "ahead:<BottomPrefetch><OpenBag>;", and logs them.
+      Priority: the function, environment LETO_OPEN_BAG/ LETO_BOTTOM_PREFETCH
+      ( now also 0 to switch off ), letodb.ini. Older clients ignore it, and
+      with older servers all is as before.
+
 2026-12-28 07:55 UTC  Pritpal Bedi
   * include/letocl.h
   * source/client/letocl.c

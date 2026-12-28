@@ -151,7 +151,7 @@ LETOCONNECTION * LetoConnection( unsigned int uiConnection, LETOTABLE * pTable )
 
 #endif  /* __LETO_C_API__ */
 
-static HB_BOOL leto_EnvSwitch( const char * szName );
+static HB_BOOL leto_EnvSwitch( const char * szName, HB_BOOL fDefault );
 static HB_BOOL leto_BagExists( LETOCONNECTION * pConnection, const char * szBag );
 static void leto_BagForget( LETOCONNECTION * pConnection );
 static LETODEFER * leto_DeferNote( LETOCONNECTION * pConnection, LETOTABLE * pTable );
@@ -1606,7 +1606,7 @@ void LetoInit( void )
    s_letoConnPool = ( LETOCONNECTION * ) hb_xgrabz( sizeof( LETOCONNECTION ) * LETO_POOL_CAPACITY );
    s_uiConnCount = 1;
 #if defined( LETO_CONNECTION_LOCKING )
-   if( leto_EnvSwitch( "LETO_SHARED_POOL" ) )
+   if( leto_EnvSwitch( "LETO_SHARED_POOL", HB_FALSE ) )
       s_fSharedPool = HB_TRUE;
 #endif
 #endif
@@ -4607,8 +4607,8 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
       pConnection->fDbEvalCompat = HB_TRUE;
       pConnection->fRefreshCount = HB_TRUE;
       pConnection->iBufRefreshTime = 1000;
-      pConnection->fBottomPrefetch = leto_EnvSwitch( "LETO_BOTTOM_PREFETCH" );
-      pConnection->fOpenBag = leto_EnvSwitch( "LETO_OPEN_BAG" );
+      pConnection->fBottomPrefetch = leto_EnvSwitch( "LETO_BOTTOM_PREFETCH", HB_FALSE );
+      pConnection->fOpenBag = leto_EnvSwitch( "LETO_OPEN_BAG", HB_FALSE );
       pConnection->szBagExt[ 0 ] = '\0';
       pConnection->uiBagMiss = 0;
       pConnection->szBagUse = pConnection->pBagAnswer = NULL;
@@ -4865,7 +4865,7 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
                   {
                      unsigned int uiMemoType, uiMemoBlocksize, uiLockScheme;
                      unsigned int uiServerPort, uiSrvMode, uiLowerCase, uiAutOrder;
-                     char *       ptr2 = pName + 1;
+                     char *       ptr2 = pName + 1, * pRest;
 
                      while( *ptr2 != ';' )
                         ptr2++;
@@ -4875,6 +4875,7 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
                      pConnection->szDriver[ ptr2 - ( pName + 2 ) ] = '\0';
                      pConnection->uiDriver = ( strstr( pConnection->szDriver, "NTX" ) != NULL ) ? 1 : 0;
 
+                     pRest = ptr2;
                      sscanf( ptr2, "%u;%u;%u;%u;%u;%u;%u",
                              &uiMemoType, &uiMemoBlocksize, &uiLockScheme,
                              &uiServerPort, &uiAutOrder, &uiSrvMode, &uiLowerCase );
@@ -4900,6 +4901,14 @@ void LetoConnectionOpen( LETOCONNECTION * pConnection, const char * szAddr, int 
                            memcpy( pConnection->szKit, ptr2, nLen );
                            pConnection->szKit[ nLen ] = '\0';
                         }
+                     }
+
+                     /* "ahead:<BottomPrefetch><OpenBag>;", 1 for one switched on in letodb.ini;
+                        missing in the answer of older servers. The environment has priority. */
+                     if( ( ptr2 = strstr( pRest, ";ahead:" ) ) != NULL && ptr2[ 7 ] && ptr2[ 8 ] )
+                     {
+                        pConnection->fBottomPrefetch = leto_EnvSwitch( "LETO_BOTTOM_PREFETCH", ptr2[ 7 ] == '1' );
+                        pConnection->fOpenBag = leto_EnvSwitch( "LETO_OPEN_BAG", ptr2[ 8 ] == '1' );
                      }
 
                      /* now the second socket for errors if MT is supported */
@@ -5846,16 +5855,18 @@ HB_ERRCODE LetoDbExists( LETOCONNECTION * pConnection, const char * szTFileName,
    - no transaction is active,
    - no other connection of this program has changed data since it was asked for,
    - it is not older than 100 ms, see leto_AheadFresh().
-   OFF by default: LETOF_BOTTOMPREFETCH(), or environment LETO_BOTTOM_PREFETCH=1
-   on the client for a test without changing the application. */
-static HB_BOOL leto_EnvSwitch( const char * szName )
+   OFF by default. On with Bottom_Prefetch = 1 in letodb.ini for all clients of the
+   server. LETOF_BOTTOMPREFETCH(), or environment LETO_BOTTOM_PREFETCH=0/1 at the
+   client, have priority over it, in this order. */
+static HB_BOOL leto_EnvSwitch( const char * szName, HB_BOOL fDefault )
 {
    char *  szEnv = hb_getenv( szName );
-   HB_BOOL fOn = HB_FALSE;
+   HB_BOOL fOn = fDefault;
 
    if( szEnv )
    {
-      fOn = ( *szEnv == '1' || *szEnv == 'T' || *szEnv == 't' || *szEnv == 'Y' || *szEnv == 'y' );
+      if( *szEnv )
+         fOn = ( *szEnv == '1' || *szEnv == 'T' || *szEnv == 't' || *szEnv == 'Y' || *szEnv == 'y' );
       hb_xfree( szEnv );
    }
    return fOn;
@@ -5929,7 +5940,8 @@ static HB_BOOL leto_BottomValid( LETOCONNECTION * pConnection, LETOTABLE * pTabl
    - it is not older than 100 ms, see leto_AheadFresh().
    For a missing or damaged bag nothing is added, then the application asks the
    server as before, and gets the same result or error at the same place.
-   OFF by default: LETOF_OPENBAG(), or environment LETO_OPEN_BAG=1. */
+   OFF by default. On with Open_Bag = 1 in letodb.ini, LETOF_OPENBAG(), LETO_OPEN_BAG=1,
+   as for the bottom record. */
 static void leto_BagForget( LETOCONNECTION * pConnection )
 {
    if( pConnection->pBagAnswer )

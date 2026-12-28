@@ -14,7 +14,8 @@
  * as Harbour keeps command line parameters that begin with it for itself.
  * Tables t_open*.dbf are created there, and
  * deleted at the end. The lines that begin with "=" must be the same for all
- * drivers, and for LETO with and without these switches of the client:
+ * drivers, and for LETO with and without Open_Bag = 1 and Bottom_Prefetch = 1 in
+ * letodb.ini, or these switches of the client:
  *    set LETO_OPEN_BAG=1
  *    set LETO_BOTTOM_PREFETCH=1
  */
