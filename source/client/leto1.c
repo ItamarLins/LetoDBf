@@ -3098,6 +3098,18 @@ static HB_USHORT leto_AreaRegNext( void )
    return area;
 }
 
+/* workarea and alias for the server: others, if another thread uses them on this connection */
+static void leto_SendArea( LETOCONNECTION * pConn, HB_USHORT * puiArea, char * szAlias )
+{
+   if( leto_AreaRegBusy( pConn, *puiArea, szAlias ) )
+   {
+      do
+         *puiArea = leto_AreaRegNext();
+      while( leto_AreaRegBusy( pConn, *puiArea, NULL ) );
+      hb_snprintf( szAlias + HB_MIN( strlen( szAlias ), HB_RDD_MAX_ALIAS_LEN - 7 ), 8, "_%05u", ( unsigned int ) *puiArea );
+   }
+}
+
 static void leto_AreaRegAdd( LETOCONNECTION * pConn, HB_USHORT uiArea, const char * szAlias, void * pTable )
 {
    int i;
@@ -3166,7 +3178,7 @@ static HB_BOOL leto_AreaRegAlias( void * pTable, char * szAlias )
    return found;
 }
 
-/* An expression for the server: a table of this thread may be known there by a virtual alias, see leto_AreaRegNext(),
+/* An expression for the server: a table of this thread may be known there by a virtual alias, see leto_SendArea(),
    its own alias would name the table of another thread. Returns NULL if nothing is to change, else to be freed. */
 static char * leto_ServerExpr( const char * szExpr )
 {
@@ -3442,13 +3454,7 @@ static HB_ERRCODE letoCreate( LETOAREAP pArea, LPDBOPENINFO pCreateInfo )
          create must not reuse an area number or alias already used on the server */
       uiSendArea = pCreateInfo->uiArea;
       hb_strncpy( szSendAlias, pCreateInfo->atomAlias ? pCreateInfo->atomAlias : "", HB_RDD_MAX_ALIAS_LEN );
-      if( leto_AreaRegBusy( pConnection, uiSendArea, szSendAlias ) )
-      {
-         do
-            uiSendArea = leto_AreaRegNext();
-         while( leto_AreaRegBusy( pConnection, uiSendArea, NULL ) );
-         hb_snprintf( szSendAlias + HB_MIN( strlen( szSendAlias ), HB_RDD_MAX_ALIAS_LEN - 7 ), 8, "_%05u", ( unsigned int ) uiSendArea );
-      }
+      leto_SendArea( pConnection, &uiSendArea, szSendAlias );
 
       do
       {
@@ -4028,6 +4034,7 @@ static HB_ERRCODE letoOpen( LETOAREAP pArea, LPDBOPENINFO pOpenInfo )
    unsigned int     uiConnNext = 0;
    HB_USHORT        uiSendArea;
    char             szSendAlias[ HB_RDD_MAX_ALIAS_LEN + 1 ];
+   HB_BOOL          fAfterExists;
 
    HB_TRACE( HB_TR_DEBUG, ( "letoOpen(%p, %p)", pArea, pOpenInfo ) );
 
@@ -4048,13 +4055,9 @@ static HB_ERRCODE letoOpen( LETOAREAP pArea, LPDBOPENINFO pOpenInfo )
 
    uiSendArea = pOpenInfo->uiArea;
    hb_strncpy( szSendAlias, pOpenInfo->atomAlias ? pOpenInfo->atomAlias : "", HB_RDD_MAX_ALIAS_LEN );
-   if( leto_AreaRegBusy( pConnection, uiSendArea, szSendAlias ) )
-   {
-      do
-         uiSendArea = leto_AreaRegNext();
-      while( leto_AreaRegBusy( pConnection, uiSendArea, NULL ) );
-      hb_snprintf( szSendAlias + HB_MIN( strlen( szSendAlias ), HB_RDD_MAX_ALIAS_LEN - 7 ), 8, "_%05u", ( unsigned int ) uiSendArea );
-   }
+   fAfterExists = pConnection->szExists && pConnection->ulExistsSend == pConnection->ulSendCount;
+   if( ! LetoUseArea( pConnection, szSendAlias, &uiSendArea, szSendAlias ) )
+      leto_SendArea( pConnection, &uiSendArea, szSendAlias );
 
    do
    {
@@ -4112,6 +4115,9 @@ static HB_ERRCODE letoOpen( LETOAREAP pArea, LPDBOPENINFO pOpenInfo )
    if( pConnection->fTransActive )
       leto_TableIdInit( pConnection, pTable );
    leto_AreaRegAdd( pConnection, uiSendArea, szSendAlias, pTable );
+   if( fAfterExists && pConnection == pConnFirst )
+      LetoUseLearn( pConnection, szFile, pOpenInfo->atomAlias ? pOpenInfo->atomAlias : "",
+                    pOpenInfo->fShared, pOpenInfo->fReadonly, pOpenInfo->cdpId ? pOpenInfo->cdpId : "" );
    pArea->area.uiMaxFieldNameLength = pTable->uiFieldNameLength;
 
    if( pOpenInfo->cdpId )
@@ -6765,6 +6771,16 @@ static HB_ERRCODE letoDrop( LPRDDNODE pRDD, PHB_ITEM pItemTable, PHB_ITEM pItemI
    return HB_FAILURE;
 }
 
+/* the workarea number a USE in a new area gets */
+static HB_USHORT leto_FreeArea( void )
+{
+   HB_USHORT uiArea = 1;
+
+   while( uiArea < HB_RDD_MAX_AREA_NUM && hb_rddGetWorkAreaPointer( uiArea ) != NULL )
+      uiArea++;
+   return uiArea;
+}
+
 static HB_ERRCODE letoExists( LPRDDNODE pRDD, PHB_ITEM pItemTable, PHB_ITEM pItemIndex, HB_ULONG ulConnect )
 {
    LETOCONNECTION * pConnection;
@@ -6784,10 +6800,23 @@ static HB_ERRCODE letoExists( LPRDDNODE pRDD, PHB_ITEM pItemTable, PHB_ITEM pIte
    pConnection = leto_OpenConn( pConnection, szIndexFile, szIFileName );
    if( pConnection != NULL )
    {
-      HB_ERRCODE errCode;
+      HB_ERRCODE      errCode;
+      const LETOUSE * pUse;
+      int             iArea;
 
       leto_OrdBagExtSend( pConnection );
-      errCode = LetoDbExists( pConnection, szTFileName, szIFileName );
+      pUse = LetoUseFind( pConnection, szTFileName, szIFileName );
+      if( pUse && hb_rddGetAliasNumber( pUse->szAlias, &iArea ) != HB_SUCCESS )
+      {
+         HB_USHORT uiSendArea = leto_FreeArea();
+         char      szSendAlias[ HB_RDD_MAX_ALIAS_LEN + 1 ];
+
+         hb_strncpy( szSendAlias, pUse->szAlias, HB_RDD_MAX_ALIAS_LEN );
+         leto_SendArea( pConnection, &uiSendArea, szSendAlias );
+         errCode = LetoDbExistsUse( pConnection, szTFileName, pUse, szSendAlias, uiSendArea );
+      }
+      else
+         errCode = LetoDbExists( pConnection, szTFileName, szIFileName );
       leto_LostError( NULL, pConnection );
       return errCode;
    }
@@ -12278,6 +12307,24 @@ static void LETOF_OPENBAG_impl( void )
    LETOCONNECTION * pConnection = letoGetCurrConn();
 
    leto_SwitchFn( pConnection ? &pConnection->fOpenBag : NULL );
+}
+
+/* LETOF_EXISTSUSE( [ lSet ], [ cAlias ] ) --> lOldSet */
+static void LETOF_EXISTSUSE_impl( void );
+HB_FUNC( LETOF_EXISTSUSE )
+{
+   leto_mtxLock();
+   LETOF_EXISTSUSE_impl();
+   leto_TraceFn( "letof_existsuse" );
+   leto_mtxUnlock();
+}
+static void LETOF_EXISTSUSE_impl( void )
+{
+   LETOCONNECTION * pConnection = letoGetCurrConn();
+
+   if( pConnection && ( HB_ISLOG( 1 ) || HB_ISCHAR( 2 ) ) )
+      hb_strncpy( pConnection->szUseNext, HB_ISCHAR( 2 ) ? hb_parc( 2 ) : "", HB_RDD_MAX_ALIAS_LEN );
+   leto_SwitchFn( pConnection ? &pConnection->fExistsUse : NULL );
 }
 
 /* deprecated */

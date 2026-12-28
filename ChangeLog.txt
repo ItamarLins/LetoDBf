@@ -3,6 +3,18 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 07:37 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Fix disconnect log formatting (Pritpal Bedi, PR #5).
+  * source/client/leto1.c, source/client/letocl.c, include/letocl.h,
+    source/server/letofunc.c, source/server/server.prg, bin/letodb.ini
+    + Integrate Pritpal Bedi's optional open-bag, bottom-prefetch and
+      exists/use optimizations (PR #6). Keep all three disabled by default.
+    ! Invalidate prefetched data when another thread changes records.
+  * Readme.txt, tests/test_ahead.prg, tests/test_exists_use.prg,
+    tests/test_lost_connection.prg, tests/test_open.prg
+    ; Document configuration and cache limitations and add regression tests.
+
 2026-12-28 07:19 UTC-0300  Itamar Lins
   * docs/internal-test-results.md, docs/local-dbfcdx-transactions.md
     ; Record anonymized local single-row measurements on private copies.
