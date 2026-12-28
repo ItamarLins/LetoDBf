@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 10:07 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, docs/local-dbfcdx-transactions.md
+    + Allow declared additional NTX indexes in managed multi-table
+      SQL batches. Register and open them before sealing the journal.
+  * tests/test_sql_local_batch.prg, tests/run_sql_local_batch.py
+    ; Verify indexed writes and recovery for CDX, NTX and mixed batches.
+
 2026-12-28 10:04 UTC-0300  Itamar Lins
   * tests/test_transaction_alias_identity.prg
     ; Verify interleaved writes, late and idle aliases, and visibility

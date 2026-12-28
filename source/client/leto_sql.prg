@@ -1693,6 +1693,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
 FUNCTION leto_SQLLocalBegin(aTables,cError)
    LOCAL aMappings:={}, aOpened:={}, nOldArea:=Select(), bError:=ErrorBlock({|xError| Break(xError)})
    LOCAL nIndex,nOther,nArea,cName,cPath,cMode,cDriver,cExt,cIndex,cAlias,cDetail,xError
+   LOCAL nIndexPos,nOrderCount,cExtra
    LOCAL lActive:=.F., lSuccess:=.F.
    cError:=""
    IF t_aLocalBatch!=NIL
@@ -1708,12 +1709,12 @@ FUNCTION leto_SQLLocalBegin(aTables,cError)
          Break("A local transaction requires one to four tables")
       ENDIF
       FOR nIndex:=1 TO Len(aTables)
-         IF ValType(aTables[nIndex])!="A" .OR. !(Len(aTables[nIndex])==2 .OR. Len(aTables[nIndex])==3) .OR. ;
+         IF ValType(aTables[nIndex])!="A" .OR. !(Len(aTables[nIndex])>=2 .AND. Len(aTables[nIndex])<=4) .OR. ;
             ValType(aTables[nIndex][1])!="C" .OR. ValType(aTables[nIndex][2])!="C"
             Break("Invalid local table mapping")
          ENDIF
          cName:=Upper(aTables[nIndex][1])
-         cMode:=IIF(Len(aTables[nIndex])==3,aTables[nIndex][3],"DBFCDX_EXCLUSIVE")
+         cMode:=IIF(Len(aTables[nIndex])>=3,aTables[nIndex][3],"DBFCDX_EXCLUSIVE")
          IF Empty(cName) .OR. AScan(aMappings,{|aMapping| aMapping[1]==cName})>0
             Break("Empty or duplicate local table name")
          ENDIF
@@ -1737,7 +1738,32 @@ FUNCTION leto_SQLLocalBegin(aTables,cError)
                Break("Tables must be distinct local DBFs in one directory")
             ENDIF
          ENDIF
-         AAdd(aMappings,{cName,cPath,0,cDriver,cMode,aTables[nIndex][2]})
+         IF Len(aTables[nIndex])==4
+            IF cDriver!="DBFNTX" .OR. ValType(aTables[nIndex][4])!="A" .OR. Len(aTables[nIndex][4])>4
+               Break("Additional indexes require DBFNTX_EXCLUSIVE and up to four paths")
+            ENDIF
+         ENDIF
+         AAdd(aMappings,{cName,cPath,0,cDriver,cMode,aTables[nIndex][2],{}})
+      NEXT
+      FOR nIndex:=1 TO Len(aMappings)
+         IF Len(aTables[nIndex])==4
+            FOR nIndexPos:=1 TO Len(aTables[nIndex][4])
+               IF ValType(aTables[nIndex][4][nIndexPos])!="C"
+                  Break("Invalid NTX path")
+               ENDIF
+               cExtra:=leto_LocalTxAddIndex(aTables[nIndex][4][nIndexPos])
+               IF cExtra==NIL
+                  Break("Invalid or duplicate NTX path")
+               ENDIF
+               FOR nOther:=1 TO Len(aMappings)
+                  cIndex:=Left(aMappings[nOther][2],Len(aMappings[nOther][2])-4)+".ntx"
+                  IF Upper(cExtra)==Upper(cIndex)
+                     Break("Same-name NTX is opened automatically")
+                  ENDIF
+               NEXT
+               AAdd(aMappings[nIndex][7],cExtra)
+            NEXT
+         ENDIF
       NEXT
       FOR nIndex:=1 TO Len(aMappings)
          nOther:=1
@@ -1758,7 +1784,7 @@ FUNCTION leto_SQLLocalBegin(aTables,cError)
          cExt:=IIF(aMappings[nIndex][4]=="DBFNTX",".ntx",".cdx")
          cIndex:=Left(aMappings[nIndex][2],Len(aMappings[nIndex][2])-4)+cExt
          IF !File(cIndex)
-            cIndex:=Left(aMappings[nIndex][2],Len(aMappings[nIndex][2])-4)+".CDX"
+            cIndex:=Left(aMappings[nIndex][2],Len(aMappings[nIndex][2])-4)+Upper(cExt)
          ENDIF
          IF File(cIndex) .AND. OrdCount()==0
             OrdListAdd(leto_LocalTxPath(cIndex))
@@ -1766,6 +1792,13 @@ FUNCTION leto_SQLLocalBegin(aTables,cError)
                Break("Cannot open local transaction index")
             ENDIF
          ENDIF
+         FOR nIndexPos:=1 TO Len(aMappings[nIndex][7])
+            nOrderCount:=OrdCount()
+            OrdListAdd(leto_LocalTxPath(aMappings[nIndex][7][nIndexPos]))
+            IF OrdCount()!=nOrderCount+1
+               Break("Cannot open additional NTX index")
+            ENDIF
+         NEXT
          OrdSetFocus(0)
       NEXT
       IF !leto_LocalTxSeal()
