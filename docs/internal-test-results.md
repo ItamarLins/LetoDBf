@@ -269,3 +269,11 @@ servers. It checks conditional navigation, seeking, and a pending key
 leaving and re-entering the FOR condition. Unique and custom orders remain
 guarded while changes are pending. This check does not establish full
 transactional visibility for every index type.
+
+## Transactional alias identity — 2026-12-28
+
+Linux and Windows/Zig passed the isolated TLS alias test with both shared
+and separate server work areas. It verified equal identities, pending field
+and memo values, indexed seeks and rollback across aliases. This check
+covers equal resolved table names and supported index orders. It does not
+establish equivalence for filesystem links or custom indexes.
