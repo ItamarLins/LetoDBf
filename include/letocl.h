@@ -129,6 +129,10 @@ typedef struct _LETOTAGEXTRAINFO
    PHB_ITEM   pBottomScopeValue;
    HB_USHORT  uiFCount;                /* index fields count */
    HB_USHORT * puiFields;               /* index fields array */
+   HB_U64      ullUniqueEpoch;
+   HB_U64      ullUniqueRevision;
+   HB_BOOL     fUniqueChecked;
+   HB_BOOL     fUniqueMerge;
 
 } LETOTAGEXTRAINFO;
 

@@ -446,9 +446,26 @@ PROCEDURE Main(cPort,cFlag)
             WA->(dbGoto(nFirst))
             WA->ID:=77
             WA->(dbCommit())
+            ok:=WB->(dbSeek(77)) .AND. WB->ID==77 .AND. !WB->(dbSeek(2))
+            IF ok
+               WB->(dbGoBottom())
+               ok:=WB->ID==77
+               WB->(dbSkip(-1))
+               ok:=ok .AND. WB->ID==3
+               WB->(dbSeek(50,.T.))
+               ok:=ok .AND. WB->ID==77
+            ENDIF
+            IF !ok
+               OutStd("Unique key move failed"+Chr(10))
+            ENDIF
+            WA->(dbGoto(nFirst))
+            WA->ID:=1
+            WA->(dbCommit())
+         ENDIF
+         IF ok
             ok:=RejectedIndex({|| WB->(dbSeek(2))})
             IF !ok
-               OutStd("Unique key change was not guarded"+Chr(10))
+               OutStd("Unique key collision was not guarded"+Chr(10))
             ENDIF
          ENDIF
          leto_Rollback(.F.)

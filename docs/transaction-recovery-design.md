@@ -246,8 +246,10 @@ FOR membership. Custom CDX orders can use the server's existing manual
 keys during buffered updates when there is no FOR/WHILE expression,
 filter, unique flag or SET DELETED filtering. Pending appends do not
 create manual keys. Unique field orders also support navigation when
-the field has not been updated, no appends are pending, and the same
-filter and expression restrictions apply. The first 64 fields are tracked.
+the field has not been updated. A single changed key is supported if a
+server seek confirms that no other indexed record owns the new key.
+No appends, filters, FOR/WHILE expressions or SET DELETED are allowed
+for this unique-key merge. The first 64 fields are tracked.
 Other unique and custom orders remain guarded.
 
 Custom key additions and deletions are also rejected while a transaction
