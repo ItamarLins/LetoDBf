@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 08:37 UTC-0300  Itamar Lins
+  * tests/benchmark_local_journal.prg, tests/run_benchmark_local_mass.py
+    + Add a bounded synthetic bulk-update journal comparison.
+  * docs/internal-test-results.md, docs/local-dbfcdx-transactions.md
+    ; Record elapsed time and sampled journal space. Retain the snapshot
+      default after the bulk workload showed a time/space tradeoff.
+
 2026-12-28 08:35 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Share file identities across separate server work areas for the same

@@ -277,3 +277,22 @@ and separate server work areas. It verified equal identities, pending field
 and memo values, indexed seeks and rollback across aliases. This check
 covers equal resolved table names and supported index orders. It does not
 establish equivalence for filesystem links or custom indexes.
+
+## Bulk local SQL journal comparison — local-linux-03, 2026-12-28
+
+A synthetic 12,000-row DBFCDX table (6,516,163 DBF bytes) was updated
+in 6,000 rows per run. Three alternating runs per mode verified all
+updated and untouched rows after each statement.
+
+| Mode | SQL time (ms) | Median (ms) | Observed peak journal bytes |
+| --- | --- | ---: | ---: |
+| Snapshot | 274 / 263 / 255 | 263 | 6,573,603 |
+| Incremental | 285 / 291 / 282 | 285 | 3,278,195 |
+
+Incremental mode used about 50% less observed journal space and took
+about 8% longer in this workload. Journal size was sampled every 2 ms
+and is a lower bound on the actual peak. These results cover one local
+synthetic workload and do not justify changing the snapshot default.
+
+Reproduce with `python3 tests/run_benchmark_local_mass.py` after
+building the RDD on Linux.

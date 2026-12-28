@@ -52,7 +52,9 @@ The bounded multi-table comparison in `internal-test-results.md` favored
 incremental journaling for small updates to large synthetic tables. Retain
 the snapshot default until representative workloads justify a change.
 An anonymized comparison on private copies also favored incremental writes
-for single-row updates. Bulk workloads remain unmeasured.
+for single-row updates. A bounded bulk test in `internal-test-results.md`
+used less journal space with incremental mode but took longer on Linux.
+The snapshot remains the default.
 
 Run `python3 tests/run_sql_local_batch.py` on Linux or
 `tests/Executar-SQLLocalBatch-Windows.ps1` with Zig on Windows after building
