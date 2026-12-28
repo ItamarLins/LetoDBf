@@ -254,6 +254,14 @@ measured. All three options remain off by default. In particular, exists/use
 can hold a shared table open until the next request, and bottom-prefetch
 can miss an append from another process during its short cache window.
 
+## Local CDX and NTX batches — 2026-12-28
+
+Linux and Windows/Zig passed commit, rollback and interrupted recovery
+for CDX-only, NTX-only and mixed batches. Each combination ran with
+snapshot and incremental journals. The tests verified the expected index
+files and reopened indexed records after recovery. These are local file
+tests; no network or TLS connection is involved.
+
 ## Transactional conditional CDX orders — 2026-12-28
 
 The pending-append test passed on Linux and Windows/Zig with TLS on isolated

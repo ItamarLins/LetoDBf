@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 08:06 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Allow managed local SQL batches to enlist DBFNTX tables alongside
+      DBFCDX tables. Open same-name NTX indexes within the shared journal.
+  * tests/test_sql_local_batch.prg, tests/run_sql_local_batch.py,
+    tests/Executar-SQLLocalBatch-Windows.ps1
+    ; Verify CDX, NTX and mixed batches with snapshot and incremental
+      journals, including rollback and interrupted recovery.
+  * docs/local-dbfcdx-transactions.md, docs/internal-test-results.md
+    ; Document batch driver selection and supported index limits.
+
 2026-12-28 07:48 UTC-0300  Itamar Lins
   * include/letocl.h, source/client/leto1.c, source/client/letocl.c
     + Support deterministic FOR conditions in transactional index navigation.
