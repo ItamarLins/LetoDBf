@@ -3,6 +3,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 01:48 UTC-0300  Itamar Lins
+  * include/letolocalundo.h, source/client/leto_undo.c,
+    source/client/letolocalundo.c, source/client/letolocaltx.c,
+    source/client/leto_sql.prg
+    + Allow local multi-DBF batches to use one opt-in incremental journal.
+      Intercept writes to all enlisted tables and companions. Keep snapshots
+      as the default.
+  * tests/test_sql_local_batch.prg, tests/run_sql_local_batch.py,
+    tests/Executar-SQLLocalBatch-Windows.ps1,
+    docs/local-dbfcdx-transactions.md, docs/internal-test-results.md
+    ; Validate both journal modes and recovery with the option disabled
+      on Linux and Windows.
+
 2026-12-28 01:39 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/letolocaltx.c
     + Add leto_SQLExecLocalBatch() for atomic local DBFCDX statements

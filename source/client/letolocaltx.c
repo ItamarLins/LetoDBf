@@ -40,7 +40,7 @@ static size_t s_indexCount;
 #define LOCAL_EXTRA_TABLES 3
 static char s_tables[ LOCAL_EXTRA_TABLES ][ LOCAL_PATH_MAX ];
 static size_t s_tableCount;
-static HB_BOOL s_snapshotOnly;
+static HB_BOOL s_multiTable;
 #if defined( HB_OS_WIN )
 static DWORD s_owner;
 #elif defined( __linux__ )
@@ -201,9 +201,9 @@ HB_FUNC( LETO_LOCALTXINIT )
             s_started = s_sealed = HB_FALSE;
             s_indexCount = 0;
             s_tableCount = 0;
-            s_snapshotOnly = hb_parl( 5 );
+            s_multiTable = hb_parl( 5 );
             s_readonly = hb_parl( 3 );
-            if( ! s_readonly && hb_parl( 4 ) && ! s_snapshotOnly )
+            if( ! s_readonly && hb_parl( 4 ) )
             {
                const char * opt = getenv( "LETO_LOCAL_INCREMENTAL" );
                if( opt && ! strcmp( opt, "1" ) )
@@ -262,7 +262,7 @@ HB_FUNC( LETO_LOCALTXADDTABLE )
    size_t i;
    HB_BOOL ok = HB_FALSE;
    hb_threadEnterCriticalSection( &s_localMutex );
-   if( ! s_active || ! isowner() || ! s_snapshotOnly || s_readonly ||
+   if( ! s_active || ! isowner() || ! s_multiTable || s_readonly ||
        s_started || s_sealed || s_indexCount || s_tableCount >= LOCAL_EXTRA_TABLES ||
        ! localpath( input, path ) ) goto done;
    slash = strrchr( path, '/' );
@@ -279,6 +279,7 @@ HB_FUNC( LETO_LOCALTXADDTABLE )
    if( strncmp( path, s_file, ( size_t )( slash - path ) ) || ! strcmp( path, s_file ) ) goto done;
    for( i = 0; i < s_tableCount; ++i ) if( ! strcmp( path, s_tables[i] ) ) goto done;
 #endif
+   if( leto_LocalUndoActive() && ! leto_LocalUndoAddTable( path ) ) goto done;
    strcpy( s_tables[s_tableCount++], path );
    ok = HB_TRUE;
 done:

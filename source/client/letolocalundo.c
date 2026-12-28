@@ -32,8 +32,9 @@
 
 #define PREFIX "letodelta:"
 #define PREFIX_LEN 10
-#define MAX_HANDLES 16
+#define MAX_HANDLES 32
 #define MAX_INDEXES 4
+#define MAX_TABLES 3
 typedef struct
 {
    const HB_FILE_FUNCS * funcs;
@@ -54,6 +55,8 @@ static pthread_t owner;
 static char table[HB_PATH_MAX];
 static char indexes[MAX_INDEXES][HB_PATH_MAX];
 static int nindexes;
+static char tables[MAX_TABLES][HB_PATH_MAX];
+static int ntables;
 
 static int mine( void )
 {
@@ -65,15 +68,21 @@ static int mine( void )
 }
 static const char * physical( const char * p )
 { return !strncmp( p, PREFIX, PREFIX_LEN ) ? p + PREFIX_LEN : NULL; }
-static int allowed( const char * p )
+static int table_file( const char * p, const char * dbf )
 {
-   size_t n = strlen( table );
-   int i;
-   if( p ) for( i=0; i<nindexes; ++i ) if( !pathcmp(p,indexes[i]) ) return 1;
-   if( !p || n < 4 || strlen( p ) != n || pathncmp( p, table, n - 4 ) ) return 0;
+   size_t n = strlen( dbf );
+   if( !p || n < 4 || strlen( p ) != n || pathncmp( p, dbf, n - 4 ) ) return 0;
    return !strcasecmp( p + n - 4, ".dbf" ) || !strcasecmp( p + n - 4, ".cdx" ) ||
           !strcasecmp( p + n - 4, ".ntx" ) || !strcasecmp( p + n - 4, ".fpt" ) || !strcasecmp( p + n - 4, ".dbt" ) ||
           !strcasecmp( p + n - 4, ".smt" );
+}
+static int allowed( const char * p )
+{
+   int i;
+   if( table_file(p,table) ) return 1;
+   for( i=0; i<ntables; ++i ) if( table_file(p,tables[i]) ) return 1;
+   if( p ) for( i=0; i<nindexes; ++i ) if( !pathcmp(p,indexes[i]) ) return 1;
+   return 0;
 }
 /* Return 1 for a regular file, 0 for a missing path, and -1 for an unsafe path. */
 static int path_identity( const char * path, uint64_t * dev, uint64_t * ino )
@@ -251,7 +260,14 @@ HB_BOOL leto_LocalUndoStart( const char * journal, const char * dbf )
 #else
    owner=pthread_self();
 #endif
-   failed=HB_FALSE; nhandles=0; nindexes=0;
+   failed=HB_FALSE; nhandles=0; nindexes=0; ntables=0;
+   return HB_TRUE;
+}
+HB_BOOL leto_LocalUndoAddTable( const char * path )
+{
+   if( !mine() || nhandles || !path || strlen(path)>=HB_PATH_MAX || ntables>=MAX_TABLES )
+      return HB_FALSE;
+   strcpy(tables[ntables++],path);
    return HB_TRUE;
 }
 HB_BOOL leto_LocalUndoAddIndex( const char * path )
@@ -267,20 +283,25 @@ HB_BOOL leto_LocalUndoReady( void )
    static const char * extensions[] = { ".dbf", ".DBF", ".cdx", ".CDX",
       ".ntx", ".NTX", ".fpt", ".FPT", ".dbt", ".DBT", ".smt", ".SMT" };
    size_t n, i;
+   int t;
    char path[HB_PATH_MAX];
    if(!mine() || failed || !nhandles) return HB_FALSE;
-   n=strlen(table)-4;
-   for(i=0;i<sizeof(extensions)/sizeof(extensions[0]);++i)
+   for(t=-1;t<ntables;++t)
    {
-      uint64_t dev, ino;
-      int status;
-      int j, found=0;
-      memcpy(path,table,n); strcpy(path+n,extensions[i]);
-      status=path_identity(path,&dev,&ino);
-      if(!status) continue;
-      if(status<0) return HB_FALSE;
-      for(j=0;j<nhandles;++j) if(!pathcmp(handles[j]->path,path)) { found=1; break; }
-      if(!found) return HB_FALSE;
+      const char * dbf=t<0 ? table : tables[t];
+      n=strlen(dbf)-4;
+      for(i=0;i<sizeof(extensions)/sizeof(extensions[0]);++i)
+      {
+         uint64_t dev, ino;
+         int status;
+         int j, found=0;
+         memcpy(path,dbf,n); strcpy(path+n,extensions[i]);
+         status=path_identity(path,&dev,&ino);
+         if(!status) continue;
+         if(status<0) return HB_FALSE;
+         for(j=0;j<nhandles;++j) if(!pathcmp(handles[j]->path,path)) { found=1; break; }
+         if(!found) return HB_FALSE;
+      }
    }
    for(i=0;i<(size_t)nindexes;++i)
    {
@@ -304,7 +325,7 @@ HB_BOOL leto_LocalUndoFinish( HB_BOOL commit )
    ok = commit ? (!failed && leto_undo_commit(undo)) : leto_undo_rollback(undo);
    leto_undo_close(undo); undo=NULL;
    for(i=0;i<nhandles;++i) { hb_fileClose(handles[i]->inner); hb_xfree(handles[i]); }
-   nhandles=0; nindexes=0; table[0]=0;
+   nhandles=0; nindexes=0; ntables=0; table[0]=0;
    return ok;
 }
 /* Recovery runs before any RDD area is opened, under the directory gate. */
@@ -409,6 +430,7 @@ HB_BOOL leto_LocalUndoRecover( const char * root )
 #else
 HB_BOOL leto_LocalUndoStart( const char * j, const char * d ) { (void)j; (void)d; return HB_FALSE; }
 HB_BOOL leto_LocalUndoAddIndex( const char * p ) { (void)p; return HB_FALSE; }
+HB_BOOL leto_LocalUndoAddTable( const char * p ) { (void)p; return HB_FALSE; }
 HB_BOOL leto_LocalUndoFinish( HB_BOOL c ) { (void)c; return HB_FALSE; }
 HB_BOOL leto_LocalUndoActive( void ) { return HB_FALSE; }
 HB_BOOL leto_LocalUndoReady( void ) { return HB_FALSE; }

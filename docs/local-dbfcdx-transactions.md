@@ -33,8 +33,9 @@ aResult := leto_SQLExecLocalBatch( ;
 ```
 
 All tables are declared and locked before the first statement. The batch
-uses a full snapshot even if incremental journaling is enabled. Structural
-CDX and same-name memo companions are included. The managed-directory contract
+uses a full snapshot by default. Setting `LETO_LOCAL_INCREMENTAL=1`
+enables a shared incremental undo journal for all enlisted tables.
+Structural CDX and same-name memo companions are included. The managed-directory contract
 applies to every table. Nested batches, DBFNTX and cross-directory batches
 are currently unsupported. An uncertain commit or failed recovery requires
 recovery before further access. The API executes a batch in one call and does
@@ -97,7 +98,7 @@ The default remains the full-file snapshot. The option applies only to
 managed single-table SQL writes using `DBFCDX_EXCLUSIVE` or `DBFNTX_EXCLUSIVE`. LETO server traffic and
 ordinary DBFCDX work areas are unchanged.
 
-The incremental path requires existing, same-name companion files. It rejects
+The incremental path requires existing companion files. It rejects
 unsupported file creation, truncating opens and unrecognized companions before
 writing. The journal records modified 4 KiB blocks and original file sizes.
 Recovery runs under the managed directory gate even if the option is later

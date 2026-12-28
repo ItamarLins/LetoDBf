@@ -1,6 +1,7 @@
 """Validate atomic managed local SQL batches on disposable Linux DBFs."""
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,12 +16,25 @@ with tempfile.TemporaryDirectory(prefix="leto-batch-") as temp:
     subprocess.run(["hbmk2", str(root / "tests/test_sql_local_batch.prg"),
                     str(library), "-lssl", "-lcrypto", "-mt", "-gtstd",
                     "-o" + str(client)], cwd=root, check=True)
-    env = dict(os.environ, LETO_LOCAL_INCREMENTAL="1")
-    for step in ("seed", "commit", "rollback", "interrupt", "recover"):
-        subprocess.run([str(client), step, "--disposable"], cwd=work,
-                       env=env, check=True, timeout=60)
-        if step == "interrupt" and not (work / ".letodb-tx-active").is_dir():
-            raise RuntimeError("Snapshot journal missing")
-    if (work / ".letodb-tx-active").exists():
-        raise RuntimeError("Journal not retired")
+    for mode in ("snapshot", "incremental"):
+        directory = work / mode
+        directory.mkdir()
+        executable = directory / "client"
+        shutil.copy2(client, executable)
+        env = os.environ.copy()
+        env.pop("LETO_LOCAL_INCREMENTAL", None)
+        if mode == "incremental":
+            env["LETO_LOCAL_INCREMENTAL"] = "1"
+        for step in ("seed", "commit", "rollback", "interrupt", "recover"):
+            run_env = env.copy()
+            if step == "recover":
+                run_env.pop("LETO_LOCAL_INCREMENTAL", None)
+            subprocess.run([str(executable), step, "--disposable"], cwd=directory,
+                           env=run_env, check=True, timeout=60)
+            if step == "interrupt":
+                active = directory / ".letodb-tx-active"
+                if not active.is_dir() or (active / "incremental").exists() != (mode == "incremental"):
+                    raise RuntimeError("Unexpected journal mode")
+        if (directory / ".letodb-tx-active").exists():
+            raise RuntimeError("Journal not retired")
 print("Managed local SQL batch: PASS")

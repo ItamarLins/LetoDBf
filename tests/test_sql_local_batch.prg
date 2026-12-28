@@ -12,38 +12,40 @@ PROCEDURE Main(cMode,cFlag)
       Seed(b,20)
    CASE cMode=="commit"
       result:=leto_SQLExecLocalBatch({ ;
-         {"UPDATE A SET QTY = 11 WHERE ID = 1",NIL,"A"}, ;
-         {"UPDATE B SET QTY = 21 WHERE ID = 1",NIL,"B"} },tables,@err,@affected)
+         {"UPDATE A SET QTY = 11, NOTE = 'alpha' WHERE ID = 1",NIL,"A"}, ;
+         {"UPDATE B SET QTY = 21, NOTE = 'beta' WHERE ID = 1",NIL,"B"} },tables,@err,@affected)
       IF ValType(result)!="A"
          Fail("Commit: "+err)
       ENDIF
-      Verify(a,11)
-      Verify(b,21)
+      Verify(a,11,"alpha")
+      Verify(b,21,"beta")
    CASE cMode=="rollback"
       result:=leto_SQLExecLocalBatch({ ;
-         {"UPDATE A SET QTY = 99 WHERE ID = 1",NIL,"A"}, ;
+         {"UPDATE A SET QTY = 99, NOTE = 'wrong' WHERE ID = 1",NIL,"A"}, ;
          {"UPDATE B SET QTY = 'invalid' WHERE ID = 1",NIL,"B"} },tables,@err,@affected)
       IF result!=NIL .OR. affected!=NIL
          Fail("Invalid batch accepted")
       ENDIF
-      Verify(a,11)
-      Verify(b,21)
+      Verify(a,11,"alpha")
+      Verify(b,21,"beta")
    CASE cMode=="interrupt"
       path:=leto_LocalTxInit(a,@err,.F.,.T.,.T.)
       IF path==NIL .OR. leto_LocalTxAddTable(b)==NIL
          Fail("Prepare: "+err)
       ENDIF
-      dbUseArea(.T.,"DBFCDX",a,"A1",.T.,.F.)
+      dbUseArea(.T.,"DBFCDX",leto_LocalTxPath(a),"A1",.T.,.F.)
       IF ! FLock()
          Fail("Lock A")
       ENDIF
-      dbUseArea(.T.,"DBFCDX",b,"B1",.T.,.F.)
+      dbUseArea(.T.,"DBFCDX",leto_LocalTxPath(b),"B1",.T.,.F.)
       IF ! FLock() .OR. ! leto_LocalTxSeal()
          Fail("Seal")
       ENDIF
       FieldPut(2,99)
+      FieldPut(3,"broken")
       dbCommit()
       A1->(FieldPut(2,88))
+      A1->(FieldPut(3,"broken"))
       A1->(dbCommit())
       dbCloseAll()
       /* Leave the published journal for the next managed access. */
@@ -53,8 +55,8 @@ PROCEDURE Main(cMode,cFlag)
       IF ValType(result)!="A"
          Fail("Recover: "+err)
       ENDIF
-      Verify(a,11)
-      Verify(b,21)
+      Verify(a,11,"alpha")
+      Verify(b,21,"beta")
    OTHERWISE
       Fail("Unknown mode")
    ENDCASE
@@ -76,10 +78,10 @@ STATIC PROCEDURE Seed(file,qty)
    dbCloseArea()
    RETURN
 
-STATIC PROCEDURE Verify(file,qty)
+STATIC PROCEDURE Verify(file,qty,note)
    dbUseArea(.T.,"DBFCDX",file,"VERIFY",.F.,.T.)
    OrdSetFocus("QTY")
-   IF ! dbSeek(qty) .OR. FieldGet(2)!=qty .OR. RTrim(FieldGet(3))!="memo"
+   IF ! dbSeek(qty) .OR. FieldGet(2)!=qty .OR. RTrim(FieldGet(3))!=note
       Fail("Data or index mismatch")
    ENDIF
    dbCloseArea()

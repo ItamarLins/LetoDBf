@@ -1642,7 +1642,7 @@ FUNCTION leto_SQLExecLocalBatch(aStatements,aTables,cError,aAffected)
             j++
          ENDDO
          alias:="LB"+StrZero(j,6)
-         dbUseArea(.T.,"DBFCDX",mappings[i][2],alias,.T.,.F.)
+         dbUseArea(.T.,"DBFCDX",leto_LocalTxPath(mappings[i][2]),alias,.T.,.F.)
          area:=Select(alias)
          IF area==0
             Break("Cannot open local batch table")
@@ -1657,7 +1657,7 @@ FUNCTION leto_SQLExecLocalBatch(aStatements,aTables,cError,aAffected)
             idx:=Left(mappings[i][2],Len(mappings[i][2])-4)+".CDX"
          ENDIF
          IF File(idx) .AND. OrdCount()==0
-            OrdListAdd(idx)
+            OrdListAdd(leto_LocalTxPath(idx))
             IF OrdCount()==0
                Break("Cannot open local batch CDX")
             ENDIF

@@ -109,7 +109,7 @@ static int jremove( const char * p ) { return unlink( p ) == 0; }
 #endif
 
 #define BLOCK 4096
-#define FILES 16
+#define FILES 32
 #define NAME_MAXIMUM 4096
 #define MAX_FILE_SIZE ( UINT64_C( 1 ) << 40 )
 typedef struct

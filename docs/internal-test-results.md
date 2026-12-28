@@ -60,9 +60,10 @@ was made for DBFNTX.
 
 Linux and Windows/Zig passed a two-table synthetic DBFCDX batch with commit,
 rollback after a failed second statement, and recovery after interruption.
-Both tables' indexed values and memo data were checked. The batch uses
-snapshots, including when the incremental option is set. The test does not
-establish performance or cover cross-directory transactions.
+Both tables' indexed values and memo data were checked. The initial batch
+used snapshots. A subsequent run on both platforms also passed with a
+shared incremental journal, including recovery after disabling the option.
+The test does not establish performance or cover cross-directory transactions.
 
 Reproduce with `python3 tests/run_benchmark_local_journal.py` after building
 the RDD. Set `TMPDIR` to a directory on the filesystem being measured.
