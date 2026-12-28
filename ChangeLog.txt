@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 01:39 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, source/client/letolocaltx.c
+    + Add leto_SQLExecLocalBatch() for atomic local DBFCDX statements
+      across up to four tables in one managed directory.
+    + Lock all declared tables and publish one snapshot journal before
+      executing the batch. Roll back all tables on a statement failure.
+  * tests/test_sql_local_batch.prg, tests/run_sql_local_batch.py,
+    tests/Executar-SQLLocalBatch-Windows.ps1,
+    docs/local-dbfcdx-transactions.md, docs/internal-test-results.md
+    ; Validate commit, rollback and interrupted recovery on Linux and Windows.
+
 2026-12-28 01:33 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/letolocaltx.c,
     source/client/letolocalundo.c, source/client/leto_undo.c,

@@ -5,6 +5,7 @@
  */
 REQUEST DBFCDX
 REQUEST DBFNTX
+THREAD STATIC t_aLocalBatch
 
 FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
    LOCAL s := { {}, 1 }, aTables := {}, aSelect := {}, aJoins := {}, aWhere := {}, aOrder := {}
@@ -1250,7 +1251,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
    LOCAL address, err, own:=.F., joined:=.F., started:=.F.
    LOCAL committing:=.F., success:=.F., count:=0, used:={}
    LOCAL localMode:=ValType(aLocal)=="A", localActive:=.F., localFile, localError, indexFile, localDriver:="DBFCDX", indexExt:=".cdx"
-   LOCAL extraIndexes:={}, indexPath, indexPos, orderCount
+   LOCAL extraIndexes:={}, indexPath, indexPos, orderCount, batchArea:=0
    LOCAL localCloseFailed:=.F.
    cError:=""
    nAffected:=0
@@ -1290,6 +1291,20 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
          joined:=leto_ConnectionInTransaction()
          IF joined .AND. ! leto_SQLCanJoin()
             Break("The active LETO transaction cannot accept SQL")
+         ENDIF
+      ENDIF
+      IF t_aLocalBatch!=NIL
+         IF ! localMode .OR. localDriver!="DBFCDX"
+            Break("The local batch accepts only enlisted DBFCDX tables")
+         ENDIF
+         FOR i:=1 TO Len(t_aLocalBatch)
+            IF Upper(aLocal[1])==t_aLocalBatch[i][1] .AND. aLocal[2]==t_aLocalBatch[i][2]
+               batchArea:=t_aLocalBatch[i][3]
+               EXIT
+            ENDIF
+         NEXT
+         IF batchArea==0
+            Break("Table is not enlisted in the local batch")
          ENDIF
       ENDIF
       s[1]:=LQTokens(cSql,aParams)
@@ -1353,7 +1368,10 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
       ENDIF
       t:={name,name,0,0,0,NIL}
       AAdd(tables,t)
-      IF localMode
+      IF localMode .AND. Upper(aLocal[1])!=name
+         Break("Local SQL table mapping does not match "+name)
+      ENDIF
+      IF localMode .AND. batchArea==0
          IF Upper(aLocal[1])!=name
             Break("Local SQL table mapping does not match "+name)
          ENDIF
@@ -1376,9 +1394,14 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
          ENDIF
          address:={{name,leto_LocalTxPath(localFile),localDriver}}
       ENDIF
-      LQOpen(t,address,opened,.T.,joined,used,op=="INSERT")
+      IF batchArea>0
+         t[3]:=batchArea
+         dbSelectArea(batchArea)
+      ELSE
+         LQOpen(t,address,opened,.T.,joined,used,op=="INSERT")
+      ENDIF
       dbSelectArea(t[3])
-      IF localMode
+      IF localMode .AND. batchArea==0
          IF ! FLock()
             Break("Cannot acquire exclusive DBFCDX file lock")
          ENDIF
@@ -1558,6 +1581,139 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
    dbSelectArea(oldArea)
    ErrorBlock(oldError)
    RETURN iif(success,count,NIL)
+
+/* Execute a bounded set of local DBFCDX statements atomically.
+ * Tables and statements must be declared before the first write. */
+FUNCTION leto_SQLExecLocalBatch(aStatements,aTables,cError,aAffected)
+   LOCAL oldArea:=Select(), oldError:=ErrorBlock({|e| Break(e)})
+   LOCAL opened:={}, mappings:={}, results:={}, active:=.F., success:=.F.
+   LOCAL i, j, name, path, err, area, alias, idx, value, failure, closeFailed:=.F.
+   cError:=""
+   aAffected:=NIL
+   BEGIN SEQUENCE
+      IF t_aLocalBatch!=NIL
+         Break("Nested local batches are unsupported")
+      ENDIF
+      IF ValType(aTables)!="A" .OR. Len(aTables)<1 .OR. Len(aTables)>4 .OR. ;
+         ValType(aStatements)!="A" .OR. Len(aStatements)==0
+         Break("A local batch requires one to four tables and at least one statement")
+      ENDIF
+      FOR i:=1 TO Len(aTables)
+         IF ValType(aTables[i])!="A" .OR. Len(aTables[i])!=2 .OR. ;
+            ValType(aTables[i][1])!="C" .OR. ValType(aTables[i][2])!="C"
+            Break("Invalid local batch table mapping")
+         ENDIF
+         name:=Upper(aTables[i][1])
+         IF Empty(name)
+            Break("Empty local batch table name")
+         ENDIF
+         FOR j:=1 TO Len(mappings)
+            IF mappings[j][1]==name
+               Break("Duplicate local batch table name")
+            ENDIF
+         NEXT
+         IF i==1
+            path:=leto_LocalTxInit(aTables[i][2],@err,.F.,.T.,.T.)
+            IF path==NIL
+               Break(err)
+            ENDIF
+            active:=.T.
+         ELSE
+            path:=leto_LocalTxAddTable(aTables[i][2])
+            IF path==NIL
+               Break("Tables must be distinct local DBFs in one directory")
+            ENDIF
+         ENDIF
+         AAdd(mappings,{name,path,0})
+      NEXT
+      FOR i:=1 TO Len(aStatements)
+         IF ValType(aStatements[i])!="A" .OR. Len(aStatements[i])!=3 .OR. ;
+            ValType(aStatements[i][1])!="C" .OR. ValType(aStatements[i][3])!="C"
+            Break("Invalid local batch statement")
+         ENDIF
+         name:=Upper(aStatements[i][3])
+         IF AScan(mappings,{|m| m[1]==name})==0
+            Break("Statement table is not enlisted")
+         ENDIF
+      NEXT
+      FOR i:=1 TO Len(mappings)
+         j:=1
+         DO WHILE Select("LB"+StrZero(j,6))!=0
+            j++
+         ENDDO
+         alias:="LB"+StrZero(j,6)
+         dbUseArea(.T.,"DBFCDX",mappings[i][2],alias,.T.,.F.)
+         area:=Select(alias)
+         IF area==0
+            Break("Cannot open local batch table")
+         ENDIF
+         AAdd(opened,area)
+         mappings[i][3]:=area
+         IF ! FLock()
+            Break("Cannot lock local batch table")
+         ENDIF
+         idx:=Left(mappings[i][2],Len(mappings[i][2])-4)+".cdx"
+         IF ! File(idx)
+            idx:=Left(mappings[i][2],Len(mappings[i][2])-4)+".CDX"
+         ENDIF
+         IF File(idx) .AND. OrdCount()==0
+            OrdListAdd(idx)
+            IF OrdCount()==0
+               Break("Cannot open local batch CDX")
+            ENDIF
+         ENDIF
+         OrdSetFocus(0)
+      NEXT
+      IF ! leto_LocalTxSeal()
+         Break("Cannot seal local batch journal")
+      ENDIF
+      t_aLocalBatch:=mappings
+      FOR i:=1 TO Len(aStatements)
+         j:=AScan(mappings,{|m| m[1]==Upper(aStatements[i][3])})
+         value:=leto_SQLExec(aStatements[i][1],aStatements[i][2],@err,NIL, ;
+                    {mappings[j][1],mappings[j][2],"DBFCDX_EXCLUSIVE"})
+         IF value==NIL
+            Break(err)
+         ENDIF
+         AAdd(results,value)
+      NEXT
+      success:=.T.
+   RECOVER USING failure
+      IF ValType(failure)=="C"
+         cError:=failure
+      ELSEIF ValType(failure)=="O"
+         cError:=failure:Description
+      ELSE
+         cError:="Local batch failed"
+      ENDIF
+   END SEQUENCE
+   IF active
+      t_aLocalBatch:=NIL
+   ENDIF
+   FOR i:=Len(opened) TO 1 STEP -1
+      BEGIN SEQUENCE
+         dbSelectArea(opened[i])
+         dbCloseArea()
+      RECOVER
+         closeFailed:=.T.
+      END SEQUENCE
+   NEXT
+   IF closeFailed
+      success:=.F.
+      cError:="Cannot close local batch areas; restart before recovery"
+   ELSEIF active
+      IF ! leto_LocalTxEnd(success,@err)
+         success:=.F.
+         cError:="Local batch outcome requires recovery: "+err
+      ENDIF
+   ENDIF
+   dbSelectArea(oldArea)
+   ErrorBlock(oldError)
+   IF success
+      aAffected:=results
+      RETURN results
+   ENDIF
+   RETURN NIL
 
 STATIC FUNCTION LQMatches(wheres,tables)
    LOCAL i

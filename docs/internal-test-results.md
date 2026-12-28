@@ -56,6 +56,14 @@ listed NTX. Both platforms passed indexed writes, duplicate-path rejection
 and interrupted recovery in both journal modes. No performance comparison
 was made for DBFNTX.
 
+## Managed local multi-DBF SQL batch — 2026-12-28
+
+Linux and Windows/Zig passed a two-table synthetic DBFCDX batch with commit,
+rollback after a failed second statement, and recovery after interruption.
+Both tables' indexed values and memo data were checked. The batch uses
+snapshots, including when the incremental option is set. The test does not
+establish performance or cover cross-directory transactions.
+
 Reproduce with `python3 tests/run_benchmark_local_journal.py` after building
 the RDD. Set `TMPDIR` to a directory on the filesystem being measured.
 

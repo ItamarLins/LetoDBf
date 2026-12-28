@@ -14,8 +14,36 @@ ENDIF
 ```
 
 Without the fifth argument, SQL writes continue to use the current LETO
-connection. Local statements do not enlist in LETO transactions or span
-multiple tables. The return value is the affected count or NIL on failure.
+connection. Local statements do not enlist in LETO transactions. The return
+value is the affected count or NIL on failure.
+
+## Atomic local SQL batches
+
+`leto_SQLExecLocalBatch()` executes a declared set of INSERT, UPDATE and
+DELETE statements against one to four local DBFCDX tables in one directory.
+The entire batch commits or rolls back together. The return value is an array
+of affected counts, or NIL with an error. For example
+
+```harbour
+aResult := leto_SQLExecLocalBatch( ;
+   { { "UPDATE ITEMS SET QTY = ? WHERE ID = ?", { 42, 1 }, "ITEMS" }, ;
+     { "INSERT INTO AUDIT (ID) VALUES (?)", { 1 }, "AUDIT" } }, ;
+   { { "ITEMS", "/data/items.dbf" }, { "AUDIT", "/data/audit.dbf" } }, ;
+   @cError, @aAffected )
+```
+
+All tables are declared and locked before the first statement. The batch
+uses a full snapshot even if incremental journaling is enabled. Structural
+CDX and same-name memo companions are included. The managed-directory contract
+applies to every table. Nested batches, DBFNTX and cross-directory batches
+are currently unsupported. An uncertain commit or failed recovery requires
+recovery before further access. The API executes a batch in one call and does
+not expose a transaction spanning separate calls.
+
+Run `python3 tests/run_sql_local_batch.py` on Linux or
+`tests/Executar-SQLLocalBatch-Windows.ps1` with Zig on Windows after building
+the RDD. The tests cover commit, rollback after a failed statement and
+interrupted recovery across two DBFs.
 
 ## Ownership and recovery
 
@@ -66,7 +94,7 @@ grows with the size of the table and its companions.
 Set `LETO_LOCAL_INCREMENTAL=1` in the application environment to opt in on
 Linux or Windows with a managed local NTFS directory.
 The default remains the full-file snapshot. The option applies only to
-managed local SQL writes using `DBFCDX_EXCLUSIVE`. LETO server traffic and
+managed single-table SQL writes using `DBFCDX_EXCLUSIVE` or `DBFNTX_EXCLUSIVE`. LETO server traffic and
 ordinary DBFCDX work areas are unchanged.
 
 The incremental path requires existing, same-name companion files. It rejects
