@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 09:54 UTC-0300  Itamar Lins
+  * source/client/leto1.c
+    + Allow a single non-colliding unique key move in a conditional
+      order when all FOR dependencies remain unchanged.
+    ! Keep navigation guarded when a FOR dependency changes.
+  * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
+    ; Verify conditional unique key navigation and document its limits.
+
 2026-12-28 09:32 UTC-0300  Itamar Lins
   * include/letocl.h, source/client/letocl.c, source/client/leto1.c
     + Track changed fields in buffered transactions. Allow navigation

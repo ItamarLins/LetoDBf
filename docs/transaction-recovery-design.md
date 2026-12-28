@@ -248,8 +248,11 @@ filter, unique flag or SET DELETED filtering. Pending appends do not
 create manual keys. Unique field orders also support navigation when
 the field has not been updated. A single changed key is supported if a
 server seek confirms that no other indexed record owns the new key.
-No appends, filters, FOR/WHILE expressions or SET DELETED are allowed
-for this unique-key merge. For a unique field order with a FOR expression,
+For a conditional unique field order, this merge also requires all
+FOR dependencies to remain unchanged. Records outside the condition
+do not participate in the collision check. No appends, filters,
+WHILE expressions or SET DELETED are allowed for this merge.
+For a unique field order with a FOR expression,
 the server index can also be used when neither the key nor any field in
 the validated FOR expression has changed. Changes to those fields remain
 guarded. The same rule supports unique key expressions validated by the

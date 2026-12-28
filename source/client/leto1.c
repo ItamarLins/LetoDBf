@@ -1219,11 +1219,10 @@ static HB_BOOL leto_TransUniqueMerge( LETOAREAP pArea )
    LETOTAGEXTRAINFO * pExtra;
    HB_ULONG ulIndex, ulChanged = 0, ulSaved;
    HB_BOOL fEof, fBof, fFound, fValid = HB_FALSE;
-   HB_U64 ullField;
+   HB_U64 ullField, ullForFields = 0;
 
    if( ! pTag || ! pTag->fUniqueKey || pTag->fCustom || ! pTag->pExtra ||
        ! pTag->uiFieldTag || pTag->uiFieldTag > 64 ||
-       ( pTag->ForExpr && *pTag->ForExpr ) ||
        ( pTag->WhileExpr && *pTag->WhileExpr ) ||
        pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ||
        hb_setGetDeleted() || ! pConnection || pConnection->uiTransAppend )
@@ -1233,14 +1232,20 @@ static HB_BOOL leto_TransUniqueMerge( LETOAREAP pArea )
        pExtra->ullUniqueRevision == pConnection->ullTransRevision )
       return pExtra->fUniqueMerge;
 
+   if( pTag->ForExpr && *pTag->ForExpr &&
+       ! leto_TransExpressionFields( pArea, pTag->ForExpr, &ullForFields ) )
+      return HB_FALSE;
    ullField = ( ( HB_U64 ) 1 << ( pTag->uiFieldTag - 1 ) );
    for( ulIndex = 0; ulIndex < pConnection->ulRecsInList; ++ulIndex )
    {
       TRANSACTLIST * pEntry = &pConnection->pTransList[ ulIndex ];
-      if( ( pEntry->hTable == pTable->hTable ||
-            ( pTable->ullTableIdentity && pEntry->ullTableIdentity == pTable->ullTableIdentity ) ) &&
-          ( pEntry->ullFieldsChanged & ullField ) )
+      if( pEntry->hTable == pTable->hTable ||
+          ( pTable->ullTableIdentity && pEntry->ullTableIdentity == pTable->ullTableIdentity ) )
       {
+         if( pEntry->ullFieldsChanged & ullForFields )
+            return HB_FALSE;
+         if( ! ( pEntry->ullFieldsChanged & ullField ) )
+            continue;
          if( ulChanged && ulChanged != pEntry->ulRecNo )
             return HB_FALSE;
          ulChanged = pEntry->ulRecNo;
@@ -1255,12 +1260,17 @@ static HB_BOOL leto_TransUniqueMerge( LETOAREAP pArea )
    fFound = pTable->fFound;
    if( LetoDbGoTo( pTable, ulChanged ) == HB_SUCCESS )
    {
-      char szKey[ LETO_MAX_KEY ];
-      PHB_ITEM pKey = hb_itemNew( leto_KeyEval( pArea, pTag ) );
-      HB_USHORT uiLen = leto_KeyToStr( pArea, szKey, pTag->cKeyType, pKey, pTag->uiKeySize );
-      if( LetoDbSeek( pTable, szKey, uiLen, HB_FALSE, HB_FALSE ) == HB_SUCCESS )
-         fValid = ! pTable->fFound || pTable->ulRecNo == ulChanged;
-      hb_itemRelease( pKey );
+      if( ! leto_TransForVisible( pArea, pTag ) )
+         fValid = HB_TRUE; /* The record is outside the conditional index. */
+      else
+      {
+         char szKey[ LETO_MAX_KEY ];
+         PHB_ITEM pKey = hb_itemNew( leto_KeyEval( pArea, pTag ) );
+         HB_USHORT uiLen = leto_KeyToStr( pArea, szKey, pTag->cKeyType, pKey, pTag->uiKeySize );
+         if( LetoDbSeek( pTable, szKey, uiLen, HB_FALSE, HB_FALSE ) == HB_SUCCESS )
+            fValid = ! pTable->fFound || pTable->ulRecNo == ulChanged;
+         hb_itemRelease( pKey );
+      }
    }
    if( LetoDbGoTo( pTable, fEof ? 0 : ulSaved ) != HB_SUCCESS )
       return HB_FALSE;

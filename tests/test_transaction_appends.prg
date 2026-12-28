@@ -454,9 +454,21 @@ PROCEDURE Main(cPort,cFlag)
          ok:=ok .AND. WB->(dbSeek(2)) .AND. WB->NOTE=="changed"
          IF ok
             WA->(dbGoto(nFirst))
+            WA->ID:=77
+            WA->(dbCommit())
+            ok:=WB->(dbSeek(77)) .AND. WB->ID==77 .AND. !WB->(dbSeek(2))
+         ENDIF
+         IF ok
+            WB->(dbGoBottom())
+            ok:=WB->ID==77
+            WB->(dbSkip(-1))
+            ok:=ok .AND. WB->ID==3
+         ENDIF
+         IF ok
+            WA->(dbGoto(nFirst))
             WA->VAL:=10
             WA->(dbCommit())
-            ok:=RejectedIndex({|| WB->(dbSeek(2))})
+            ok:=RejectedIndex({|| WB->(dbSeek(77))})
          ENDIF
          leto_Rollback(.F.)
          WA->(dbGoto(nFirst))
