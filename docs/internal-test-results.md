@@ -239,3 +239,25 @@ then run `tests/Executar-Integrated-Windows.ps1` in PowerShell.
 The runner retries temporary directory cleanup when Windows retains an
 executable handle. An initial cleanup failure was resolved on the passing
 repeat. See `tests/Integrated-Windows-report.txt`.
+
+## Connection options integration — 2026-12-28
+
+Linux and Windows/Zig builds of the client and server passed. On isolated
+TLS servers, the navigation test and the four-thread DBFCDX comparison
+passed with open-bag, bottom-prefetch and exists/use options both off and
+on. The exists/use test passed with the options enabled. The JOIN
+transaction test also passed with the options enabled on both platforms.
+The Linux JOIN cursor test passed as well.
+
+These were functional checks with synthetic data. No throughput gain was
+measured. All three options remain off by default. In particular, exists/use
+can hold a shared table open until the next request, and bottom-prefetch
+can miss an append from another process during its short cache window.
+
+## Transactional conditional CDX orders — 2026-12-28
+
+The pending-append test passed on Linux and Windows/Zig with TLS on isolated
+servers. It checks conditional navigation, seeking, and a pending key
+leaving and re-entering the FOR condition. Unique and custom orders remain
+guarded while changes are pending. This check does not establish full
+transactional visibility for every index type.

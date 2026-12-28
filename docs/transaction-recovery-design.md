@@ -103,7 +103,10 @@ aplicação e não são verificadas automaticamente.
 
 Macros e referências a outras áreas permanecem sem suporte. Outras páginas
 UTF-8 e comparadores personalizados precisam de testes próprios. Ordens
-condicionais, únicas ou customizadas permanecem limitadas. Quando há
+condicionais podem usar a expressão FOR quando ela passa pela mesma
+validação de expressões determinísticas da chave. A condição é avaliada
+na imagem pendente antes de incluir a chave na navegação. Ordens únicas,
+customizadas, com WHILE ou com FOR não validável permanecem limitadas. Quando há
 alterações pendentes, a navegação por uma ordem sem suporte gera erro
 `EG_UNSUPPORTED` para evitar resultados incompletos. Não se deve
 presumir isolamento completo nesses casos. Para executar as suítes com
@@ -227,9 +230,9 @@ DBF, memo e índices, além de testar suas operações reais.
 
 ## CDX order guard validation
 
-The pending-append test verifies that navigation on conditional, unique
-and custom CDX orders is rejected while transaction updates are pending. The TLS test
-passed. These orders remain unsupported for pending transaction navigation.
+The pending-append test covers conditional CDX navigation and changes to
+FOR membership. Unique and custom CDX orders remain rejected during
+pending transaction navigation.
 
 ## Windows recovery ownership validation
 

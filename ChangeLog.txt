@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 07:48 UTC-0300  Itamar Lins
+  * include/letocl.h, source/client/leto1.c, source/client/letocl.c
+    + Support deterministic FOR conditions in transactional index navigation.
+      Evaluate membership on pending record images. Keep unique, custom and
+      unsupported expressions guarded.
+  * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
+    ; Cover conditional key changes and document the remaining restrictions.
+
 2026-12-28 07:37 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Fix disconnect log formatting (Pritpal Bedi, PR #5).
