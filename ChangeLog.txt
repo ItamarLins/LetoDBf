@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 09:03 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg
+    + Support editable local DBFCDX JOIN cursors with explicit managed
+      sources. Commit staged changes through the local recovery journal
+      after locking all tables and validating record images and structures.
+    ; Keep missing outer records and join keys protected.
+  * docs/left-join-cursors.md, tests/test_sql_local_left_edit.prg
+    ; Document managed local sources and verify indexed updates and
+      concurrent-change detection using synthetic data on Linux.
+
 2026-12-28 08:37 UTC-0300  Itamar Lins
   * tests/benchmark_local_journal.prg, tests/run_benchmark_local_mass.py
     + Add a bounded synthetic bulk-update journal comparison.

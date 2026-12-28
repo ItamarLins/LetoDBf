@@ -1739,40 +1739,42 @@ STATIC FUNCTION LQMatches(wheres,tables)
    NEXT
    RETURN .T.
 
-STATIC FUNCTION LQCheckValue(field,value)
-   LOCAL typ:=FieldType(field), vtype:=ValType(value), width, dec, text
+STATIC FUNCTION LQCheckValue(field,value,structure)
+   LOCAL spec:=IIF(ValType(structure)=="A",structure[field],NIL)
+   LOCAL typ:=IIF(spec==NIL,FieldType(field),spec[2]), vtype:=ValType(value), width, dec, text
+   LOCAL name:=IIF(spec==NIL,FieldName(field),spec[1])
    DO CASE
    CASE typ=="C" .OR. typ=="M" .OR. typ=="V"
       IF !(vtype=="C" .OR. vtype=="M")
-         Break("Expected character value for "+FieldName(field))
+         Break("Expected character value for "+name)
       ENDIF
-      IF typ=="C" .AND. Len(value)>FieldLen(field)
-         Break("Character value too long for "+FieldName(field))
+      IF typ=="C" .AND. Len(value)>IIF(spec==NIL,FieldLen(field),spec[3])
+         Break("Character value too long for "+name)
       ENDIF
    CASE typ=="N" .OR. typ=="F"
       IF vtype!="N"
-         Break("Expected numeric value for "+FieldName(field))
+         Break("Expected numeric value for "+name)
       ENDIF
-      width:=FieldLen(field)
-      dec:=FieldDec(field)
+      width:=IIF(spec==NIL,FieldLen(field),spec[3])
+      dec:=IIF(spec==NIL,FieldDec(field),spec[4])
       text:=Str(value,width,dec)
       IF "*" $ text
-         Break("Numeric value too wide for "+FieldName(field))
+         Break("Numeric value too wide for "+name)
       ENDIF
    CASE typ=="D"
       IF vtype!="D"
-         Break("Expected date value for "+FieldName(field))
+         Break("Expected date value for "+name)
       ENDIF
    CASE typ=="L"
       IF vtype!="L"
-         Break("Expected logical value for "+FieldName(field))
+         Break("Expected logical value for "+name)
       ENDIF
    CASE typ=="T" .OR. typ=="@"
       IF vtype!="T"
-         Break("Expected timestamp value for "+FieldName(field))
+         Break("Expected timestamp value for "+name)
       ENDIF
    OTHERWISE
-      Break("Unsupported field type for "+FieldName(field))
+      Break("Unsupported field type for "+name)
    ENDCASE
    RETURN NIL
 
@@ -1884,15 +1886,45 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
 STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,lForUpdate,labels,joined)
    LOCAL opened:={}, used:={}, rows:={}, fields:={}, mapping:={}, areas:={}
    LOCAL names:={}, identities:={}, identity, stats:={0,0,0,0}, i,j,t, writable:=lForUpdate, err, result, token:=NIL
-   LOCAL outer:=.F., protected:={=>}, operand
+   LOCAL outer:=.F., protected:={=>}, operand, localSources:={}, structures:={}, localMode:=.F., normalized:={}, s
+   /* Local writes require explicit managed paths for every source. */
+   IF lForUpdate .AND. ValType(sources)=="A"
+      FOR EACH s IN sources
+         IF ValType(s)=="A" .AND. Len(s)==3 .AND. s[3]=="DBFCDX_EXCLUSIVE"
+            localMode:=.T.
+         ENDIF
+      NEXT
+      IF localMode
+         FOR EACH s IN sources
+            IF ValType(s)!="A" .OR. Len(s)!=3 .OR. s[3]!="DBFCDX_EXCLUSIVE"
+               Break("Managed local JOIN requires DBFCDX_EXCLUSIVE for every source")
+            ENDIF
+            IF ValType(s[2])!="C" .OR. !(Left(s[2],1)=="/" .OR. SubStr(s[2],2,2)==":"+Chr(92) .OR. SubStr(s[2],2,2)==":/")
+               Break("Managed local JOIN requires absolute paths")
+            ENDIF
+            AAdd(normalized,{s[1],s[2],"DBFCDX"})
+         NEXT
+      ENDIF
+   ENDIF
    BEGIN SEQUENCE
       FOR i:=1 TO Len(tables)
-         LQOpen(tables[i],sources,opened,lForUpdate,joined,used)
+         LQOpen(tables[i],IIF(localMode,normalized,sources),opened,lForUpdate .AND. !localMode,joined,used)
          t:=tables[i]
          dbSelectArea(t[3])
          identity:=NIL
          AAdd(areas,{t[3],Alias(),identity})
-         IF RddName()!="LETO" .OR. !leto_SQLSameConnection(tables[1][3],t[3])
+         IF localMode
+            IF RddName()!="DBFCDX"
+               Break("Managed local JOIN requires DBFCDX")
+            ENDIF
+            FOR EACH s IN normalized
+               IF Upper(s[1])==t[1]
+                  AAdd(localSources,{t[1],s[2],"DBFCDX_EXCLUSIVE"})
+                  EXIT
+               ENDIF
+            NEXT
+            AAdd(structures,dbStruct())
+         ELSEIF RddName()!="LETO" .OR. !leto_SQLSameConnection(tables[1][3],t[3])
             writable:=.F.
          ELSEIF leto_InTransaction() .AND. !joined
             Break("Unexpected active LETO transaction")
@@ -1908,6 +1940,9 @@ STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,l
             ENDIF
          ENDIF
       NEXT
+      IF localMode .AND. Len(localSources)>4
+         Break("Managed local JOIN supports at most four tables")
+      ENDIF
       IF lForUpdate .AND. !writable
          Break("FOR UPDATE requires distinct tables on one LETO connection with table identity support")
       ENDIF
@@ -1950,6 +1985,15 @@ STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,l
          token:=leto_SQLTransactionToken(areas[1][1])
       ENDIF
       result:={areas[1][1],areas[1][2],mapping,fields,rows,NIL,NIL,NIL,{areas,{=>},writable,joined,token}}
+      IF localMode
+         AAdd(result[9],localSources)
+         AAdd(result[9],structures)
+         FOR i:=Len(opened) TO 1 STEP -1
+            dbSelectArea(opened[i])
+            dbCloseArea()
+         NEXT
+         opened:={}
+      ENDIF
    RECOVER USING err
       FOR i:=Len(opened) TO 1 STEP -1
          dbSelectArea(opened[i])
@@ -1959,5 +2003,5 @@ STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,l
    END SEQUENCE
    RETURN result
 
-FUNCTION leto_SQLCursorCheckValue(field,value)
-   RETURN LQCheckValue(field,value)
+FUNCTION leto_SQLCursorCheckValue(field,value,structure)
+   RETURN LQCheckValue(field,value,structure)
