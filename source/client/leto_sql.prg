@@ -6,6 +6,8 @@
 REQUEST DBFCDX
 REQUEST DBFNTX
 THREAD STATIC t_aLocalBatch
+THREAD STATIC t_aLocalSession
+THREAD STATIC t_lLocalRollback
 
 FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
    LOCAL s := { {}, 1 }, aTables := {}, aSelect := {}, aJoins := {}, aWhere := {}, aOrder := {}
@@ -16,6 +18,9 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
    cError := ""
    aStats := aExecution
    BEGIN SEQUENCE
+      IF t_aLocalSession!=NIL .AND. t_lLocalRollback
+         Break("Local transaction is rollback-only")
+      ENDIF
       IF ! HB_ISSTRING(cSql) .OR. Len(cSql) > 65536
          Break("Invalid SQL text")
       ENDIF
@@ -72,6 +77,9 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
    dbSelectArea(nOld)
    ErrorBlock(bOld)
    IF ! lOk
+      IF t_aLocalSession!=NIL
+         t_lLocalRollback:=.T.
+      ENDIF
       RETURN NIL
    ENDIF
    FOR n:=1 TO Len(aRows)
@@ -459,6 +467,32 @@ STATIC FUNCTION LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,lForUpdate,aLabel
 
 STATIC FUNCTION LQOpen(t,aSources,aOpen,lWritable,lRetain,aUsed,lInsert)
    LOCAL file:=Lower(t[1])+".dbf", driver:="DBFCDX", i, alias, k:=1, found:=.F., nArea
+   IF t_aLocalSession!=NIL
+      IF ValType(aSources)!="A"
+         Break("A local transaction requires explicit enlisted sources")
+      ENDIF
+      FOR i:=1 TO Len(aSources)
+         IF ValType(aSources[i])=="A" .AND. Len(aSources[i])>=2 .AND. Upper(aSources[i][1])==t[1]
+            FOR k:=1 TO Len(t_aLocalBatch)
+               IF t_aLocalBatch[k][1]==t[1] .AND. ;
+                  (t_aLocalBatch[k][2]==aSources[i][2] .OR. t_aLocalBatch[k][6]==aSources[i][2]) .AND. ;
+                  (Len(aSources[i])==2 .OR. aSources[i][3]==t_aLocalBatch[k][4] .OR. ;
+                   aSources[i][3]==t_aLocalBatch[k][5])
+                  IF AScan(aUsed,t_aLocalBatch[k][3])>0
+                     Break("Self joins require separate work areas")
+                  ENDIF
+                  t[3]:=t_aLocalBatch[k][3]
+                  AAdd(aUsed,t[3])
+                  dbSelectArea(t[3])
+                  OrdSetFocus(0)
+                  RETURN NIL
+               ENDIF
+            NEXT
+            EXIT
+         ENDIF
+      NEXT
+      Break("Source is not enlisted in the local transaction")
+   ENDIF
    IF ValType(aSources)=="C"
       IF Left(aSources,2)=="//"
          driver:="LETO"
@@ -1039,9 +1073,9 @@ STATIC FUNCTION LQAggregateFinish(plan,orders,having,visible)
 
 /* Emit unmatched right rows after the corresponding left-prefix scan.
  * Earlier outer joins are completed first, so chained joins see their rows. */
-STATIC FUNCTION LQExecute(tables,sel,joins,wheres,orders,rows,stats,aggregate)
+STATIC FUNCTION LQExecute(tables,sel,joins,wheres,orders,rows,stats,aggregate,lCapture)
    LOCAL i,j,t,oldNull
-   LQWalk(1,tables,sel,joins,wheres,orders,rows,stats,.F.,aggregate)
+   LQWalk(1,tables,sel,joins,wheres,orders,rows,stats,lCapture==.T.,aggregate)
    FOR i:=2 TO Len(tables)
       IF ASCan({"RIGHT","FULL"},joins[i-1][4])==0
          LOOP
@@ -1057,7 +1091,7 @@ STATIC FUNCTION LQExecute(tables,sel,joins,wheres,orders,rows,stats,aggregate)
       dbGoTop()
       DO WHILE !Eof()
          IF !Deleted() .AND. !hb_HHasKey(t[9],RecNo())
-            LQWalk(i+1,tables,sel,joins,wheres,orders,rows,stats,.F.,aggregate)
+            LQWalk(i+1,tables,sel,joins,wheres,orders,rows,stats,lCapture==.T.,aggregate)
          ENDIF
          dbSelectArea(t[3])
          dbSkip()
@@ -1256,6 +1290,9 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
    cError:=""
    nAffected:=0
    BEGIN SEQUENCE
+      IF t_aLocalSession!=NIL .AND. t_lLocalRollback
+         Break("Local transaction is rollback-only")
+      ENDIF
       IF ! HB_ISSTRING(cSql) .OR. Len(cSql)>65536
          Break("Invalid SQL text")
       ENDIF
@@ -1298,7 +1335,8 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
             Break("The local batch accepts only enlisted local tables")
          ENDIF
          FOR i:=1 TO Len(t_aLocalBatch)
-            IF Upper(aLocal[1])==t_aLocalBatch[i][1] .AND. aLocal[2]==t_aLocalBatch[i][2] .AND. ;
+            IF Upper(aLocal[1])==t_aLocalBatch[i][1] .AND. ;
+               (aLocal[2]==t_aLocalBatch[i][2] .OR. aLocal[2]==t_aLocalBatch[i][6]) .AND. ;
                localDriver==t_aLocalBatch[i][4] .AND. Len(aLocal)==3
                batchArea:=t_aLocalBatch[i][3]
                EXIT
@@ -1579,154 +1617,220 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
    ELSEIF success
       nAffected:=count
    ENDIF
+   IF t_aLocalSession!=NIL .AND. !success
+      t_lLocalRollback:=.T.
+      nAffected:=NIL
+   ENDIF
    dbSelectArea(oldArea)
    ErrorBlock(oldError)
    RETURN iif(success,count,NIL)
 
-/* Execute a bounded set of local DBFCDX statements atomically.
- * Tables and statements must be declared before the first write. */
-FUNCTION leto_SQLExecLocalBatch(aStatements,aTables,cError,aAffected)
-   LOCAL oldArea:=Select(), oldError:=ErrorBlock({|e| Break(e)})
-   LOCAL opened:={}, mappings:={}, results:={}, active:=.F., success:=.F.
-   LOCAL i, j, name, path, err, area, alias, idx, value, failure, closeFailed:=.F.
-   LOCAL driver, mode, ext
+/* Begin a thread-owned managed transaction across SQL calls. All tables
+ * must be declared and locked before any statement is executed. */
+FUNCTION leto_SQLLocalBegin(aTables,cError)
+   LOCAL aMappings:={}, aOpened:={}, nOldArea:=Select(), bError:=ErrorBlock({|xError| Break(xError)})
+   LOCAL nIndex,nOther,nArea,cName,cPath,cMode,cDriver,cExt,cIndex,cAlias,cDetail,xError
+   LOCAL lActive:=.F., lSuccess:=.F.
    cError:=""
-   aAffected:=NIL
+   IF t_aLocalBatch!=NIL
+      cError:="Nested local transactions are unsupported"
+      ErrorBlock(bError)
+      RETURN .F.
+   ENDIF
    BEGIN SEQUENCE
-      IF t_aLocalBatch!=NIL
-         Break("Nested local batches are unsupported")
+      IF leto_ConnectionInTransaction()
+         Break("Local transactions cannot join a LETO transaction")
       ENDIF
-      IF ValType(aTables)!="A" .OR. Len(aTables)<1 .OR. Len(aTables)>4 .OR. ;
-         ValType(aStatements)!="A" .OR. Len(aStatements)==0
-         Break("A local batch requires one to four tables and at least one statement")
+      IF ValType(aTables)!="A" .OR. Len(aTables)<1 .OR. Len(aTables)>4
+         Break("A local transaction requires one to four tables")
       ENDIF
-      FOR i:=1 TO Len(aTables)
-         IF ValType(aTables[i])!="A" .OR. !(Len(aTables[i])==2 .OR. Len(aTables[i])==3) .OR. ;
-            ValType(aTables[i][1])!="C" .OR. ValType(aTables[i][2])!="C"
-            Break("Invalid local batch table mapping")
+      FOR nIndex:=1 TO Len(aTables)
+         IF ValType(aTables[nIndex])!="A" .OR. !(Len(aTables[nIndex])==2 .OR. Len(aTables[nIndex])==3) .OR. ;
+            ValType(aTables[nIndex][1])!="C" .OR. ValType(aTables[nIndex][2])!="C"
+            Break("Invalid local table mapping")
          ENDIF
-         mode:="DBFCDX_EXCLUSIVE"
-         IF Len(aTables[i])==3
-            mode:=aTables[i][3]
+         cName:=Upper(aTables[nIndex][1])
+         cMode:=IIF(Len(aTables[nIndex])==3,aTables[nIndex][3],"DBFCDX_EXCLUSIVE")
+         IF Empty(cName) .OR. AScan(aMappings,{|aMapping| aMapping[1]==cName})>0
+            Break("Empty or duplicate local table name")
          ENDIF
          DO CASE
-         CASE mode=="DBFCDX_EXCLUSIVE"
-            driver:="DBFCDX"
-         CASE mode=="DBFNTX_EXCLUSIVE"
-            driver:="DBFNTX"
+         CASE cMode=="DBFCDX_EXCLUSIVE"
+            cDriver:="DBFCDX"
+         CASE cMode=="DBFNTX_EXCLUSIVE"
+            cDriver:="DBFNTX"
          OTHERWISE
-            Break("Invalid local batch driver")
+            Break("Invalid local table driver")
          ENDCASE
-         name:=Upper(aTables[i][1])
-         IF Empty(name)
-            Break("Empty local batch table name")
-         ENDIF
-         FOR j:=1 TO Len(mappings)
-            IF mappings[j][1]==name
-               Break("Duplicate local batch table name")
+         IF nIndex==1
+            cPath:=leto_LocalTxInit(aTables[nIndex][2],@cDetail,.F.,.T.,.T.)
+            IF cPath==NIL
+               Break(cDetail)
             ENDIF
-         NEXT
-         IF i==1
-            path:=leto_LocalTxInit(aTables[i][2],@err,.F.,.T.,.T.)
-            IF path==NIL
-               Break(err)
-            ENDIF
-            active:=.T.
+            lActive:=.T.
          ELSE
-            path:=leto_LocalTxAddTable(aTables[i][2])
-            IF path==NIL
+            cPath:=leto_LocalTxAddTable(aTables[nIndex][2])
+            IF cPath==NIL
                Break("Tables must be distinct local DBFs in one directory")
             ENDIF
          ENDIF
-         AAdd(mappings,{name,path,0,driver,mode})
+         AAdd(aMappings,{cName,cPath,0,cDriver,cMode,aTables[nIndex][2]})
       NEXT
-      FOR i:=1 TO Len(aStatements)
-         IF ValType(aStatements[i])!="A" .OR. Len(aStatements[i])!=3 .OR. ;
-            ValType(aStatements[i][1])!="C" .OR. ValType(aStatements[i][3])!="C"
-            Break("Invalid local batch statement")
-         ENDIF
-         name:=Upper(aStatements[i][3])
-         IF AScan(mappings,{|m| m[1]==name})==0
-            Break("Statement table is not enlisted")
-         ENDIF
-      NEXT
-      FOR i:=1 TO Len(mappings)
-         j:=1
-         DO WHILE Select("LB"+StrZero(j,6))!=0
-            j++
+      FOR nIndex:=1 TO Len(aMappings)
+         nOther:=1
+         DO WHILE Select("LT"+StrZero(nOther,6))!=0
+            nOther++
          ENDDO
-         alias:="LB"+StrZero(j,6)
-         dbUseArea(.T.,mappings[i][4],leto_LocalTxPath(mappings[i][2]),alias,.T.,.F.)
-         area:=Select(alias)
-         IF area==0
-            Break("Cannot open local batch table")
+         cAlias:="LT"+StrZero(nOther,6)
+         dbUseArea(.T.,aMappings[nIndex][4],leto_LocalTxPath(aMappings[nIndex][2]),cAlias,.T.,.F.)
+         nArea:=Select(cAlias)
+         IF nArea==0
+            Break("Cannot open local transaction table")
          ENDIF
-         AAdd(opened,area)
-         mappings[i][3]:=area
-         IF ! FLock()
-            Break("Cannot lock local batch table")
+         AAdd(aOpened,nArea)
+         aMappings[nIndex][3]:=nArea
+         IF !FLock()
+            Break("Cannot lock local transaction table")
          ENDIF
-         ext:=iif(mappings[i][4]=="DBFNTX",".ntx",".cdx")
-         idx:=Left(mappings[i][2],Len(mappings[i][2])-4)+ext
-         IF ! File(idx)
-            idx:=Left(mappings[i][2],Len(mappings[i][2])-4)+".CDX"
+         cExt:=IIF(aMappings[nIndex][4]=="DBFNTX",".ntx",".cdx")
+         cIndex:=Left(aMappings[nIndex][2],Len(aMappings[nIndex][2])-4)+cExt
+         IF !File(cIndex)
+            cIndex:=Left(aMappings[nIndex][2],Len(aMappings[nIndex][2])-4)+".CDX"
          ENDIF
-         IF File(idx) .AND. OrdCount()==0
-            OrdListAdd(leto_LocalTxPath(idx))
+         IF File(cIndex) .AND. OrdCount()==0
+            OrdListAdd(leto_LocalTxPath(cIndex))
             IF OrdCount()==0
-            Break("Cannot open local batch index")
+               Break("Cannot open local transaction index")
             ENDIF
          ENDIF
          OrdSetFocus(0)
       NEXT
-      IF ! leto_LocalTxSeal()
-         Break("Cannot seal local batch journal")
+      IF !leto_LocalTxSeal()
+         Break("Cannot seal local transaction journal")
       ENDIF
-      t_aLocalBatch:=mappings
-      FOR i:=1 TO Len(aStatements)
-         j:=AScan(mappings,{|m| m[1]==Upper(aStatements[i][3])})
-         value:=leto_SQLExec(aStatements[i][1],aStatements[i][2],@err,NIL, ;
-                    {mappings[j][1],mappings[j][2],mappings[j][5]})
-         IF value==NIL
-            Break(err)
-         ENDIF
-         AAdd(results,value)
-      NEXT
-      success:=.T.
-   RECOVER USING failure
-      IF ValType(failure)=="C"
-         cError:=failure
-      ELSEIF ValType(failure)=="O"
-         cError:=failure:Description
-      ELSE
-         cError:="Local batch failed"
+      lSuccess:=.T.
+   RECOVER USING xError
+      cError:=IIF(ValType(xError)=="C",xError,"Cannot begin local transaction")
+      IF ValType(xError)=="O"
+         cError:=xError:Description
       ENDIF
    END SEQUENCE
-   IF active
-      t_aLocalBatch:=NIL
-   ENDIF
-   FOR i:=Len(opened) TO 1 STEP -1
-      BEGIN SEQUENCE
-         dbSelectArea(opened[i])
-         dbCloseArea()
-      RECOVER
-         closeFailed:=.T.
-      END SEQUENCE
-   NEXT
-   IF closeFailed
-      success:=.F.
-      cError:="Cannot close local batch areas; restart before recovery"
-   ELSEIF active
-      IF ! leto_LocalTxEnd(success,@err)
-         success:=.F.
-         cError:="Local batch outcome requires recovery: "+err
+   IF lSuccess
+      t_aLocalBatch:=aMappings
+      t_aLocalSession:={aOpened,nOldArea}
+      t_lLocalRollback:=.F.
+   ELSEIF lActive
+      LQLocalClose(aOpened,.F.,@cDetail)
+      IF !Empty(cDetail)
+         cError+="; "+cDetail
       ENDIF
    ENDIF
-   dbSelectArea(oldArea)
-   ErrorBlock(oldError)
-   IF success
-      aAffected:=results
-      RETURN results
+   dbSelectArea(nOldArea)
+   ErrorBlock(bError)
+   RETURN lSuccess
+
+/* Close RDD handles before releasing or restoring the journal. */
+STATIC FUNCTION LQLocalClose(aOpened,lCommit,cError)
+   LOCAL nIndex,lClosed:=.T.,cDetail
+   cError:=""
+   FOR nIndex:=Len(aOpened) TO 1 STEP -1
+      BEGIN SEQUENCE
+         dbSelectArea(aOpened[nIndex])
+         dbCloseArea()
+      RECOVER
+         lClosed:=.F.
+      END SEQUENCE
+   NEXT
+   IF !lClosed
+      cError:="Cannot close local areas; restart before recovery"
+      RETURN .F.
+   ENDIF
+   IF !leto_LocalTxEnd(lCommit,@cDetail)
+      cError:="Local transaction outcome requires recovery: "+cDetail
+      RETURN .F.
+   ENDIF
+   RETURN .T.
+
+FUNCTION leto_SQLLocalCommit(cError)
+   RETURN LQLocalFinish(.T.,@cError)
+
+FUNCTION leto_SQLLocalRollback(cError)
+   RETURN LQLocalFinish(.F.,@cError)
+
+STATIC FUNCTION LQLocalFinish(lCommit,cError)
+   LOCAL aSession:=t_aLocalSession, lRollbackOnly:=t_lLocalRollback, lSuccess
+   LOCAL bError:=ErrorBlock({|xError| Break(xError)})
+   cError:=""
+   IF aSession==NIL
+      cError:="No local transaction is active on this thread"
+      ErrorBlock(bError)
+      RETURN .F.
+   ENDIF
+   t_aLocalSession:=NIL
+   t_aLocalBatch:=NIL
+   t_lLocalRollback:=.F.
+   lSuccess:=LQLocalClose(aSession[1],lCommit .AND. !lRollbackOnly,@cError)
+   IF lCommit .AND. lRollbackOnly .AND. lSuccess
+      cError:="Local transaction was rolled back after a failed statement"
+      lSuccess:=.F.
+   ENDIF
+   dbSelectArea(aSession[2])
+   ErrorBlock(bError)
+   RETURN lSuccess
+
+/* Execute a bounded set of local statements using the same managed session. */
+FUNCTION leto_SQLExecLocalBatch(aStatements,aTables,cError,aAffected)
+   LOCAL aResults:={}, nIndex,nTable,nResult,cDetail,xError,lSuccess:=.F.
+   LOCAL bError:=ErrorBlock({|xFailure| Break(xFailure)})
+   cError:=""
+   aAffected:=NIL
+   IF ValType(aStatements)!="A" .OR. Len(aStatements)==0
+      cError:="A local batch requires at least one statement"
+      ErrorBlock(bError)
+      RETURN NIL
+   ENDIF
+   IF !leto_SQLLocalBegin(aTables,@cError)
+      ErrorBlock(bError)
+      RETURN NIL
+   ENDIF
+   BEGIN SEQUENCE
+      FOR nIndex:=1 TO Len(aStatements)
+         IF ValType(aStatements[nIndex])!="A" .OR. Len(aStatements[nIndex])!=3 .OR. ;
+            ValType(aStatements[nIndex][1])!="C" .OR. ValType(aStatements[nIndex][3])!="C"
+            Break("Invalid local batch statement")
+         ENDIF
+         nTable:=AScan(t_aLocalBatch,{|aMapping| aMapping[1]==Upper(aStatements[nIndex][3])})
+         IF nTable==0
+            Break("Statement table is not enlisted")
+         ENDIF
+         nResult:=leto_SQLExec(aStatements[nIndex][1],aStatements[nIndex][2],@cDetail,NIL, ;
+                     {t_aLocalBatch[nTable][1],t_aLocalBatch[nTable][2],t_aLocalBatch[nTable][5]})
+         IF nResult==NIL
+            Break(cDetail)
+         ENDIF
+         AAdd(aResults,nResult)
+      NEXT
+      lSuccess:=.T.
+   RECOVER USING xError
+      cError:=IIF(ValType(xError)=="C",xError,"Local batch failed")
+      IF ValType(xError)=="O"
+         cError:=xError:Description
+      ENDIF
+   END SEQUENCE
+   IF lSuccess
+      lSuccess:=leto_SQLLocalCommit(@cDetail)
+   ELSE
+      IF !leto_SQLLocalRollback(@cDetail)
+         cError+="; "+cDetail
+      ENDIF
+   ENDIF
+   IF !lSuccess .AND. !Empty(cDetail)
+      cError:=cDetail
+   ENDIF
+   ErrorBlock(bError)
+   IF lSuccess
+      aAffected:=aResults
+      RETURN aResults
    ENDIF
    RETURN NIL
 
@@ -1789,6 +1893,9 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
    LOCAL i, j, values, keys, area, seen := {}, bytes := 0, value, lForUpdate:=.F., labels:={}, joined
    cError := ""
    BEGIN SEQUENCE
+      IF t_aLocalSession!=NIL
+         Break("Close the local transaction before opening a SQL cursor")
+      ENDIF
       IF ! HB_ISSTRING(cSql) .OR. Len(cSql)>65536
          Break("Invalid SQL text")
       ENDIF
@@ -1802,11 +1909,6 @@ FUNCTION leto_SQLCursorPlan( cSql, aSources, cError )
       ENDIF
       s[1]:=LQTokens(cSql)
       LQParse(s,projection,tables,joins,wheres,orders,@lForUpdate,labels)
-      FOR i:=1 TO Len(joins)
-         IF joins[i][4]!="INNER" .AND. joins[i][4]!="LEFT"
-            Break("RIGHT and FULL joins are available through SQLQuery only")
-         ENDIF
-      NEXT
       IF Len(tables)>1
          result:=LQJoinCursorPlan(tables,projection,joins,wheres,orders,aSources,lForUpdate,labels,joined)
       ELSE
@@ -1949,7 +2051,7 @@ STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,l
       projection:=LQResolveSelect(projection,tables)
       LQResolveConditions(joins,wheres,tables)
       FOR i:=1 TO Len(joins)
-         IF joins[i][4]=="LEFT"
+         IF joins[i][4]!="INNER"
             outer:=.T.
          ENDIF
          FOR EACH operand IN {joins[i][1],joins[i][3]}
@@ -1973,7 +2075,7 @@ STATIC FUNCTION LQJoinCursorPlan(tables,projection,joins,wheres,orders,sources,l
          AAdd(mapping,{t[2],t[3],outer .AND. ;
             hb_HHasKey(protected,hb_ntos(t[2])+":"+hb_ntos(t[3]))})
       NEXT
-      LQWalk(1,tables,projection,joins,wheres,orders,rows,stats,.T.)
+      LQExecute(tables,projection,joins,wheres,orders,rows,stats,NIL,.T.)
       IF Len(orders)>0
          ASort(rows,,,{|a,b| LQLess(a[2],b[2],orders)})
       ENDIF

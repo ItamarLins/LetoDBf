@@ -1,6 +1,6 @@
-# Editable LEFT JOIN cursors
+# Editable outer JOIN cursors
 
-Use `leto_SQLCursor()` with `FOR UPDATE` on a LEFT JOIN to stage changes
+Use `leto_SQLCursor()` with `FOR UPDATE` on a LEFT, RIGHT or FULL JOIN to stage changes
 to existing records on a single LETO connection.
 
 ```harbour
@@ -16,9 +16,9 @@ IF cAlias != NIL
 ENDIF
 ```
 
-A missing right-side record is exposed as NIL. Writes to that side are
+A missing record on either side is exposed as NIL. Writes to that side are
 rejected; the cursor does not insert a matching record. JOIN key fields
-are protected for LEFT JOIN cursors. Change keys in the source table and
+are protected for outer JOIN cursors. Change keys in the source table and
 reopen the cursor to obtain a new result.
 
 Changes are staged until `leto_SQLCursorCommit()`. The existing JOIN
@@ -48,5 +48,6 @@ through the managed local recovery journal. Other open handles can prevent
 exclusive access. A conflict leaves the staged changes in the cursor;
 roll back and reopen it to obtain a fresh snapshot. Missing outer rows
 and join keys remain protected. Ordinary local mappings without
-`DBFCDX_EXCLUSIVE` remain read-only. Use `leto_SQLQuery()` for RIGHT and
-FULL JOIN results.
+`DBFCDX_EXCLUSIVE` remain read-only. RIGHT and FULL JOIN use the same
+snapshot, locking and commit rules. Unmatched rows cannot create records
+on the missing side.

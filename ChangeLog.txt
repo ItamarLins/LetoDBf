@@ -3,6 +3,21 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 09:13 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Support editable RIGHT and FULL JOIN cursors using the existing
+      transactional update path. Protect missing records and join keys.
+    + Add thread-owned local SQL transactions across calls with explicit
+      begin, commit and rollback. Mark failed statements rollback-only.
+    ; Reuse the managed transaction path for local SQL batches and allow
+      queries to read enlisted changes.
+  * docs/left-join-cursors.md, docs/local-dbfcdx-transactions.md,
+    tests/test_sql_outer_cursor.prg, tests/test_sql_local_session.prg
+    ; Document the APIs and verify outer cursor edits, local commits and
+      rollback on Linux. Existing CDX, NTX and mixed batch tests passed.
+  * AGENTS.md
+    ; Record descriptive Harbour variable naming conventions.
+
 2026-12-28 09:03 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/leto_sqlcursor.prg
     + Support editable local DBFCDX JOIN cursors with explicit managed
