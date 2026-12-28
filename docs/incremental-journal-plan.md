@@ -127,6 +127,12 @@ disabled, and directory exclusion. The default snapshot path remains available.
 writes, interrupted recovery and directory exclusion. Windows validation used
 the Zig toolchain and `tests/Executar-SQLIncremental-Windows.ps1`.
 The snapshot remains the default. Production rollout is an explicit choice.
+The bounded Linux and Windows comparisons are recorded in
+`internal-test-results.md`. Both showed lower median elapsed time for the
+incremental mode on a single-row update. Retain the snapshot default until
+representative workloads justify changing it. Incremental mode rejects
+unsupported file operations; select snapshot mode before starting a write
+that requires those operations.
 
 - Validate Linux and Windows with the supported DBF formats and access modes.
   Compare bytes journaled and elapsed time for small updates on a large file.

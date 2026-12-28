@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 00:59 UTC-0300  Itamar Lins
+  * tests/Executar-Benchmark-Journal-Windows.ps1,
+    docs/internal-test-results.md, docs/incremental-journal-plan.md
+    + Add the bounded Windows/Zig local SQL journal comparison.
+    ; Record the 3513 ms snapshot and 3099 ms incremental medians on NTFS.
+      Keep snapshots as the default pending representative workloads.
+
 2026-12-28 00:52 UTC-0300  Itamar Lins
   * tests/benchmark_local_journal.prg, tests/run_benchmark_local_journal.py,
     docs/internal-test-results.md

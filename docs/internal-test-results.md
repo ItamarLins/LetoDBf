@@ -33,6 +33,20 @@ Journal sizes are sampled peaks, including snapshot companion files.
 The result includes SQL scanning and does not predict performance on
 other storage, workloads or Windows.
 
+## Local SQL journal comparison — local-windows-01, 2026-12-28
+
+| Measurement | Snapshot | Incremental |
+| --- | ---: | ---: |
+| SQL time, three runs | 3513 / 3418 / 3527 ms | 3512 / 3099 / 3059 ms |
+| Median SQL time | 3513 ms | 3099 ms |
+| Observed peak journal bytes | 98,726,400 | 4,541 |
+
+The Windows/Zig test used the same synthetic 180,000-row DBF, CDX and FPT
+workload on a local NTFS volume. The median was 11.8% lower in this run.
+The timings include SQL scanning and verification follows each update.
+This measures local SQL writes, without a network connection or TLS.
+Reproduce with `tests/Executar-Benchmark-Journal-Windows.ps1`.
+
 Reproduce with `python3 tests/run_benchmark_local_journal.py` after building
 the RDD. Set `TMPDIR` to a directory on the filesystem being measured.
 
