@@ -17,6 +17,25 @@ The standalone Linux test also verified that a small change to a sparse
 1 GiB file generated a journal smaller than 8 KiB. These are functional
 checks using synthetic data, with no throughput comparison claimed.
 
+## Local SQL journal comparison — local-linux-01, 2026-12-28
+
+| Measurement | Snapshot | Incremental |
+| --- | ---: | ---: |
+| SQL time, three runs | 2237 / 2151 / 2116 ms | 1961 / 1880 / 1879 ms |
+| Median SQL time | 2151 ms | 1880 ms |
+| Observed peak journal bytes | 98,726,371 | 4,467 |
+
+The test updated one row in a synthetic 180,000-row DBF of 97,740,163
+bytes with a structural CDX and an FPT. Both modes scanned the same table
+and verified the changed row. Runs alternated on ext4 with a warm cache.
+The median was 12.6% lower for incremental journaling in this test.
+Journal sizes are sampled peaks, including snapshot companion files.
+The result includes SQL scanning and does not predict performance on
+other storage, workloads or Windows.
+
+Reproduce with `python3 tests/run_benchmark_local_journal.py` after building
+the RDD. Set `TMPDIR` to a directory on the filesystem being measured.
+
 ## SQL JOIN lookup — local-linux-01, 2026-12-27
 
 | Measurement | Result |

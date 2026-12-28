@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 00:52 UTC-0300  Itamar Lins
+  * tests/benchmark_local_journal.prg, tests/run_benchmark_local_journal.py,
+    docs/internal-test-results.md
+    + Add a bounded local SQL journal comparison using synthetic data.
+    ; On ext4, the median one-row update was 2151 ms with snapshots and
+      1880 ms with incremental journaling. Record sampled journal sizes
+      and the workload limitations in the internal test report.
+
 2026-12-28 00:46 UTC-0300  Itamar Lins
   * source/client/leto_undo.c, source/client/letolocalundo.c,
     source/client/letolocaltx.c, source/server/letotxjournal_win.c,
