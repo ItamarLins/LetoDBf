@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 10:13 UTC-0300  Itamar Lins
+  * docs/roadmap-completion.md, docs/internal-test-results.md
+    ; Record roadmap closure boundaries and final Linux and Windows
+      SQL/TLS and local batch validation results.
+
 2026-12-28 10:07 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, docs/local-dbfcdx-transactions.md
     + Allow declared additional NTX indexes in managed multi-table
