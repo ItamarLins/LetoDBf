@@ -198,7 +198,7 @@ HB_FUNC( LETO_LOCALTXINIT )
                if( opt && ! strcmp( opt, "1" ) )
                {
                   char journal[ LOCAL_PATH_MAX + 64 ];
-#if defined( __linux__ )
+#if defined( __linux__ ) || defined( HB_OS_WIN )
                   HB_BOOL built = leto_JournalDeltaBuild( journal, sizeof( journal ) );
                   HB_BOOL started = built && leto_LocalUndoStart( journal, file );
                   HB_BOOL published = started && leto_JournalDeltaPublish();
@@ -293,7 +293,7 @@ HB_FUNC( LETO_LOCALTXEND )
       if( leto_LocalUndoActive() )
       {
          ok = leto_LocalUndoFinish( commit && s_sealed );
-#if defined( __linux__ )
+#if defined( __linux__ ) || defined( HB_OS_WIN )
          if( ok ) ok = leto_JournalDeltaRetire();
 #else
          ok = HB_FALSE;

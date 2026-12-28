@@ -5,6 +5,18 @@ or generated DBF, CDX or FPT files are included in this report.
 Environment identifiers use neutral aliases. Customer names, hostnames,
 addresses and credentials must never be included in test reports.
 
+## Incremental local SQL journal — 2026-12-28
+
+| Check | Linux | Windows / Zig |
+| --- | --- | --- |
+| Managed SQL writes and rollback | Passed | Passed |
+| Interrupted journal recovery with opt-in disabled | Passed | Passed |
+| Directory exclusion between processes | Passed | Passed |
+
+The standalone Linux test also verified that a small change to a sparse
+1 GiB file generated a journal smaller than 8 KiB. These are functional
+checks using synthetic data, with no throughput comparison claimed.
+
 ## SQL JOIN lookup — local-linux-01, 2026-12-27
 
 | Measurement | Result |

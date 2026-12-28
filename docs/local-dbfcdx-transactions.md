@@ -61,9 +61,10 @@ named indexes are unsupported. Durability depends on the filesystem honoring
 flush and rename requests. A full snapshot is made per statement, so cost
 grows with the size of the table and its companions.
 
-## Optional incremental journal on Linux
+## Optional incremental journal
 
-Set `LETO_LOCAL_INCREMENTAL=1` in the application environment to opt in.
+Set `LETO_LOCAL_INCREMENTAL=1` in the application environment to opt in on
+Linux or Windows with a managed local NTFS directory.
 The default remains the full-file snapshot. The option applies only to
 managed local SQL writes using `DBFCDX_EXCLUSIVE`. LETO server traffic and
 ordinary DBFCDX work areas are unchanged.
@@ -74,8 +75,11 @@ writing. The journal records modified 4 KiB blocks and original file sizes.
 Recovery runs under the managed directory gate even if the option is later
 unset. Keep all writers within the managed protocol.
 
-Windows currently uses the snapshot path. Setting the option on Windows
-returns an error until incremental support is implemented and validated there.
+Validate Windows with `tests/Executar-SQLIncremental-Windows.ps1` using
+PowerShell and the Zig Harbour toolchain. Linux validation uses
+`python3 tests/run_sql_incremental.py` after building the RDD.
+The journal and managed directory must remain protected by the operating
+system's permissions.
 See [incremental-journal-plan.md](incremental-journal-plan.md).
 
 ## Validation
