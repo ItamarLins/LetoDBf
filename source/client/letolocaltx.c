@@ -7,6 +7,7 @@
 #include "hbapi.h"
 #include "hbthread.h"
 #include "letotxjournal.h"
+#include "letolocalundo.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -191,12 +192,55 @@ HB_FUNC( LETO_LOCALTXINIT )
             setowner();
             s_started = s_sealed = HB_FALSE;
             s_readonly = hb_parl( 3 );
+            if( ! s_readonly && hb_parl( 4 ) )
+            {
+               const char * opt = getenv( "LETO_LOCAL_INCREMENTAL" );
+               if( opt && ! strcmp( opt, "1" ) )
+               {
+                  char journal[ LOCAL_PATH_MAX + 64 ];
+#if defined( __linux__ )
+                  HB_BOOL built = leto_JournalDeltaBuild( journal, sizeof( journal ) );
+                  HB_BOOL started = built && leto_LocalUndoStart( journal, file );
+                  HB_BOOL published = started && leto_JournalDeltaPublish();
+                  if( ! published )
+                  {
+                     if( started ) leto_LocalUndoFinish( HB_FALSE );
+                     if( built ) leto_JournalDeltaCancel();
+                     leto_JournalCloseLocal();
+                     s_active = HB_FALSE;
+                     s_file[0] = 0;
+                     localerror( "Cannot start incremental local journal" );
+                     hb_ret();
+                     hb_threadLeaveCriticalSection( &s_localMutex );
+                     return;
+                  }
+#else
+                  ( void ) journal;
+                  leto_JournalCloseLocal();
+                  s_active = HB_FALSE;
+                  s_file[0] = 0;
+                  localerror( "Incremental local journal is unavailable on this platform" );
+                  hb_ret();
+                  hb_threadLeaveCriticalSection( &s_localMutex );
+                  return;
+#endif
+               }
+            }
             localerror( "" );
             hb_retc( file );
          }
       }
    }
    hb_threadLeaveCriticalSection( &s_localMutex );
+}
+
+HB_FUNC( LETO_LOCALTXPATH )
+{
+   const char * path = hb_parc( 1 );
+   char result[ LOCAL_PATH_MAX + 32 ];
+   if( ! path || ! s_active || ! isowner() ) { hb_ret(); return; }
+   leto_LocalUndoPath( path, result, sizeof( result ) );
+   hb_retc( result );
 }
 
 /* The caller holds an RDD file lock before taking the snapshot. */
@@ -208,6 +252,13 @@ HB_FUNC( LETO_LOCALTXSEAL )
    HB_BOOL ok = HB_FALSE;
    size_t i, n;
    hb_threadEnterCriticalSection( &s_localMutex );
+   if( s_active && isowner() && ! s_readonly && leto_LocalUndoActive() )
+   {
+      s_sealed = leto_LocalUndoReady();
+      hb_threadLeaveCriticalSection( &s_localMutex );
+      hb_retl( s_sealed );
+      return;
+   }
    if( s_active && isowner() && ! s_readonly && ! s_started && leto_JournalBegin() )
    {
       s_started = HB_TRUE;
@@ -239,7 +290,17 @@ HB_FUNC( LETO_LOCALTXEND )
       error = "Local SQL access mode mismatch";
    else if( s_active )
    {
-      if( s_sealed )
+      if( leto_LocalUndoActive() )
+      {
+         ok = leto_LocalUndoFinish( commit && s_sealed );
+#if defined( __linux__ )
+         if( ok ) ok = leto_JournalDeltaRetire();
+#else
+         ok = HB_FALSE;
+#endif
+         if( ! ok ) error = "Incremental journal requires recovery before further access";
+      }
+      else if( s_sealed )
       {
          ok = commit ? leto_JournalFinish( HB_TRUE ) : leto_JournalRollbackLocal();
          if( ! ok )

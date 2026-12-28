@@ -4,9 +4,9 @@
 
 Replace full-file recovery copies for managed local SQL writes with an undo
 journal proportional to the data modified. Keep the existing SQL API and
-exclusive-directory contract. This is a proposed implementation, not an
-available feature. Estimated effort is 3–6 weeks, depending on the file I/O
-coverage and recovery tests.
+exclusive-directory contract. The Linux opt-in path is available for
+validation. The default remains the snapshot implementation. The original
+estimate was 3–6 weeks, depending on file I/O coverage and recovery tests.
 
 ## Checkpoint 1 — Analysis
 
@@ -117,6 +117,21 @@ Do not enable it in SQL until those requirements are met.
   memos after recovery, including interruption during recovery itself.
 
 ## Checkpoint 5 — Release validation (3–5 working days)
+
+The Linux integration now uses the existing directory gate and publishes an
+incremental journal under the existing active-transaction marker. Older
+snapshot readers fail closed on this marker. The file driver rejects missing
+companions, truncating opens and unexpected files. Enable it with
+`LETO_LOCAL_INCREMENTAL=1` for managed local SQL writes.
+
+Run `python3 tests/run_sql_incremental.py /path/to/librddleto.a` after
+building the RDD. It checks SQL writes, interrupted recovery with the option
+disabled, and directory exclusion. The default snapshot path remains available.
+
+**Current stop:** Linux integration is validated on disposable data. Windows
+incremental support and validation remain open. The option is rejected on
+Windows until that implementation is ready. Production rollout should follow
+the platform validation below.
 
 - Validate Linux and Windows with the supported DBF formats and access modes.
   Compare bytes journaled and elapsed time for small updates on a large file.

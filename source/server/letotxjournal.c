@@ -34,6 +34,9 @@ static pthread_rwlock_t journalGate = PTHREAD_RWLOCK_INITIALIZER;
 static char ** files;
 static size_t count;
 static uint64_t hashes[ MAX_FILES ];
+#if defined( LETO_CLIENT_JOURNAL )
+extern HB_BOOL leto_LocalUndoRecover( const char * root );
+#endif
 
 static int writeall( int fd, const void * data, size_t len )
 {
@@ -174,7 +177,7 @@ static int cleandir( const char * name )
    {
       const char * p = e->d_name;
       if( ! strcmp( p, "." ) || ! strcmp( p, ".." ) ) continue;
-      if( strcmp( p, "manifest" ) )
+      if( strcmp( p, "manifest" ) && strcmp( p, "incremental" ) && strcmp( p, "undo" ) )
       {
          while( *p >= '0' && *p <= '9' ) ++p;
          if( *p || ! *e->d_name ) { ok = 0; break; }
@@ -269,12 +272,73 @@ static HB_BOOL journalinit( const char * root, HB_BOOL shareTables, HB_BOOL noSa
       struct stat st;
       return fstatat( rootfd, ACTIVE, &st, AT_SYMLINK_NOFOLLOW ) != 0 && errno == ENOENT;
    }
-   if( ! cleandir( BUILD ) || ! cleandir( DONE ) || ! restore() ) return HB_FALSE;
+   if( ! cleandir( BUILD ) || ! cleandir( DONE ) ) return HB_FALSE;
+#if defined( LETO_CLIENT_JOURNAL )
+   if( localmode )
+   {
+      int dir = openat( rootfd, ACTIVE, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC );
+      if( dir >= 0 )
+      {
+         struct stat st;
+         int marker = openat( dir, "incremental", O_RDONLY | O_NOFOLLOW | O_CLOEXEC );
+         if( marker >= 0 )
+         {
+            int valid = ! fstat( dir, &st ) && st.st_uid == geteuid() && !( st.st_mode & 0077 ) &&
+                        ! fstat( marker, &st ) && S_ISREG( st.st_mode ) && st.st_size == 0 &&
+                        st.st_uid == geteuid() && st.st_nlink == 1;
+            close( marker ); close( dir );
+            if( ! valid || ! leto_LocalUndoRecover( rootpath ) ||
+                renameat( rootfd, ACTIVE, rootfd, DONE ) || fsync( rootfd ) || ! cleandir( DONE ) )
+               return HB_FALSE;
+         }
+         else { close( dir ); if( errno != ENOENT ) return HB_FALSE; }
+      }
+      else if( errno != ENOENT ) return HB_FALSE;
+   }
+#endif
+   if( ! restore() ) return HB_FALSE;
    files = ( char ** ) calloc( MAX_FILES, sizeof( char * ) );
    if( ! files ) return HB_FALSE;
    enabled = HB_TRUE;
    return HB_TRUE;
 }
+
+#if defined( LETO_CLIENT_JOURNAL )
+HB_BOOL leto_JournalDeltaBuild( char * path, size_t capacity )
+{
+   int marker, n;
+   if( ! localmode || rootfd < 0 || buildfd >= 0 || ! path ) return HB_FALSE;
+   n = snprintf( path, capacity, "%s/%s/undo", rootpath, BUILD );
+   if( n < 0 || ( size_t ) n >= capacity || mkdirat( rootfd, BUILD, 0700 ) ) return HB_FALSE;
+   buildfd = openat( rootfd, BUILD, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC );
+   if( buildfd < 0 ) { cleandir( BUILD ); return HB_FALSE; }
+   marker = openat( buildfd, "incremental", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600 );
+   if( marker < 0 ) { close( buildfd ); buildfd = -1; cleandir( BUILD ); return HB_FALSE; }
+   n = fsync( marker ); close( marker );
+   if( n ) { close( buildfd ); buildfd = -1; cleandir( BUILD ); return HB_FALSE; }
+   return HB_TRUE;
+}
+HB_BOOL leto_JournalDeltaPublish( void )
+{
+   int ok;
+   if( buildfd < 0 ) return HB_FALSE;
+   ok = fsync( buildfd ) == 0;
+   close( buildfd ); buildfd = -1;
+   if( ! ok || renameat( rootfd, BUILD, rootfd, ACTIVE ) ) return HB_FALSE;
+   /* A failed directory sync leaves ACTIVE in place for recovery. */
+   return fsync( rootfd ) == 0;
+}
+HB_BOOL leto_JournalDeltaRetire( void )
+{
+   return rootfd >= 0 && renameat( rootfd, ACTIVE, rootfd, DONE ) == 0 &&
+          fsync( rootfd ) == 0 && cleandir( DONE );
+}
+void leto_JournalDeltaCancel( void )
+{
+   if( buildfd >= 0 ) { close( buildfd ); buildfd = -1; }
+   if( rootfd >= 0 ) cleandir( BUILD );
+}
+#endif
 
 HB_BOOL leto_JournalInit( const char * root, HB_BOOL shareTables, HB_BOOL noSaveWA )
 {

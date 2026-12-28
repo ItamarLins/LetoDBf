@@ -29,10 +29,11 @@ typedef struct
 
 struct leto_undo
 {
-   int fd, count, failed, finished;
+   int fd, count, failed, finished, retain;
    undo_file files[ FILES ];
    char * path;
 };
+void leto_undo_retain( leto_undo * u ) { if( u ) u->retain = 1; }
 
 /* The on-disk format uses little-endian integers and CRC-32. */
 static void put64( unsigned char * p, uint64_t n )
@@ -229,6 +230,7 @@ static int retire( leto_undo * u )
 {
    struct stat fdstat, pathstat;
    u->finished = 1;
+   if( u->retain ) return 1;
    if( fstat( u->fd, &fdstat ) || lstat( u->path, &pathstat ) ||
        fdstat.st_dev != pathstat.st_dev || fdstat.st_ino != pathstat.st_ino ) return 0;
    return unlink( u->path ) == 0 && sync_parent( u->path );
@@ -345,8 +347,8 @@ static int recovery_scan( leto_undo * u, int apply, int * committed )
    return ! apply || count == u->count;
 }
 
-int leto_undo_recover( const char * path, leto_undo_resolve resolve,
-                       leto_undo_release release, void * context )
+static int recover( const char * path, leto_undo_resolve resolve,
+                    leto_undo_release release, void * context, int retain )
 {
    leto_undo * u;
    struct stat st;
@@ -355,6 +357,7 @@ int leto_undo_recover( const char * path, leto_undo_resolve resolve,
    u = ( leto_undo * ) calloc( 1, sizeof( *u ) );
    if( ! u ) return 0;
    u->fd = -1;
+   u->retain = retain;
    u->path = strdup( path );
    if( ! u->path ) goto done;
    u->fd = open( path, O_RDWR | O_CLOEXEC | O_NOFOLLOW );
@@ -389,6 +392,12 @@ done:
    free( u->path ); free( u );
    return ok;
 }
+int leto_undo_recover( const char * path, leto_undo_resolve resolve,
+                       leto_undo_release release, void * context )
+{ return recover( path, resolve, release, context, 0 ); }
+int leto_undo_recover_retained( const char * path, leto_undo_resolve resolve,
+                                leto_undo_release release, void * context )
+{ return recover( path, resolve, release, context, 1 ); }
 void leto_undo_close( leto_undo * u )
 {
    int i;
@@ -400,6 +409,7 @@ void leto_undo_close( leto_undo * u )
 #else
 /* This prototype deliberately has no non-Linux implementation. */
 leto_undo * leto_undo_begin( const char * p ) { ( void ) p; return NULL; }
+void leto_undo_retain( leto_undo * u ) { ( void ) u; }
 int leto_undo_add( leto_undo * u, const char * n, uint64_t s, const leto_undo_io * i )
 { ( void ) u; ( void ) n; ( void ) s; ( void ) i; return -1; }
 int leto_undo_capture( leto_undo * u, int i, uint64_t o, uint64_t n )
@@ -407,6 +417,8 @@ int leto_undo_capture( leto_undo * u, int i, uint64_t o, uint64_t n )
 int leto_undo_commit( leto_undo * u ) { ( void ) u; return 0; }
 int leto_undo_rollback( leto_undo * u ) { ( void ) u; return 0; }
 int leto_undo_recover( const char * p, leto_undo_resolve r, leto_undo_release f, void * c )
+{ ( void ) p; ( void ) r; ( void ) f; ( void ) c; return 0; }
+int leto_undo_recover_retained( const char * p, leto_undo_resolve r, leto_undo_release f, void * c )
 { ( void ) p; ( void ) r; ( void ) f; ( void ) c; return 0; }
 void leto_undo_close( leto_undo * u ) { ( void ) u; }
 #endif

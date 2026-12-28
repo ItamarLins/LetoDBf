@@ -3,6 +3,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 22:58 UTC-0300  Itamar Lins
+  * source/client/letolocalundo.c, source/client/letolocaltx.c,
+    source/client/leto_sql.prg, source/client/leto_undo.c,
+    source/server/letotxjournal.c, include/letolocalundo.h,
+    include/letotxjournal.h, include/leto_undo.h, rddleto.hbp
+    + Integrate opt-in incremental journaling with managed local SQL on Linux.
+      Retain the snapshot default and recover under the directory gate.
+    ! Reject unsupported opens and verify companion interception before writes.
+  * tests/test_sql_local_write.prg, tests/run_sql_incremental.py,
+    docs/local-dbfcdx-transactions.md, docs/incremental-journal-plan.md
+    ; Validate SQL writes, interrupted recovery and directory exclusion.
+      Windows incremental support remains pending.
+
 2026-12-27 22:34 UTC-0300  Itamar Lins
   * include/leto_undo.h, source/client/leto_undo.c,
     tests/test_leto_undo.c, tests/journal_rdd_undo.prg,

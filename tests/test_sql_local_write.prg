@@ -61,6 +61,21 @@ PROCEDURE Main(cMode,cFlag)
       IF n!=2
          Fail("Delete: "+err)
       ENDIF
+   CASE cMode=="delta-interrupt"
+      path:=leto_LocalTxInit(file,@err,.F.,.T.)
+      IF path==NIL
+         Fail(err)
+      ENDIF
+      dbUseArea(.T.,"DBFCDX",leto_LocalTxPath(path),"CRASH",.T.,.F.)
+      IF !FLock() .OR. !leto_LocalTxSeal()
+         Fail("Cannot prepare incremental interruption")
+      ENDIF
+      dbGoTop()
+      FieldPut(2,99)
+      FieldPut(4,"changed")
+      dbCommit()
+      dbCloseArea()
+      /* Exit without ending the transaction to exercise recovery. */
    CASE cMode=="interrupt"
       path:=leto_LocalTxInit(file,@err)
       IF path==NIL

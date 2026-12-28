@@ -69,6 +69,8 @@ source/client/letomgmn.c
 source/client/letovf.c
 source/client/letosqlt.c
 source/client/letolocaltx.c
+source/client/letolocalundo.c
+source/client/leto_undo.c
 source/server/letotxjournal.c
 source/server/letotxjournal_win.c
 source/client/letosplit_fcopy.c

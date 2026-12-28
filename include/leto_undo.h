@@ -26,6 +26,9 @@ typedef void (*leto_undo_release)( void * context, leto_undo_io * io );
 
 /* Linux prototype. The journal must not already exist. */
 leto_undo * leto_undo_begin( const char * journal );
+/* Keep the journal in its directory until the caller atomically retires
+   the enclosing transaction directory. */
+void leto_undo_retain( leto_undo * );
 int leto_undo_add( leto_undo *, const char * identity, uint64_t size,
                    const leto_undo_io * );
 /* Returns a file index from add, or -1 on failure. */
@@ -39,4 +42,6 @@ void leto_undo_close( leto_undo * );
    Returns 1 on success, 0 on failure. Failure retains the journal. */
 int leto_undo_recover( const char * journal, leto_undo_resolve,
                       leto_undo_release, void * context );
+int leto_undo_recover_retained( const char * journal, leto_undo_resolve,
+                               leto_undo_release, void * context );
 #endif

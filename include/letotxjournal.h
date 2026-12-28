@@ -18,6 +18,11 @@
 #define leto_JournalSeal          leto_ClientJournalSeal
 #define leto_JournalCancel        leto_ClientJournalCancel
 #define leto_JournalFinish        leto_ClientJournalFinish
+/* Local incremental journal publication uses the same directory gate. */
+HB_BOOL leto_JournalDeltaBuild( char * path, size_t capacity );
+HB_BOOL leto_JournalDeltaPublish( void );
+HB_BOOL leto_JournalDeltaRetire( void );
+void leto_JournalDeltaCancel( void );
 #endif
 
 /* Optional server-managed physical undo journal. */

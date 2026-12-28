@@ -1342,12 +1342,12 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
          IF Upper(aLocal[1])!=name
             Break("Local SQL table mapping does not match "+name)
          ENDIF
-         localFile:=leto_LocalTxInit(aLocal[2],@localError)
+         localFile:=leto_LocalTxInit(aLocal[2],@localError,.F.,.T.)
          IF localFile==NIL
             Break(localError)
          ENDIF
          localActive:=.T.
-         address:={{name,localFile,"DBFCDX"}}
+         address:={{name,leto_LocalTxPath(localFile),"DBFCDX"}}
       ENDIF
       LQOpen(t,address,opened,.T.,joined,used,op=="INSERT")
       dbSelectArea(t[3])
@@ -1360,7 +1360,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
             indexFile:=Left(localFile,Len(localFile)-4)+".CDX"
          ENDIF
          IF File(indexFile) .AND. OrdCount()==0
-            OrdListAdd(indexFile)
+            OrdListAdd(leto_LocalTxPath(indexFile))
             IF OrdCount()==0
                Break("Cannot open structural CDX")
             ENDIF
