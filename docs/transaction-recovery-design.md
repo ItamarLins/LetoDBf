@@ -249,8 +249,11 @@ create manual keys. Unique field orders also support navigation when
 the field has not been updated. A single changed key is supported if a
 server seek confirms that no other indexed record owns the new key.
 No appends, filters, FOR/WHILE expressions or SET DELETED are allowed
-for this unique-key merge. The first 64 fields are tracked.
-Other unique and custom orders remain guarded.
+for this unique-key merge. For a unique field order with a FOR expression,
+the server index can also be used when neither the key nor any field in
+the validated FOR expression has changed. Changes to those fields remain
+guarded. The first 64 fields are tracked. Other unique and custom orders
+remain guarded.
 
 Custom key additions and deletions are also rejected while a transaction
 is active. These operations currently go directly to the server and cannot

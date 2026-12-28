@@ -81,6 +81,7 @@ static HB_BYTE * leto_TableType( void )
 
 static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea );
 static HB_BOOL leto_HasIndexedTransUpdates( LETOTABLE * pTable );
+static HB_BOOL leto_TransExpressionFields( LETOAREAP pArea, const char * p, HB_U64 * pullFields );
 static HB_ERRCODE leto_MoveTransFieldOrder( LETOAREAP pArea, int iDirection, HB_BOOL fBoundary );
 static PHB_ITEM leto_mkCodeBlock( const char * szExp, HB_ULONG ulLen );
 
@@ -635,23 +636,26 @@ static HB_BOOL leto_TransStaticUniqueOrder( LETOAREAP pArea )
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
    HB_ULONG ulIndex;
-   HB_U64 ullField;
+   HB_U64 ullFields;
+
 
    if( ! pTag || ! pTag->fUniqueKey || pTag->fCustom ||
        ! pTag->uiFieldTag || pTag->uiFieldTag > 64 ||
-       ( pTag->ForExpr && *pTag->ForExpr ) ||
        ( pTag->WhileExpr && *pTag->WhileExpr ) ||
        pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ||
        hb_setGetDeleted() || ! pConnection || pConnection->uiTransAppend )
       return HB_FALSE;
 
-   ullField = ( ( HB_U64 ) 1 << ( pTag->uiFieldTag - 1 ) );
+   ullFields = ( ( HB_U64 ) 1 << ( pTag->uiFieldTag - 1 ) );
+   if( pTag->ForExpr && *pTag->ForExpr &&
+       ! leto_TransExpressionFields( pArea, pTag->ForExpr, &ullFields ) )
+      return HB_FALSE;
    for( ulIndex = 0; ulIndex < pConnection->ulRecsInList; ++ulIndex )
    {
       TRANSACTLIST * pEntry = &pConnection->pTransList[ ulIndex ];
       if( ( pEntry->hTable == pTable->hTable ||
             ( pTable->ullTableIdentity && pEntry->ullTableIdentity == pTable->ullTableIdentity ) ) &&
-          ( pEntry->ullFieldsChanged & ullField ) )
+          ( pEntry->ullFieldsChanged & ullFields ) )
          return HB_FALSE;
    }
    return HB_TRUE;
@@ -1053,7 +1057,7 @@ HB_FUNC( LETO_TRANSKEYFUNCTION )
 
 /* Only evaluate expressions made of fields, literals, operators and
    deterministic Harbour functions. Reject macros, aliases and UDFs. */
-static HB_BOOL leto_TransSafeExpression( LETOAREAP pArea, const char * p )
+static HB_BOOL leto_TransExpressionFields( LETOAREAP pArea, const char * p, HB_U64 * pullFields )
 {
    static const char * const functions[] = {
       "UPPER", "LOWER", "DTOS", "STOD", "LEFT", "RIGHT", "SUBSTR",
@@ -1090,6 +1094,12 @@ static HB_BOOL leto_TransSafeExpression( LETOAREAP pArea, const char * p )
             field = hb_rddFieldExpIndex( ( AREAP ) pArea, name );
             if( ! field )
                return HB_FALSE;
+            if( pullFields )
+            {
+               if( field > 64 )
+                  return HB_FALSE;
+               *pullFields |= ( ( HB_U64 ) 1 << ( field - 1 ) );
+            }
             switch( pArea->area.lpFields[ field - 1 ].uiType )
             {
                case HB_FT_STRING:
@@ -1146,6 +1156,11 @@ static HB_BOOL leto_TransSafeExpression( LETOAREAP pArea, const char * p )
          return HB_FALSE;
    }
    return HB_TRUE;
+}
+
+static HB_BOOL leto_TransSafeExpression( LETOAREAP pArea, const char * p )
+{
+   return leto_TransExpressionFields( pArea, p, NULL );
 }
 
 static HB_BOOL leto_TransFieldExpression( LETOAREAP pArea, LETOTAGINFO * pTag )
