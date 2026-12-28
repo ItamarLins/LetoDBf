@@ -1,9 +1,23 @@
 # Internal test results
 
-Locally obtained results using synthetic test records. No customer records
-or generated DBF, CDX or FPT files are included in this report.
+Locally obtained results using synthetic records and anonymized measurements.
+No customer records or generated DBF, CDX or FPT files are included.
 Environment identifiers use neutral aliases. Customer names, hostnames,
 addresses and credentials must never be included in test reports.
+
+## Local SQL journal on private copies — local-linux-02
+
+Three private DBF copies, approximately 88–195 MiB each, were tested with
+one-row local SQL updates. Three runs per journal mode alternated between
+snapshot and incremental. Each update and its affected count were verified.
+The incremental median was 12.7% to 29.6% lower across the three copies.
+Temporary copies were removed. No source paths, field names or record values
+are included here.
+
+This small sample includes SQL scan time and is sensitive to cache and
+workload. It does not establish performance for bulk updates or server LETO
+traffic. Keep snapshots as the default and opt in with
+`LETO_LOCAL_INCREMENTAL=1` for suitable managed local writes.
 
 ## Incremental local SQL journal — 2026-12-28
 
