@@ -1895,9 +1895,12 @@ The legacy make_vc.bat requires HB_PATH to point to Harbour.
  If set, USE and OrdListAdd() ask the server to send, with their answer, also the bottom record of the
  active order. A DbGoBottom() that follows is then answered from it without an extra request, but only if
  no other request was sent through the connection meanwhile, the active order and SET DELETED are the same,
- no transaction is active, and the skip buffer refresh time ( RDDI_BUFREFRESHTIME ) has not run out.
- Like the skip buffer, such a DbGoBottom() does not see records appended by other applications within
- that time. An older server ignores the request, then DbGoBottom() asks the server as before.
+ no transaction is active, no other thread of the application has changed data, and not more than 100 ms went by
+ ( or RDDI_BUFREFRESHTIME, if less ). So it is for the first DbGoBottom() directly after opening, any other one
+ asks the server. It does not see a record that another application appended within that time after USE. For a next
+ number lock first, then DbGoBottom(): the lock is a request, so it gets the current record. A lock after
+ DbGoBottom() reads that record again, but does not go to a newer last one, as with DBFCDX. An older server
+ ignores the request, then DbGoBottom() asks the server as before.
 
       RddInfo( RDDI_ORDBAGEXT[, <cExt> ] )                     ==> cOldExt
 
@@ -1921,8 +1924,9 @@ The legacy make_vc.bat requires HB_PATH to point to Harbour.
  when OrdListAdd() follows a USE, and from the next shared USE on the server opens this bag in the same request.
  The application does not see this: after USE no order is open. If dbExists() and OrdListAdd() of this bag follow,
  they need no request, but only if no other request was sent through the connection meanwhile, SET DELETED is the
- same, no transaction is active, and the skip buffer refresh time ( RDDI_BUFREFRESHTIME ) has not run out.
- Else the bag is closed with the next request, and OrdListAdd() asks the server as before.
+ same, no transaction is active, no other thread of the application has changed data, and not more than 100 ms went
+ by ( or RDDI_BUFREFRESHTIME, if less ). Else the bag is closed with the next request, and OrdListAdd() asks the
+ server as before.
  If the bag is missing or damaged, dbExists() and OrdListAdd() ask the server as before, with the same result.
  Together with LETOF_BOTTOMPREFETCH() a DbGoBottom() after OrdListAdd() needs no request, too.
  After three bags opened in vain in a row, USE does it no more until OrdListAdd() again follows a USE.
