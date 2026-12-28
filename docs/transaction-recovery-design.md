@@ -252,8 +252,9 @@ No appends, filters, FOR/WHILE expressions or SET DELETED are allowed
 for this unique-key merge. For a unique field order with a FOR expression,
 the server index can also be used when neither the key nor any field in
 the validated FOR expression has changed. Changes to those fields remain
-guarded. The first 64 fields are tracked. Other unique and custom orders
-remain guarded.
+guarded. The same rule supports unique key expressions validated by the
+transaction expression parser when all referenced fields remain unchanged.
+The first 64 fields are tracked. Other unique and custom orders remain guarded.
 
 Custom key additions and deletions are also rejected while a transaction
 is active. These operations currently go directly to the server and cannot

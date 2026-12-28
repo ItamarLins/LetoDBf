@@ -75,6 +75,7 @@ PROCEDURE Main(cPort,cFlag)
    INDEX ON ID TAG CONDID FOR ID>=2
    INDEX ON ID TAG UNIQUEID UNIQUE
    INDEX ON ID TAG UNIQCOND UNIQUE FOR VAL>=20
+   INDEX ON Upper(CNAME) TAG UNIQEXPR UNIQUE
    INDEX ON ID TAG CUSTOMID
    dbOrderInfo(DBOI_CUSTOM,,"CUSTOMID",.T.)
    OrdSetFocus("ID")
@@ -436,8 +437,21 @@ PROCEDURE Main(cPort,cFlag)
          leto_BeginTransaction()
          WA->NOTE:="changed"
          WA->(dbCommit())
+         WB->(OrdSetFocus("UNIQEXPR"))
+         ok:=WB->(dbSeek(Upper(cFirst))) .AND. WB->NOTE=="changed"
+         IF ok
+            WA->(dbGoto(nFirst))
+            WA->CNAME:="Changed"
+            WA->(dbCommit())
+            ok:=RejectedIndex({|| WB->(dbSeek(Upper(cFirst)))})
+         ENDIF
+         leto_Rollback(.F.)
+         WA->(dbGoto(nFirst))
+         leto_BeginTransaction()
+         WA->NOTE:="changed"
+         WA->(dbCommit())
          WB->(OrdSetFocus("UNIQCOND"))
-         ok:=WB->(dbSeek(2)) .AND. WB->NOTE=="changed"
+         ok:=ok .AND. WB->(dbSeek(2)) .AND. WB->NOTE=="changed"
          IF ok
             WA->(dbGoto(nFirst))
             WA->VAL:=10

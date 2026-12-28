@@ -628,25 +628,30 @@ static HB_BOOL leto_TransStaticCustomOrder( LETOAREAP pArea )
           ! hb_setGetDeleted();
 }
 
-/* A unique field tag can use the server index only while its keys and
-   membership remain unchanged. Expressions and new rows require a merge. */
+/* A unique tag can use the server index while its keys and membership
+   remain unchanged. New rows or changed dependencies require a merge. */
 static HB_BOOL leto_TransStaticUniqueOrder( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
    HB_ULONG ulIndex;
-   HB_U64 ullFields;
-
+   HB_U64 ullFields = 0;
 
    if( ! pTag || ! pTag->fUniqueKey || pTag->fCustom ||
-       ! pTag->uiFieldTag || pTag->uiFieldTag > 64 ||
        ( pTag->WhileExpr && *pTag->WhileExpr ) ||
        pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ||
        hb_setGetDeleted() || ! pConnection || pConnection->uiTransAppend )
       return HB_FALSE;
 
-   ullFields = ( ( HB_U64 ) 1 << ( pTag->uiFieldTag - 1 ) );
+   if( pTag->uiFieldTag )
+   {
+      if( pTag->uiFieldTag > 64 )
+         return HB_FALSE;
+      ullFields = ( ( HB_U64 ) 1 << ( pTag->uiFieldTag - 1 ) );
+   }
+   else if( ! leto_TransExpressionFields( pArea, pTag->KeyExpr, &ullFields ) )
+      return HB_FALSE;
    if( pTag->ForExpr && *pTag->ForExpr &&
        ! leto_TransExpressionFields( pArea, pTag->ForExpr, &ullFields ) )
       return HB_FALSE;
