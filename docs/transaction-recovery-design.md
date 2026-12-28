@@ -242,13 +242,15 @@ DBF, memo e índices, além de testar suas operações reais.
 ## CDX order guard validation
 
 The pending-append test covers conditional CDX navigation and changes to
-FOR membership. Unique and custom CDX orders remain rejected during
-pending transaction navigation.
+FOR membership. Custom CDX orders can use the server's existing manual
+keys during buffered updates when there is no FOR/WHILE expression,
+filter, unique flag or SET DELETED filtering. Pending appends do not
+create manual keys. Other custom orders and unique orders remain guarded.
 
 Custom key additions and deletions are also rejected while a transaction
 is active. These operations currently go directly to the server and cannot
-be rolled back with the buffered record updates. Unique and custom order
-navigation remains guarded when the table has pending updates.
+be rolled back with the buffered record updates. Changes to the custom
+or unique order flags are also rejected during a transaction.
 
 ## Windows recovery ownership validation
 

@@ -10,6 +10,7 @@ REQUEST HB_CODEPAGE_PTISO
 PROCEDURE Main(cPort,cFlag)
    LOCAL addr, ok:=.T., nFirst, nSecond, owned:=.F., nScope:=2
    LOCAL cFirst:="Alpha", cPrefix:="Al", cSecond:="Alpine"
+   LOCAL lDeleted
    ErrorBlock({|e| AppendTestError(e)})
 #ifdef TEST_PT
    hb_cdpSelect("PTISO")
@@ -159,10 +160,17 @@ PROCEDURE Main(cPort,cFlag)
             ok:=.F.
          ENDIF
          WB->(OrdSetFocus("CUSTOMID"))
-         IF !WB->(dbOrderInfo(DBOI_CUSTOM)) .OR. !RejectedIndex({|| WB->(dbGoTop())})
-            OutStd("Custom order was not rejected"+Chr(10))
+         lDeleted:=Set(_SET_DELETED,.F.)
+         IF !WB->(dbOrderInfo(DBOI_CUSTOM)) .OR. WB->(dbSeek(2))
+            OutStd("Custom order invented a pending key"+Chr(10))
             ok:=.F.
          ENDIF
+         Set(_SET_DELETED,.T.)
+         IF !RejectedIndex({|| WB->(dbGoTop())})
+            OutStd("Custom order with deleted filtering was not guarded"+Chr(10))
+            ok:=.F.
+         ENDIF
+         Set(_SET_DELETED,lDeleted)
          IF !RejectedIndex({|| WB->(dbOrderInfo(DBOI_KEYADD,,"CUSTOMID",2))}) .OR. ;
             !RejectedIndex({|| WB->(dbOrderInfo(DBOI_KEYDELETE,,"CUSTOMID",2))})
             OutStd("Custom key mutation was not rejected in transaction"+Chr(10))
@@ -419,6 +427,29 @@ PROCEDURE Main(cPort,cFlag)
          ok:=WB->(Found()) .AND. WB->VAL==25 .AND. WB->NOTE=="first"
          WB->(dbSeek(3))
          ok:=ok .AND. WB->(Found()) .AND. WB->VAL==30
+      ENDIF
+      IF ok
+         lDeleted:=Set(_SET_DELETED,.F.)
+         WA->(dbGoto(1))
+         ok:=WA->(dbOrderInfo(DBOI_KEYADD,,"CUSTOMID",99))
+         IF !ok
+            OutStd("Cannot add custom key before transaction"+Chr(10))
+         ENDIF
+         IF ok
+            leto_BeginTransaction()
+            WA->VAL:=26
+            WA->(dbCommit())
+            WB->(OrdSetFocus("CUSTOMID"))
+            ok:=WB->(dbSeek(99)) .AND. WB->VAL==26
+            IF !ok
+               OutStd("Custom key navigation failed"+Chr(10))
+            ENDIF
+            leto_Rollback(.F.)
+            WA->(dbGoto(1))
+            WA->(dbOrderInfo(DBOI_KEYDELETE,,"CUSTOMID",99))
+         ENDIF
+         Set(_SET_DELETED,lDeleted)
+         WB->(OrdSetFocus("ID"))
       ENDIF
       IF ok
          dbSelectArea("WA")

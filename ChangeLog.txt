@@ -3,6 +3,15 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 09:27 UTC-0300  Itamar Lins
+  * source/client/leto1.c
+    + Allow navigation through existing custom index keys during buffered
+      updates when no conditional expression, filter or deleted-record
+      filtering applies. Keep unique orders guarded.
+    ! Reject changes to CUSTOM and UNIQUE flags during transactions.
+  * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
+    ; Verify manual key navigation and document the remaining limits.
+
 2026-12-28 09:21 UTC-0300  Itamar Lins
   * source/client/leto1.c
     ! Reject custom index key additions and deletions during transactions

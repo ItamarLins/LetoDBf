@@ -614,13 +614,26 @@ static HB_ERRCODE letoFound( LETOAREAP pArea, HB_BOOL * pFound )
    return HB_SUCCESS;
 }
 
+/* Custom tags contain manually managed keys. With no filter, conditional
+   expression or deleted-record filtering, the server's key set remains
+   authoritative while record images are buffered. */
+static HB_BOOL leto_TransStaticCustomOrder( LETOAREAP pArea )
+{
+   LETOTAGINFO * pTag = pArea->pTable->pTagCurrent;
+   return pTag && pTag->fCustom && ! pTag->fUniqueKey &&
+          ( ! pTag->ForExpr || ! *pTag->ForExpr ) &&
+          ( ! pTag->WhileExpr || ! *pTag->WhileExpr ) &&
+          ! pArea->area.dbfi.itmCobExpr && ! pArea->area.dbfi.abFilterText &&
+          ! hb_setGetDeleted();
+}
+
 /* Do not silently omit pending records when the current order or filter
    cannot be evaluated against the transaction's local images. */
 static HB_BOOL leto_UnsupportedLockedNavigation( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
    if( ( pTable->pTagCurrent && leto_HasIndexedTransUpdates( pTable ) &&
-         ! leto_UseTransFieldOrder( pArea ) ) ||
+         ! leto_UseTransFieldOrder( pArea ) && ! leto_TransStaticCustomOrder( pArea ) ) ||
        ( leto_HasLockedAppends( pTable ) &&
          ! pTable->pTagCurrent &&
          ( pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ) ) )
@@ -5995,6 +6008,13 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
       case DBOI_UNIQUE:
       {
          HB_BOOL fResult;
+
+         if( pConnection->fTransActive && uiIndex != DBOI_ISDESC &&
+             pOrderInfo->itmNewVal && HB_IS_LOGICAL( pOrderInfo->itmNewVal ) )
+         {
+            commonError( pArea, EG_UNSUPPORTED, 1000, 0, NULL, 0, NULL );
+            return HB_FAILURE;
+         }
 
          if( ! pTagInfo )
             fResult = HB_FALSE;
