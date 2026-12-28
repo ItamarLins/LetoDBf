@@ -3,6 +3,33 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 08:05 UTC  Pritpal Bedi
+  * include/letocl.h
+  * source/client/leto1.c
+  * source/client/letocl.c
+  * source/server/letofunc.c
+  * source/server/server.prg
+  * bin/letodb.ini
+  * Readme.txt
+  + tests/test_ahead.prg
+  + tests/test_exists_use.prg
+  * tests/test_lost_connection.prg
+    + LETOF_EXISTSUSE( [ lSet ], [ cAlias ] ), environment LETO_EXISTS_USE, or
+      Exists_Use = 1 in letodb.ini, OFF by default: dbExists( "t.dbf" ) lets the
+      server open the table too, for applications which check a table before each
+      USE. How it is opened is learned from the USE that follows a dbExists(),
+      and is sent as third part "U<open data>" of LETOCMD_exists. USE then needs
+      no request, if it is the same, with the same limits as for the other two.
+      Else the table is closed at the server before the next request. After a
+      wrong guess the same USE must follow more often in a row before it is
+      expected again. A dbExists() without USE keeps the table open, shared, until
+      the next request of this client: see bin/letodb.ini.
+      Shared tables and No_Save_WA = 1 only. Older servers ignore it.
+    * leto_OpenTable() of the server split: leto_OpenTableAnswer() returns the
+      answer, no change for LETOCMD_open.
+    + tests: threads that write between dbExists(), USE, OrdListAdd() and
+      DbGoBottom(); the table is never open longer than told above.
+
 2026-12-28 08:00 UTC  Pritpal Bedi
   * source/client/letocl.c
   * source/server/letofunc.c

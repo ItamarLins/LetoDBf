@@ -177,6 +177,7 @@ static HB_BOOL   s_bShareTables = HB_FALSE;
 static HB_BOOL   s_bNoSaveWA = HB_FALSE;
 static HB_BOOL   s_bOpenBag = HB_FALSE;          /* what clients do without own setting, see leto_Intro() */
 static HB_BOOL   s_bBottomPrefetch = HB_FALSE;
+static HB_BOOL   s_bExistsUse = HB_FALSE;
 static HB_BOOL   s_bFileFunc = HB_FALSE;
 static HB_BOOL   s_bAnyExt = HB_FALSE;
 static HB_USHORT s_uiLockExtended = HB_FALSE;  /* default versus extended mode ( DBFLOCK_CLIPPER2, DBFLOCK_HB32 ) */
@@ -2550,6 +2551,8 @@ HB_FUNC( LETO_SETAPPOPTIONS )  /* during server startup */
       s_bOpenBag = hb_parl( 32 );
    if( HB_ISLOG( 33 ) )
       s_bBottomPrefetch = hb_parl( 33 );
+   if( HB_ISLOG( 34 ) )
+      s_bExistsUse = hb_parl( 34 );
 }
 
 /* leto_udf() */
@@ -5348,8 +5351,8 @@ HB_FUNC( LETO_CREATEDATA )  /* during server startup */
                      ( s_pDataPath ? s_pDataPath : "" ), s_bShareTables, s_bNoSaveWA, s_uiTablesAlloc );
       leto_writelog( NULL, -1, "INFO: LoginPassword=%d, CacheRecords=%d, LockExtended=%d, Max Users=%d",
                      s_bPass4L, s_uiCacheRecords, s_uiLockExtended, s_uiUsersAlloc );
-      leto_writelog( NULL, -1, "INFO: OpenBag=%d, BottomPrefetch=%d ( for clients without own setting )",
-                     s_bOpenBag, s_bBottomPrefetch );
+      leto_writelog( NULL, -1, "INFO: OpenBag=%d, BottomPrefetch=%d, ExistsUse=%d ( for clients without own setting )",
+                     s_bOpenBag, s_bBottomPrefetch, s_bExistsUse );
 #ifdef USE_LZ4
       leto_writelog( NULL, -1, "INFO: Encrypted LZ4 traffic=%c", bCryptTraf ? 'Y' : 'N'  );
 #else
@@ -6190,10 +6193,53 @@ static void leto_Drop( PUSERSTRU pUStru, char * szData )
    }
 }
 
+static HB_ULONG leto_OpenTableAnswer( PUSERSTRU pUStru, char * szRawData, char ** pszReply );
+
+/* The table of dbExists() is there, and the client expects a USE of it next:
+   open it now as asked in szUse, the data of LETOCMD_open. The answer for USE,
+   marked with 'U', follows the one for dbExists(). The client closes the table
+   before its next request, if that USE does not come. */
+static HB_BOOL leto_ExistsUse( PUSERSTRU pUStru, char * szUse )
+{
+   char *   szUseReply, * szReply;
+   HB_ULONG ulLen;
+
+   if( ! s_bNoSaveWA || pUStru->bBeQuiet )
+      return HB_FALSE;
+
+   ulLen = leto_OpenTableAnswer( pUStru, szUse, &szUseReply );
+   if( *szUseReply != '+' || ulLen >= 0xFFFFFF )
+   {
+      /* the client gets the error, if it does the USE */
+      if( *szUseReply == '+' )
+         leto_CloseArea( pUStru, pUStru->pCurAStru );
+      hb_xfree( szUseReply );
+      pUStru->iHbError = 0;
+      hb_rddSetNetErr( HB_FALSE );
+      return HB_FALSE;
+   }
+
+   szReply = ( char * ) hb_xgrab( ulLen + 10 );
+   memcpy( szReply, "+T;0;U", 6 );
+   HB_PUT_LE_UINT24( ( HB_BYTE * ) szReply + 6, ulLen );
+   memcpy( szReply + 9, szUseReply, ulLen );
+   szReply[ ulLen + 9 ] = '\0';
+   leto_SendAnswer( pUStru, szReply, ulLen + 9 );
+   hb_xfree( szReply );
+   hb_xfree( szUseReply );
+
+   return HB_TRUE;
+}
+
 static void leto_Exists( PUSERSTRU pUStru, char * szData )
 {
    char * pIFile;
+   char * szUse = strchr( szData, ';' );
    char   szBuf[ HB_PATH_MAX ];
+
+   /* "table;index;" and maybe "U" + what LETOCMD_open gets */
+   if( szUse && ( szUse = strchr( szUse + 1, ';' ) ) != NULL )
+      szUse = ( szUse[ 1 ] == 'U' && szUse[ 2 ] ) ? szUse + 2 : NULL;
 
    if( leto_GetParam( szData, &pIFile, NULL ) < 2 )
       leto_SendAnswer( pUStru, szErr2, 4 );
@@ -6223,7 +6269,10 @@ static void leto_Exists( PUSERSTRU pUStru, char * szData )
          }
 
          if( SELF_EXISTS( pRDDNode, pName1, pName2 ? pName2 : NULL, 0 ) == HB_SUCCESS )
-            leto_SendAnswer( pUStru, "+T;0;", 5 );
+         {
+            if( ! szUse || ! leto_ExistsUse( pUStru, szUse ) )
+               leto_SendAnswer( pUStru, "+T;0;", 5 );
+         }
          else
             leto_SendAnswer( pUStru, "+F;0;", 5 );
 
@@ -14458,7 +14507,7 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
       {
          char * szVersion = hb_verHarbour();
 
-         hb_snprintf( pBuf, 255, "+%c%c%c;%s;%s;%d;%d;%d;%d;%d;%c;%c;kit:%s;ahead:%c%c;",
+         hb_snprintf( pBuf, 255, "+%c%c%c;%s;%s;%d;%d;%d;%d;%d;%c;%c;kit:%s;ahead:%c%c%c;",
                       ( pUStru->szAccess[ 0 ] & 0x1 ) ? 'Y' : 'N',
                       ( pUStru->szAccess[ 0 ] & 0x2 ) ? 'Y' : 'N',
                       ( pUStru->szAccess[ 0 ] & 0x4 ) ? 'Y' : 'N',
@@ -14469,7 +14518,8 @@ static void leto_Intro( PUSERSTRU pUStru, char * szData )
                       s_bLowerPath ? '1' : '0',
                       LETO_KIT_ID,  /* clients before LETOF_SERVERKIT() ignore it, */
                       s_bBottomPrefetch ? '1' : '0',  /* and this one, if older */
-                      s_bOpenBag ? '1' : '0' );
+                      s_bOpenBag ? '1' : '0',
+                      s_bExistsUse ? '1' : '0' );
 #if defined( LETO_TLS )
          if( fScramOK )
          {
@@ -17936,7 +17986,8 @@ static HB_BOOL leto_ELSOFtest( const char * szFilename, int iMode )
    }
 }
 
-static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
+/* opens the table; *pszReply is the answer for the client, to be freed, returns its length */
+static HB_ULONG leto_OpenTableAnswer( PUSERSTRU pUStru, char * szRawData, char ** pszReply )
 {
    char *       szFileRaw = ( char * ) hb_xgrab( HB_PATH_MAX );
    char *       szFileName = ( char * ) hb_xgrab( HB_PATH_MAX );
@@ -18530,16 +18581,26 @@ static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
       }
    }
 
-   if( ! pUStru->bBeQuiet )
-      leto_SendAnswer( pUStru, szReply, ulLenLen );
    if( szBag )
       hb_xfree( szBag );
-   hb_xfree( szReply );
    hb_xfree( szFile );
    hb_xfree( szFileName );
    hb_xfree( szFileRaw );
    if( errcode == HB_SUCCESS )
       pUStru->bLastAct = HB_TRUE;
+   *pszReply = szReply;
+
+   return ulLenLen;
+}
+
+static void leto_OpenTable( PUSERSTRU pUStru, char * szRawData )
+{
+   char *   szReply;
+   HB_ULONG ulLen = leto_OpenTableAnswer( pUStru, szRawData, &szReply );
+
+   if( ! pUStru->bBeQuiet )
+      leto_SendAnswer( pUStru, szReply, ulLen );
+   hb_xfree( szReply );
 }
 
 /* leto_udf() leto_DbUseArea( [ cDriver ], cFileName, [cAlias, lShared, lReadOnly, cdp ] ) */

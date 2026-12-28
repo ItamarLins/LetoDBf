@@ -337,7 +337,8 @@ PROCEDURE StartServer()
          oApp:nMaxVars, oApp:nMaxVarSize, oApp:nCacheRecords, oApp:nTables_max, oApp:nUsers_max,;
          oApp:nDebugMode, oApp:lOptimize, oApp:nAutOrder, oApp:nMemoType, oApp:lForceOpt, oApp:nBigLock,;
          oApp:lUDFEnabled, oApp:nMemoBlkSize, oApp:lLower, oApp:cTrigger, oApp:lHardCommit,;
-         oApp:lSMBServer, oApp:cSMBPath, oApp:lBackupInfo, oApp:cDataLogFile, oApp:lOpenBag, oApp:lBottomPre )
+         oApp:lSMBServer, oApp:cSMBPath, oApp:lBackupInfo, oApp:cDataLogFile, oApp:lOpenBag, oApp:lBottomPre,;
+         oApp:lExistsUse )
 
 #ifdef LETO_SQLITE
    leto_Sqlt_Config( oApp:aSqlite )
@@ -462,6 +463,7 @@ CLASS HApp
    DATA lNoSaveWA     INIT .T.
    DATA lOpenBag      INIT .F.
    DATA lBottomPre    INIT .F.
+   DATA lExistsUse    INIT .F.
    DATA nDriver       INIT 0
    DATA nBigLock      INIT 0
    DATA lPass4M       INIT .F.
@@ -585,6 +587,9 @@ METHOD New() CLASS HApp
                   EXIT
                CASE "BOTTOM_PREFETCH"
                   ::lBottomPre := ( cValue == '1' )
+                  EXIT
+               CASE "EXISTS_USE"
+                  ::lExistsUse := ( cValue == '1' )
                   EXIT
                CASE "DEFAULT_DRIVER"
                   ::nDriver := iif( Lower( cValue ) == "ntx", LETO_NTX, 0 )
