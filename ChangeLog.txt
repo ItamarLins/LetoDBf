@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 05:25 UTC  Pritpal Bedi
+  * source/server/letofunc.c
+    ! leto_CloseUS(): letodbf.log got the text "%s" in place of each disconnect.
+      With length 0 leto_writelog() writes the text as it is, only a negative
+      length formats it.
+
 2026-12-28 01:53 UTC-0300  Itamar Lins
   * tests/benchmark_local_batch.prg, tests/run_benchmark_local_batch.py,
     tests/Executar-Benchmark-LocalBatch-Windows.ps1,
