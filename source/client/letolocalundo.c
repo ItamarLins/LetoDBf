@@ -32,7 +32,8 @@
 
 #define PREFIX "letodelta:"
 #define PREFIX_LEN 10
-#define MAX_HANDLES 8
+#define MAX_HANDLES 16
+#define MAX_INDEXES 4
 typedef struct
 {
    const HB_FILE_FUNCS * funcs;
@@ -51,6 +52,8 @@ static DWORD owner;
 static pthread_t owner;
 #endif
 static char table[HB_PATH_MAX];
+static char indexes[MAX_INDEXES][HB_PATH_MAX];
+static int nindexes;
 
 static int mine( void )
 {
@@ -65,6 +68,8 @@ static const char * physical( const char * p )
 static int allowed( const char * p )
 {
    size_t n = strlen( table );
+   int i;
+   if( p ) for( i=0; i<nindexes; ++i ) if( !pathcmp(p,indexes[i]) ) return 1;
    if( !p || n < 4 || strlen( p ) != n || pathncmp( p, table, n - 4 ) ) return 0;
    return !strcasecmp( p + n - 4, ".dbf" ) || !strcasecmp( p + n - 4, ".cdx" ) ||
           !strcasecmp( p + n - 4, ".ntx" ) || !strcasecmp( p + n - 4, ".fpt" ) || !strcasecmp( p + n - 4, ".dbt" ) ||
@@ -246,7 +251,14 @@ HB_BOOL leto_LocalUndoStart( const char * journal, const char * dbf )
 #else
    owner=pthread_self();
 #endif
-   failed=HB_FALSE; nhandles=0;
+   failed=HB_FALSE; nhandles=0; nindexes=0;
+   return HB_TRUE;
+}
+HB_BOOL leto_LocalUndoAddIndex( const char * path )
+{
+   if( !mine() || !path || strlen(path)>=HB_PATH_MAX || nindexes>=MAX_INDEXES )
+      return HB_FALSE;
+   strcpy(indexes[nindexes++],path);
    return HB_TRUE;
 }
 HB_BOOL leto_LocalUndoActive( void ) { return mine(); }
@@ -270,6 +282,12 @@ HB_BOOL leto_LocalUndoReady( void )
       for(j=0;j<nhandles;++j) if(!pathcmp(handles[j]->path,path)) { found=1; break; }
       if(!found) return HB_FALSE;
    }
+   for(i=0;i<(size_t)nindexes;++i)
+   {
+      int j, found=0;
+      for(j=0;j<nhandles;++j) if(!pathcmp(handles[j]->path,indexes[i])) { found=1; break; }
+      if(!found) return HB_FALSE;
+   }
    return HB_TRUE;
 }
 void leto_LocalUndoPath( const char * path, char * out, size_t cap )
@@ -286,7 +304,7 @@ HB_BOOL leto_LocalUndoFinish( HB_BOOL commit )
    ok = commit ? (!failed && leto_undo_commit(undo)) : leto_undo_rollback(undo);
    leto_undo_close(undo); undo=NULL;
    for(i=0;i<nhandles;++i) { hb_fileClose(handles[i]->inner); hb_xfree(handles[i]); }
-   nhandles=0; table[0]=0;
+   nhandles=0; nindexes=0; table[0]=0;
    return ok;
 }
 /* Recovery runs before any RDD area is opened, under the directory gate. */
@@ -390,6 +408,7 @@ HB_BOOL leto_LocalUndoRecover( const char * root )
 }
 #else
 HB_BOOL leto_LocalUndoStart( const char * j, const char * d ) { (void)j; (void)d; return HB_FALSE; }
+HB_BOOL leto_LocalUndoAddIndex( const char * p ) { (void)p; return HB_FALSE; }
 HB_BOOL leto_LocalUndoFinish( HB_BOOL c ) { (void)c; return HB_FALSE; }
 HB_BOOL leto_LocalUndoActive( void ) { return HB_FALSE; }
 HB_BOOL leto_LocalUndoReady( void ) { return HB_FALSE; }

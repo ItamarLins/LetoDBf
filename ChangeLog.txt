@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 01:33 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, source/client/letolocaltx.c,
+    source/client/letolocalundo.c, source/client/leto_undo.c,
+    include/letolocalundo.h
+    + Accept up to four additional explicit same-directory NTX paths for
+      managed DBFNTX SQL writes. Journal and recover all listed indexes.
+  * tests/test_sql_local_ntx.prg, docs/local-dbfcdx-transactions.md,
+    docs/internal-test-results.md
+    ; Validate two-index writes and recovery on Linux and Windows.
+
 2026-12-28 01:26 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/letolocaltx.c,
     source/client/letolocalundo.c

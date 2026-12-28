@@ -86,11 +86,19 @@ See [incremental-journal-plan.md](incremental-journal-plan.md).
 
 Managed SQL writes also accept `{"ITEMS", "/data/items.dbf", "DBFNTX_EXCLUSIVE"}`
 as the fifth argument to `leto_SQLExec()`. The same directory ownership,
-locking and recovery rules apply. The supported index is a single NTX with
-the same base name as the DBF, such as `items.ntx`. The index is opened and
-maintained during writes. Independently named NTX files and multiple NTX
-indexes are unsupported and must not be used with this mode. The caller must
-ensure this contract before writing. Snapshot remains the default, and
+locking and recovery rules apply. The same-name NTX, such as `items.ntx`,
+is opened automatically when present. Pass a fourth element containing up
+to four additional existing NTX paths in the same directory.
+
+```harbour
+{ "ITEMS", "/data/items.dbf", "DBFNTX_EXCLUSIVE", ;
+  { "/data/by_qty.ntx", "/data/by_name.ntx" } }
+```
+
+Exclude the automatically opened same-name index from the list. Duplicate
+paths, missing files and paths outside the managed directory are rejected.
+The caller must list all additional indexes used by the table.
+Snapshot remains the default, and
 `LETO_LOCAL_INCREMENTAL=1` also enables incremental journaling for this mode.
 
 Use `python3 tests/run_sql_local_ntx.py` on Linux or

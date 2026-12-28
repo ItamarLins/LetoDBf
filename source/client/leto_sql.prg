@@ -1250,6 +1250,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
    LOCAL address, err, own:=.F., joined:=.F., started:=.F.
    LOCAL committing:=.F., success:=.F., count:=0, used:={}
    LOCAL localMode:=ValType(aLocal)=="A", localActive:=.F., localFile, localError, indexFile, localDriver:="DBFCDX", indexExt:=".cdx"
+   LOCAL extraIndexes:={}, indexPath, indexPos, orderCount
    LOCAL localCloseFailed:=.F.
    cError:=""
    nAffected:=0
@@ -1261,7 +1262,7 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
          Break("Local SQL requires { table, path, 'DBFCDX_EXCLUSIVE' }")
       ENDIF
       IF localMode
-         IF Len(aLocal)!=3 .OR. ValType(aLocal[1])!="C" .OR. ;
+         IF (Len(aLocal)!=3 .AND. Len(aLocal)!=4) .OR. ValType(aLocal[1])!="C" .OR. ;
             ValType(aLocal[2])!="C" .OR. ;
             !(aLocal[3]=="DBFCDX_EXCLUSIVE" .OR. aLocal[3]=="DBFNTX_EXCLUSIVE")
             Break("Local SQL requires DBFCDX_EXCLUSIVE or DBFNTX_EXCLUSIVE")
@@ -1269,6 +1270,14 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
          IF aLocal[3]=="DBFNTX_EXCLUSIVE"
             localDriver:="DBFNTX"
             indexExt:=".ntx"
+         ENDIF
+         IF Len(aLocal)==4
+            IF localDriver!="DBFNTX" .OR. ValType(aLocal[4])!="A"
+               Break("Additional indexes require DBFNTX_EXCLUSIVE and an array of paths")
+            ENDIF
+            IF Len(aLocal[4])>4
+               Break("At most four additional NTX indexes are supported")
+            ENDIF
          ENDIF
          IF leto_ConnectionInTransaction()
             Break("Local SQL cannot join a LETO transaction")
@@ -1353,6 +1362,18 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
             Break(localError)
          ENDIF
          localActive:=.T.
+         IF Len(aLocal)==4
+            FOR indexPos:=1 TO Len(aLocal[4])
+               IF ValType(aLocal[4][indexPos])!="C"
+                  Break("Invalid NTX path")
+               ENDIF
+               indexPath:=leto_LocalTxAddIndex(aLocal[4][indexPos])
+               IF indexPath==NIL
+                  Break("Invalid, duplicate or unsupported NTX path")
+               ENDIF
+               AAdd(extraIndexes,indexPath)
+            NEXT
+         ENDIF
          address:={{name,leto_LocalTxPath(localFile),localDriver}}
       ENDIF
       LQOpen(t,address,opened,.T.,joined,used,op=="INSERT")
@@ -1371,6 +1392,13 @@ FUNCTION leto_SQLExec(cSql,aParams,cError,nAffected,aLocal)
                Break("Cannot open local index")
             ENDIF
          ENDIF
+         FOR indexPos:=1 TO Len(extraIndexes)
+            orderCount:=OrdCount()
+            OrdListAdd(leto_LocalTxPath(extraIndexes[indexPos]))
+            IF OrdCount()!=orderCount+1
+               Break("Cannot open additional NTX index")
+            ENDIF
+         NEXT
          IF ! leto_LocalTxSeal()
             Break("Cannot seal local SQL recovery journal")
          ENDIF
