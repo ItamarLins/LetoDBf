@@ -163,6 +163,11 @@ PROCEDURE Main(cPort,cFlag)
             OutStd("Custom order was not rejected"+Chr(10))
             ok:=.F.
          ENDIF
+         IF !RejectedIndex({|| WB->(dbOrderInfo(DBOI_KEYADD,,"CUSTOMID",2))}) .OR. ;
+            !RejectedIndex({|| WB->(dbOrderInfo(DBOI_KEYDELETE,,"CUSTOMID",2))})
+            OutStd("Custom key mutation was not rejected in transaction"+Chr(10))
+            ok:=.F.
+         ENDIF
 #endif
 #ifdef TEST_NTX
          WB->(OrdSetFocus("TXNUMEXPR"))

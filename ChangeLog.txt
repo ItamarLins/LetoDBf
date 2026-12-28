@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 09:21 UTC-0300  Itamar Lins
+  * source/client/leto1.c
+    ! Reject custom index key additions and deletions during transactions
+      because these operations bypass the buffered rollback path.
+  * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
+    ; Verify and document the restriction. Unique and custom order
+      navigation with pending updates remains guarded.
+
 2026-12-28 09:16 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     % Evaluate table-local WHERE predicates before subsequent INNER JOIN

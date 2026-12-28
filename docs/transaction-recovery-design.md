@@ -245,6 +245,11 @@ The pending-append test covers conditional CDX navigation and changes to
 FOR membership. Unique and custom CDX orders remain rejected during
 pending transaction navigation.
 
+Custom key additions and deletions are also rejected while a transaction
+is active. These operations currently go directly to the server and cannot
+be rolled back with the buffered record updates. Unique and custom order
+navigation remains guarded when the table has pending updates.
+
 ## Windows recovery ownership validation
 
 Seven isolated NTFS scenarios passed with TLS. The test verifies rejection

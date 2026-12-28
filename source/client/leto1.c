@@ -6180,6 +6180,13 @@ static HB_ERRCODE letoOrderInfo( LETOAREAP pArea, HB_USHORT uiIndex, LPDBORDERIN
          pOrderInfo->itmResult = hb_itemPutL( pOrderInfo->itmResult, HB_FALSE );
          if( ! pTagInfo || ! pTagInfo->fCustom )  /* need a custom index to work with */
             return HB_FAILURE;
+         /* Custom key operations are sent immediately and are not part of
+            the transaction buffer or its rollback journal. */
+         if( pConnection->fTransActive )
+         {
+            commonError( pArea, EG_UNSUPPORTED, 1000, 0, NULL, 0, NULL );
+            return HB_FAILURE;
+         }
 
          ulLen = eprintf( pData, "%c;%lu;%d;%s;%lu;", LETOCMD_dboi, pTable->hTable, uiIndex,
                                   pTagInfo->TagName, pTable->ulRecNo );
