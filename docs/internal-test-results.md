@@ -17,6 +17,25 @@ The standalone Linux test also verified that a small change to a sparse
 1 GiB file generated a journal smaller than 8 KiB. These are functional
 checks using synthetic data, with no throughput comparison claimed.
 
+## Local multi-DBF journal comparison — 2026-12-28
+
+| Platform | Snapshot median | Incremental median | Lower elapsed time |
+| --- | ---: | ---: | ---: |
+| Linux / ext4 | 4355 ms | 4012 ms | 7.9% |
+| Windows / NTFS / Zig | 8066 ms | 6424 ms | 20.4% |
+
+Three alternating runs per mode updated one row in each of two synthetic
+180,000-row DBFCDX tables. Timings include SQL scans and batch commit.
+Each run verified both updated rows. Linux snapshot times were
+4355/4270/4407 ms and incremental times 4012/3744/4187 ms. Windows times
+were 9532/7010/8066 ms and 6679/6175/6424 ms, respectively.
+
+The snapshot remains the default. These results favor incremental journaling
+for small updates to large tables, with noticeable timing variation on Windows.
+They do not establish performance for large updates or real workloads.
+Reproduce with `python3 tests/run_benchmark_local_batch.py` on Linux
+or `tests/Executar-Benchmark-LocalBatch-Windows.ps1` with Zig on Windows.
+
 ## Local SQL journal comparison — local-linux-01, 2026-12-28
 
 | Measurement | Snapshot | Incremental |

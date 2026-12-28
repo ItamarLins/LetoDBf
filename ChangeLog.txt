@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 01:53 UTC-0300  Itamar Lins
+  * tests/benchmark_local_batch.prg, tests/run_benchmark_local_batch.py,
+    tests/Executar-Benchmark-LocalBatch-Windows.ps1,
+    docs/internal-test-results.md, docs/local-dbfcdx-transactions.md
+    + Compare snapshot and incremental journals for two-table SQL batches.
+    ; Record Linux and Windows medians. Keep snapshots as the default
+      pending representative workload measurements.
+
 2026-12-28 01:48 UTC-0300  Itamar Lins
   * include/letolocalundo.h, source/client/leto_undo.c,
     source/client/letolocalundo.c, source/client/letolocaltx.c,

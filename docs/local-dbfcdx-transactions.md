@@ -41,6 +41,10 @@ are currently unsupported. An uncertain commit or failed recovery requires
 recovery before further access. The API executes a batch in one call and does
 not expose a transaction spanning separate calls.
 
+The bounded multi-table comparison in `internal-test-results.md` favored
+incremental journaling for small updates to large synthetic tables. Retain
+the snapshot default until representative workloads justify a change.
+
 Run `python3 tests/run_sql_local_batch.py` on Linux or
 `tests/Executar-SQLLocalBatch-Windows.ps1` with Zig on Windows after building
 the RDD. The tests cover commit, rollback after a failed statement and
