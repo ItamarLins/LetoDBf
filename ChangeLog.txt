@@ -3,6 +3,15 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-27 21:27 UTC-0300  Itamar Lins
+  * tests/journal_probe.prg, tests/journal_probe_driver.c,
+    tests/journal_probe_audit.c, tests/run_journal_probe.py,
+    docs/incremental-journal-plan.md
+    + Add a disposable Linux file interception probe for DBF, CDX and FPT.
+    ; Physical write counts matched Harbour callbacks in the tested workload.
+      Document the remaining coverage and open-time truncation requirements.
+      Production journaling remains unchanged.
+
 2026-12-27 20:13 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/letolocaltx.c, rddleto.hbp,
     include/letotxjournal.h, source/server/letotxjournal.c,
