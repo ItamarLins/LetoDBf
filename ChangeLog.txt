@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 09:58 UTC-0300  Itamar Lins
+  * include/letocl.h, source/client/leto1.c
+    + Support single-record membership changes in unique conditional
+      orders. Check indexed key collisions before merging.
+  * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
+    ; Verify entry, exit and collision handling for UNIQUE FOR orders.
+
 2026-12-28 09:54 UTC-0300  Itamar Lins
   * source/client/leto1.c
     + Allow a single non-colliding unique key move in a conditional
