@@ -1073,8 +1073,63 @@ STATIC FUNCTION LQAggregateFinish(plan,orders,having,visible)
 
 /* Emit unmatched right rows after the corresponding left-prefix scan.
  * Earlier outer joins are completed first, so chained joins see their rows. */
+/* Push only table-local predicates through inner joins. Outer joins retain
+ * their original evaluation order and null extension semantics. */
+STATIC FUNCTION LQPrepareFilters(aTables,aJoins,aWheres)
+   LOCAL nIndex
+   IF Len(aJoins)==0 .OR. Len(aWheres)==0
+      RETURN NIL
+   ENDIF
+   FOR nIndex:=1 TO Len(aJoins)
+      IF aJoins[nIndex][4]!="INNER"
+         RETURN NIL
+      ENDIF
+   NEXT
+   FOR nIndex:=1 TO Len(aTables)
+      IF Len(aTables[nIndex])<10
+         AAdd(aTables[nIndex],{})
+      ELSE
+         aTables[nIndex][10]:={}
+      ENDIF
+   NEXT
+   FOR nIndex:=1 TO Len(aWheres)
+      IF aWheres[nIndex][1]=="EXPR"
+         LQDistributeFilter(aWheres[nIndex][2],aTables)
+      ENDIF
+   NEXT
+   RETURN NIL
+
+STATIC FUNCTION LQDistributeFilter(aNode,aTables)
+   LOCAL nTable
+   IF aNode[1]=="AND"
+      LQDistributeFilter(aNode[2],aTables)
+      LQDistributeFilter(aNode[3],aTables)
+   ELSE
+      nTable:=LQPredicateTable(aNode)
+      IF nTable>0
+         AAdd(aTables[nTable][10],aNode)
+      ENDIF
+   ENDIF
+   RETURN NIL
+
+/* Zero means a literal, minus one means more than one source. */
+STATIC FUNCTION LQPredicateTable(aNode)
+   LOCAL nLeft,nRight
+   IF aNode[1]=="P"
+      nLeft:=IIF(aNode[2][1]=="F",aNode[2][2],0)
+      nRight:=IIF(aNode[3][2][1]=="F",aNode[3][2][2],0)
+   ELSE
+      nLeft:=LQPredicateTable(aNode[2])
+      nRight:=LQPredicateTable(aNode[3])
+   ENDIF
+   IF nLeft<0 .OR. nRight<0 .OR. (nLeft>0 .AND. nRight>0 .AND. nLeft!=nRight)
+      RETURN -1
+   ENDIF
+   RETURN Max(nLeft,nRight)
+
 STATIC FUNCTION LQExecute(tables,sel,joins,wheres,orders,rows,stats,aggregate,lCapture)
    LOCAL i,j,t,oldNull
+   LQPrepareFilters(tables,joins,wheres)
    LQWalk(1,tables,sel,joins,wheres,orders,rows,stats,lCapture==.T.,aggregate)
    FOR i:=2 TO Len(tables)
       IF ASCan({"RIGHT","FULL"},joins[i-1][4])==0
@@ -1165,9 +1220,17 @@ STATIC FUNCTION LQWalk(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,
 
 /* A match is determined by ON before WHERE or any subsequent join. */
 STATIC FUNCTION LQWalkMatch(depth,tables,sel,joins,wheres,orders,rows,stats,lCapture,aggregate)
-   LOCAL t
+   LOCAL t, nFilter
    IF depth>1 .AND. !LQTest(joins[depth-1],tables)
       RETURN .F.
+   ENDIF
+   t:=tables[depth]
+   IF Len(t)>=10
+      FOR nFilter:=1 TO Len(t[10])
+         IF !LQEvalPredicate(t[10][nFilter],tables)
+            RETURN .F.
+         ENDIF
+      NEXT
    ENDIF
    IF depth>1 .AND. ASCan({"RIGHT","FULL"},joins[depth-1][4])>0
       t:=tables[depth]

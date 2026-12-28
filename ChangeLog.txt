@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 09:16 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    % Evaluate table-local WHERE predicates before subsequent INNER JOIN
+      sources. Preserve cross-table predicates and outer join semantics.
+  * docs/sql-query-optimization.md, tests/test_sql_filter_pushdown.prg
+    ; Document predicate pushdown and verify reduced record visits on Linux.
+
 2026-12-28 09:13 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     + Support editable RIGHT and FULL JOIN cursors using the existing
