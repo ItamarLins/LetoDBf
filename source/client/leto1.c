@@ -627,13 +627,44 @@ static HB_BOOL leto_TransStaticCustomOrder( LETOAREAP pArea )
           ! hb_setGetDeleted();
 }
 
+/* A unique field tag can use the server index only while its keys and
+   membership remain unchanged. Expressions and new rows require a merge. */
+static HB_BOOL leto_TransStaticUniqueOrder( LETOAREAP pArea )
+{
+   LETOTABLE * pTable = pArea->pTable;
+   LETOTAGINFO * pTag = pTable->pTagCurrent;
+   LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
+   HB_ULONG ulIndex;
+   HB_U64 ullField;
+
+   if( ! pTag || ! pTag->fUniqueKey || pTag->fCustom ||
+       ! pTag->uiFieldTag || pTag->uiFieldTag > 64 ||
+       ( pTag->ForExpr && *pTag->ForExpr ) ||
+       ( pTag->WhileExpr && *pTag->WhileExpr ) ||
+       pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ||
+       hb_setGetDeleted() || ! pConnection || pConnection->uiTransAppend )
+      return HB_FALSE;
+
+   ullField = ( ( HB_U64 ) 1 << ( pTag->uiFieldTag - 1 ) );
+   for( ulIndex = 0; ulIndex < pConnection->ulRecsInList; ++ulIndex )
+   {
+      TRANSACTLIST * pEntry = &pConnection->pTransList[ ulIndex ];
+      if( ( pEntry->hTable == pTable->hTable ||
+            ( pTable->ullTableIdentity && pEntry->ullTableIdentity == pTable->ullTableIdentity ) ) &&
+          ( pEntry->ullFieldsChanged & ullField ) )
+         return HB_FALSE;
+   }
+   return HB_TRUE;
+}
+
 /* Do not silently omit pending records when the current order or filter
    cannot be evaluated against the transaction's local images. */
 static HB_BOOL leto_UnsupportedLockedNavigation( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
    if( ( pTable->pTagCurrent && leto_HasIndexedTransUpdates( pTable ) &&
-         ! leto_UseTransFieldOrder( pArea ) && ! leto_TransStaticCustomOrder( pArea ) ) ||
+         ! leto_UseTransFieldOrder( pArea ) && ! leto_TransStaticCustomOrder( pArea ) &&
+         ! leto_TransStaticUniqueOrder( pArea ) ) ||
        ( leto_HasLockedAppends( pTable ) &&
          ! pTable->pTagCurrent &&
          ( pArea->area.dbfi.itmCobExpr || pArea->area.dbfi.abFilterText ) ) )

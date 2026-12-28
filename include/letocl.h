@@ -261,6 +261,7 @@ typedef struct
    HB_ULONG          hTable;
    HB_ULONG          ulRecNo;
    HB_U64            ullTableIdentity;
+   HB_U64            ullFieldsChanged;
 } TRANSACTLIST;
 
 typedef struct

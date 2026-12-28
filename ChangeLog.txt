@@ -3,6 +3,15 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 09:32 UTC-0300  Itamar Lins
+  * include/letocl.h, source/client/letocl.c, source/client/leto1.c
+    + Track changed fields in buffered transactions. Allow navigation
+      through unique field orders when the key is unchanged, no appends
+      are pending and no filters or conditional expressions apply.
+  * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
+    ; Verify non-key updates and rejection after a key change. Document
+      the remaining limits.
+
 2026-12-28 09:27 UTC-0300  Itamar Lins
   * source/client/leto1.c
     + Allow navigation through existing custom index keys during buffered

@@ -245,7 +245,10 @@ The pending-append test covers conditional CDX navigation and changes to
 FOR membership. Custom CDX orders can use the server's existing manual
 keys during buffered updates when there is no FOR/WHILE expression,
 filter, unique flag or SET DELETED filtering. Pending appends do not
-create manual keys. Other custom orders and unique orders remain guarded.
+create manual keys. Unique field orders also support navigation when
+the field has not been updated, no appends are pending, and the same
+filter and expression restrictions apply. The first 64 fields are tracked.
+Other unique and custom orders remain guarded.
 
 Custom key additions and deletions are also rejected while a transaction
 is active. These operations currently go directly to the server and cannot

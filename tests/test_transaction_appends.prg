@@ -428,6 +428,36 @@ PROCEDURE Main(cPort,cFlag)
          WB->(dbSeek(3))
          ok:=ok .AND. WB->(Found()) .AND. WB->VAL==30
       ENDIF
+#ifndef TEST_NTX
+      IF ok
+         lDeleted:=Set(_SET_DELETED,.F.)
+         WA->(dbGoto(nFirst))
+         leto_BeginTransaction()
+         WA->VAL:=26
+         WA->(dbCommit())
+         WB->(OrdSetFocus("UNIQUEID"))
+         ok:=WB->(dbSeek(2)) .AND. WB->VAL==26
+         IF !ok
+            OutStd("Unique seek found "+hb_ValToStr(WB->(Found()))+ ;
+               " rec "+hb_ntos(WB->(RecNo()))+" value "+hb_ValToStr(WB->VAL)+ ;
+               " writer "+hb_ValToStr(WA->VAL)+Chr(10))
+         ENDIF
+         IF ok
+            WA->(dbGoto(nFirst))
+            WA->ID:=77
+            WA->(dbCommit())
+            ok:=RejectedIndex({|| WB->(dbSeek(2))})
+            IF !ok
+               OutStd("Unique key change was not guarded"+Chr(10))
+            ENDIF
+         ENDIF
+         leto_Rollback(.F.)
+         Set(_SET_DELETED,lDeleted)
+         WB->(OrdSetFocus("ID"))
+         IF !ok
+            OutStd("Unique field order transaction check failed"+Chr(10))
+         ENDIF
+      ENDIF
       IF ok
          lDeleted:=Set(_SET_DELETED,.F.)
          WA->(dbGoto(1))
@@ -451,6 +481,7 @@ PROCEDURE Main(cPort,cFlag)
          Set(_SET_DELETED,lDeleted)
          WB->(OrdSetFocus("ID"))
       ENDIF
+#endif
       IF ok
          dbSelectArea("WA")
          leto_BeginTransaction()
