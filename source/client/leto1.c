@@ -82,6 +82,7 @@ static HB_BYTE * leto_TableType( void )
 static HB_BOOL leto_UseTransFieldOrder( LETOAREAP pArea );
 static HB_BOOL leto_HasIndexedTransUpdates( LETOTABLE * pTable );
 static HB_BOOL leto_TransExpressionFields( LETOAREAP pArea, const char * p, HB_U64 * pullFields );
+static int leto_TransSeekCompare( LETOAREAP pArea, LETOTAGINFO * pTag, PHB_ITEM pValue, PHB_ITEM pKey );
 static HB_ERRCODE leto_MoveTransFieldOrder( LETOAREAP pArea, int iDirection, HB_BOOL fBoundary );
 static PHB_ITEM leto_mkCodeBlock( const char * szExp, HB_ULONG ulLen );
 
@@ -946,7 +947,8 @@ static HB_BOOL leto_HasTransRecord( LETOTABLE * pTable, HB_ULONG ulRec )
       if( pEntry->ulRecNo == ulRec &&
           ( ! pTable->pTagCurrent || ! pTable->pTagCurrent->fUniqueKey ||
             ( pTable->pTagCurrent->pExtra &&
-              ( ( LETOTAGEXTRAINFO * ) pTable->pTagCurrent->pExtra )->ulUniqueChanged == ulRec ) ) &&
+              ( ( LETOTAGEXTRAINFO * ) pTable->pTagCurrent->pExtra )->ullUniqueFields &
+              pEntry->ullFieldsChanged ) ) &&
           ( pEntry->hTable == pTable->hTable ||
             ( pTable->ullTableIdentity && pEntry->ullTableIdentity == pTable->ullTableIdentity ) ) )
          return HB_TRUE;
@@ -959,7 +961,7 @@ static HB_BOOL leto_TransOrderEntry( LETOTABLE * pTable, TRANSACTLIST * pEntry )
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    return ! pTag->fUniqueKey ||
           ( pTag->pExtra &&
-            ( ( LETOTAGEXTRAINFO * ) pTag->pExtra )->ulUniqueChanged == pEntry->ulRecNo );
+            ( ( LETOTAGEXTRAINFO * ) pTag->pExtra )->ullUniqueFields & pEntry->ullFieldsChanged );
 }
 
 /* Explicit opt-in for trusted, deterministic functions implemented identically
@@ -1208,16 +1210,19 @@ static HB_BOOL leto_TransForVisible( LETOAREAP pArea, LETOTAGINFO * pTag )
    return visible;
 }
 
-/* Merge one changed unique key or FOR membership. If the record is
-   visible, the server must confirm that the key has no other indexed
-   owner. Multiple affected records or collisions remain guarded. */
+/* Merge a bounded set of unique key or FOR changes. Each visible key
+   must be distinct in the overlay and have no other server owner.
+   Swaps and collisions remain guarded. */
 static HB_BOOL leto_TransUniqueMerge( LETOAREAP pArea )
 {
+   enum { LETO_UNIQUE_MERGE_MAX = 64 };
    LETOTABLE * pTable = pArea->pTable;
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
    LETOTAGEXTRAINFO * pExtra;
-   HB_ULONG ulIndex, ulChanged = 0, ulSaved;
+   HB_ULONG aRecords[ LETO_UNIQUE_MERGE_MAX ], ulIndex, ulSaved;
+   PHB_ITEM aKeys[ LETO_UNIQUE_MERGE_MAX ];
+   unsigned int uiCount = 0, uiKeys = 0, ui;
    HB_BOOL fEof, fBof, fFound, fValid = HB_FALSE;
    HB_U64 ullField, ullForFields = 0;
 
@@ -1244,32 +1249,46 @@ static HB_BOOL leto_TransUniqueMerge( LETOAREAP pArea )
       {
          if( ! ( pEntry->ullFieldsChanged & ( ullField | ullForFields ) ) )
             continue;
-         if( ulChanged && ulChanged != pEntry->ulRecNo )
-            return HB_FALSE;
-         ulChanged = pEntry->ulRecNo;
+         for( ui = 0; ui < uiCount && aRecords[ ui ] != pEntry->ulRecNo; ++ui ) {}
+         if( ui == uiCount )
+         {
+            if( uiCount == LETO_UNIQUE_MERGE_MAX )
+               return HB_FALSE;
+            aRecords[ uiCount++ ] = pEntry->ulRecNo;
+         }
       }
    }
-   if( ! ulChanged )
+   if( ! uiCount )
       return HB_FALSE;
 
    ulSaved = pTable->ulRecNo;
    fEof = pTable->fEof;
    fBof = pTable->fBof;
    fFound = pTable->fFound;
-   if( LetoDbGoTo( pTable, ulChanged ) == HB_SUCCESS )
+   fValid = HB_TRUE;
+   for( ui = 0; fValid && ui < uiCount; ++ui )
    {
-      if( ! leto_TransForVisible( pArea, pTag ) )
-         fValid = HB_TRUE; /* The record is outside the conditional index. */
-      else
+      if( LetoDbGoTo( pTable, aRecords[ ui ] ) != HB_SUCCESS )
+         fValid = HB_FALSE;
+      else if( leto_TransForVisible( pArea, pTag ) )
       {
          char szKey[ LETO_MAX_KEY ];
          PHB_ITEM pKey = hb_itemNew( leto_KeyEval( pArea, pTag ) );
          HB_USHORT uiLen = leto_KeyToStr( pArea, szKey, pTag->cKeyType, pKey, pTag->uiKeySize );
-         if( LetoDbSeek( pTable, szKey, uiLen, HB_FALSE, HB_FALSE ) == HB_SUCCESS )
-            fValid = ! pTable->fFound || pTable->ulRecNo == ulChanged;
-         hb_itemRelease( pKey );
+         unsigned int uiKey;
+         for( uiKey = 0; uiKey < uiKeys; ++uiKey )
+            if( leto_TransSeekCompare( pArea, pTag, pKey, aKeys[ uiKey ] ) == 0 )
+               break;
+         if( uiKey < uiKeys )
+            fValid = HB_FALSE;
+         else if( LetoDbSeek( pTable, szKey, uiLen, HB_FALSE, HB_FALSE ) != HB_SUCCESS ||
+                  ( pTable->fFound && pTable->ulRecNo != aRecords[ ui ] ) )
+            fValid = HB_FALSE;
+         aKeys[ uiKeys++ ] = pKey;
       }
    }
+   for( ui = 0; ui < uiKeys; ++ui )
+      hb_itemRelease( aKeys[ ui ] );
    if( LetoDbGoTo( pTable, fEof ? 0 : ulSaved ) != HB_SUCCESS )
       return HB_FALSE;
    pTable->fEof = fEof;
@@ -1277,7 +1296,7 @@ static HB_BOOL leto_TransUniqueMerge( LETOAREAP pArea )
    pTable->fFound = fFound;
    pExtra->ullUniqueEpoch = pConnection->ullTransEpoch;
    pExtra->ullUniqueRevision = pConnection->ullTransRevision;
-   pExtra->ulUniqueChanged = fValid ? ulChanged : 0;
+   pExtra->ullUniqueFields = fValid ? ullField | ullForFields : 0;
    pExtra->fUniqueChecked = HB_TRUE;
    pExtra->fUniqueMerge = fValid;
    return fValid;

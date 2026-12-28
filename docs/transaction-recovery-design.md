@@ -246,12 +246,12 @@ FOR membership. Custom CDX orders can use the server's existing manual
 keys during buffered updates when there is no FOR/WHILE expression,
 filter, unique flag or SET DELETED filtering. Pending appends do not
 create manual keys. Unique field orders also support navigation when
-the field has not been updated. A single changed key is supported if a
-server seek confirms that no other indexed record owns the new key.
-For a conditional unique field order, a single record may change its
-key or FOR dependencies. The merge reevaluates membership and checks
-for a collision if the record belongs to the index. Records outside
-the condition do not participate in the collision check. No appends, filters,
+the field has not been updated. Up to 64 affected records can be merged
+when their visible keys are distinct and server seeks confirm that
+no other indexed record owns each new key. Conditional unique field
+orders also reevaluate FOR membership. Records outside the condition
+do not participate in collision checks. Key swaps, collisions and
+larger affected sets remain guarded. No appends, filters,
 WHILE expressions or SET DELETED are allowed for this merge.
 The server index can also be used when neither the key nor any field in
 the validated FOR expression has changed. Stable unique key expressions validated by the

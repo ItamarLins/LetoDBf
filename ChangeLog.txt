@@ -3,6 +3,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-28 10:04 UTC-0300  Itamar Lins
+  * tests/test_transaction_alias_identity.prg
+    ; Verify interleaved writes, late and idle aliases, and visibility
+      through different indexes across commit and rollback.
+
+2026-12-28 10:00 UTC-0300  Itamar Lins
+  * include/letocl.h, source/client/leto1.c
+    + Merge up to 64 affected records in unique orders after checking
+      server keys and collisions between pending changes.
+    ! Keep key swaps and conflicting changes guarded.
+  * tests/test_transaction_appends.prg, docs/transaction-recovery-design.md
+    ; Cover multiple key moves and document the merge limits.
+
 2026-12-28 09:58 UTC-0300  Itamar Lins
   * include/letocl.h, source/client/leto1.c
     + Support single-record membership changes in unique conditional

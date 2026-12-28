@@ -484,6 +484,24 @@ PROCEDURE Main(cPort,cFlag)
          ENDIF
          leto_Rollback(.F.)
          IF ok
+            WA->(dbGoto(nFirst))
+            leto_BeginTransaction()
+            WA->ID:=77
+            WA->(dbCommit())
+            WA->(dbGoto(nSecond))
+            WA->ID:=88
+            WA->(dbCommit())
+            ok:=WB->(dbSeek(77)) .AND. WB->ID==77 .AND. ;
+               WB->(dbSeek(88)) .AND. WB->ID==88
+            IF ok
+               WA->(dbGoto(nSecond))
+               WA->ID:=77
+               WA->(dbCommit())
+               ok:=RejectedIndex({|| WB->(dbSeek(77))})
+            ENDIF
+            leto_Rollback(.F.)
+         ENDIF
+         IF ok
             WA->(dbGoto(1))
             leto_BeginTransaction()
             WA->VAL:=25
