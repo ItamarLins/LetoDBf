@@ -945,8 +945,8 @@ static HB_BOOL leto_HasTransRecord( LETOTABLE * pTable, HB_ULONG ulRec )
       TRANSACTLIST * pEntry = &pConnection->pTransList[ i ];
       if( pEntry->ulRecNo == ulRec &&
           ( ! pTable->pTagCurrent || ! pTable->pTagCurrent->fUniqueKey ||
-            ( pTable->pTagCurrent->uiFieldTag && pTable->pTagCurrent->uiFieldTag <= 64 &&
-              ( pEntry->ullFieldsChanged & ( ( HB_U64 ) 1 << ( pTable->pTagCurrent->uiFieldTag - 1 ) ) ) ) ) &&
+            ( pTable->pTagCurrent->pExtra &&
+              ( ( LETOTAGEXTRAINFO * ) pTable->pTagCurrent->pExtra )->ulUniqueChanged == ulRec ) ) &&
           ( pEntry->hTable == pTable->hTable ||
             ( pTable->ullTableIdentity && pEntry->ullTableIdentity == pTable->ullTableIdentity ) ) )
          return HB_TRUE;
@@ -958,8 +958,8 @@ static HB_BOOL leto_TransOrderEntry( LETOTABLE * pTable, TRANSACTLIST * pEntry )
 {
    LETOTAGINFO * pTag = pTable->pTagCurrent;
    return ! pTag->fUniqueKey ||
-          ( pTag->uiFieldTag && pTag->uiFieldTag <= 64 &&
-            ( pEntry->ullFieldsChanged & ( ( HB_U64 ) 1 << ( pTag->uiFieldTag - 1 ) ) ) );
+          ( pTag->pExtra &&
+            ( ( LETOTAGEXTRAINFO * ) pTag->pExtra )->ulUniqueChanged == pEntry->ulRecNo );
 }
 
 /* Explicit opt-in for trusted, deterministic functions implemented identically
@@ -1208,9 +1208,9 @@ static HB_BOOL leto_TransForVisible( LETOAREAP pArea, LETOTAGINFO * pTag )
    return visible;
 }
 
-/* Merge a single changed unique key only when the server confirms that
-   the new key has no other indexed owner. Multiple changes or collisions
-   require knowledge of the index's duplicate suppression history. */
+/* Merge one changed unique key or FOR membership. If the record is
+   visible, the server must confirm that the key has no other indexed
+   owner. Multiple affected records or collisions remain guarded. */
 static HB_BOOL leto_TransUniqueMerge( LETOAREAP pArea )
 {
    LETOTABLE * pTable = pArea->pTable;
@@ -1242,9 +1242,7 @@ static HB_BOOL leto_TransUniqueMerge( LETOAREAP pArea )
       if( pEntry->hTable == pTable->hTable ||
           ( pTable->ullTableIdentity && pEntry->ullTableIdentity == pTable->ullTableIdentity ) )
       {
-         if( pEntry->ullFieldsChanged & ullForFields )
-            return HB_FALSE;
-         if( ! ( pEntry->ullFieldsChanged & ullField ) )
+         if( ! ( pEntry->ullFieldsChanged & ( ullField | ullForFields ) ) )
             continue;
          if( ulChanged && ulChanged != pEntry->ulRecNo )
             return HB_FALSE;
@@ -1279,6 +1277,7 @@ static HB_BOOL leto_TransUniqueMerge( LETOAREAP pArea )
    pTable->fFound = fFound;
    pExtra->ullUniqueEpoch = pConnection->ullTransEpoch;
    pExtra->ullUniqueRevision = pConnection->ullTransRevision;
+   pExtra->ulUniqueChanged = fValid ? ulChanged : 0;
    pExtra->fUniqueChecked = HB_TRUE;
    pExtra->fUniqueMerge = fValid;
    return fValid;

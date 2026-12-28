@@ -131,6 +131,7 @@ typedef struct _LETOTAGEXTRAINFO
    HB_USHORT * puiFields;               /* index fields array */
    HB_U64      ullUniqueEpoch;
    HB_U64      ullUniqueRevision;
+   HB_ULONG    ulUniqueChanged;
    HB_BOOL     fUniqueChecked;
    HB_BOOL     fUniqueMerge;
 
