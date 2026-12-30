@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 11:47 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Reject scoped SUM and GROUP BY requests when the selected index is
+      unavailable. Validate scope lengths before converting keys.
+    ; Scoped SUM and GROUP BY passed on Linux with ASan/LSan.
+
+
 2026-12-30 11:42 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Use the USERSTRU pointer difference directly when updating the first

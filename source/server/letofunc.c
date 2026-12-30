@@ -15808,6 +15808,50 @@ static void letoPutDouble( char * ptr, PHB_ITEM pItem, double dSum, HB_SHORT iDe
       hb_xfree( buffer );
 }
 
+/* Decode optional aggregate scopes only after a valid order is selected. */
+static HB_BOOL leto_AggregateScopes( AREAP pArea, PAREASTRU pAStru,
+                                     const char * pOrder, const char * pFlag,
+                                     HB_ULONG ulDataLen, PHB_ITEM * ppTop,
+                                     PHB_ITEM * ppBottom )
+{
+   const char * pEnd = pOrder + ulDataLen;
+   const char * ptr;
+   int iKeyLen;
+
+   if( pFlag >= pEnd || pEnd - pFlag < 2 )
+      return HB_FALSE;
+   ptr = pFlag + 2;
+   if( ptr >= pEnd )
+      return HB_TRUE;
+
+   iKeyLen = ( HB_UCHAR ) *ptr++;
+   if( ! iKeyLen )
+      return HB_TRUE;
+   if( ! pAStru || ! pAStru->pTagCurrent || ! pAStru->pTagCurrent->pIStru ||
+       pEnd - ptr < iKeyLen )
+      return HB_FALSE;
+
+   {
+      const char * pTop = ptr;
+      int iTopLen = iKeyLen;
+
+      if( pAStru->pTagCurrent->pIStru->cKeyType == 'D' && iTopLen > 8 )
+         return HB_FALSE;
+      ptr += iKeyLen;
+      /* A zero bottom length can be the terminating byte of the request. */
+      iKeyLen = ptr < pEnd ? ( HB_UCHAR ) *ptr++ : 0;
+      if( pEnd - ptr < iKeyLen ||
+          ( pAStru->pTagCurrent->pIStru->cKeyType == 'D' && iKeyLen > 8 ) )
+         return HB_FALSE;
+      *ppTop = leto_KeyToItem( pArea, pTop, iTopLen, pOrder,
+                               pAStru->pTagCurrent->pIStru->cKeyType );
+   }
+   if( iKeyLen )
+      *ppBottom = leto_KeyToItem( pArea, ptr, iKeyLen, pOrder,
+                                 pAStru->pTagCurrent->pIStru->cKeyType );
+   return HB_TRUE;
+}
+
 static void leto_GroupBy( PUSERSTRU pUStru, char * szData )
 {
    AREAP        pArea = ( AREAP ) hb_rddGetCurrentWorkAreaPointer();
@@ -15815,7 +15859,7 @@ static void leto_GroupBy( PUSERSTRU pUStru, char * szData )
    char       * pGroup, * pFields, * pFilter, * pFlag;
    HB_ULONG     ulDataLen = strlen( szData );
 
-   if( ! pArea || leto_GetParam( szData, &pGroup, &pFields, &pFilter, &pFlag, NULL ) < 5 )
+   if( ! pArea || ! pUStru->pCurAStru || leto_GetParam( szData, &pGroup, &pFields, &pFilter, &pFlag, NULL ) < 5 )
       leto_SendAnswer( pUStru, szErr2, 4 );
    else
    {
@@ -15829,7 +15873,7 @@ static void leto_GroupBy( PUSERSTRU pUStru, char * szData )
       HB_USHORT    uiCount = 0, uiAllocated = 10, uiIndex, uiGroup;
       HB_BOOL      bEnd = HB_FALSE;
       VALGRP *     pSumFields = ( VALGRP * ) hb_xgrab( sizeof( VALGRP ) * uiAllocated );
-      int          iKeyLen, iDec;
+      int          iDec;
       char         szFieldName[ HB_SYMBOL_NAME_LEN + 1 ];
       PHB_ITEM     pValFilter, pNumItem;
       PHB_ITEM     pGroupBlock = NULL;
@@ -15946,28 +15990,15 @@ static void leto_GroupBy( PUSERSTRU pUStru, char * szData )
 
          leto_SetFocusIf( pUStru->pCurAStru, pArea, pOrder );
 
-         ptr = pFlag + 2;
-         if( ptr < pOrder + ulDataLen )
-         {
-            iKeyLen = ( ( ( HB_UCHAR ) *ptr++ ) & 0xFF );
-
-            if( iKeyLen )
-            {
-               pTopScope = leto_KeyToItem( pArea, ptr, iKeyLen, pOrder,
-                                           pAStru->pTagCurrent->pIStru->cKeyType );
-               ptr += iKeyLen;
-               iKeyLen = ( ( ( HB_UCHAR ) *ptr++ ) & 0xFF );
-               if( iKeyLen && ptr < pOrder + ulDataLen )
-                  pBottomScope = leto_KeyToItem( pArea, ptr, iKeyLen, pOrder,
-                                                 pAStru->pTagCurrent->pIStru->cKeyType );
-            }
-         }
+         if( ! leto_AggregateScopes( pArea, pAStru, pOrder, pFlag, ulDataLen,
+                                     &pTopScope, &pBottomScope ) )
+            pUStru->iHbError = 4;
 
          hb_xvmSeqBegin();
 
-         if( *pFilter != '\0' )
+         if( ! pUStru->iHbError && *pFilter != '\0' )
             pFilterBlock = leto_mkCodeBlock( pUStru, pFilter, strlen( pFilter ), HB_FALSE );
-         if( pFilterBlock == NULL && ! ( ( s_bNoSaveWA && ! pAStru->pTStru->bMemIO ) ) )
+         if( ! pUStru->iHbError && pFilterBlock == NULL && ! ( ( s_bNoSaveWA && ! pAStru->pTStru->bMemIO ) ) )
             leto_SetFilter( pAStru, pArea, pUStru );
 
          while( ! pUStru->iHbError )
@@ -16229,7 +16260,7 @@ static void leto_Sum( PUSERSTRU pUStru, char * szData )
    char       * pFields, * pFilter, * pFlag;
    HB_ULONG     ulDataLen = strlen( szData );
 
-   if( ! pArea || leto_GetParam( szData, &pFields, &pFilter, &pFlag, NULL ) < 4 )
+   if( ! pArea || ! pUStru->pCurAStru || leto_GetParam( szData, &pFields, &pFilter, &pFlag, NULL ) < 4 )
       leto_SendAnswer( pUStru, szErr2, 4 );
    else
    {
@@ -16248,7 +16279,7 @@ static void leto_Sum( PUSERSTRU pUStru, char * szData )
       SUMSTRU *    pSums;
       HB_USHORT    uiCount = 0, uiAllocated = 10, uiIndex;
       HB_BOOL      bEnd = HB_FALSE;
-      int          iKeyLen, iDec;
+      int          iDec;
       char         szFieldName[ HB_SYMBOL_NAME_LEN + 1 ];
       PHB_ITEM     pValFilter, pNumItem;
       PHB_ITEM     pItem = hb_itemNew( NULL );
@@ -16323,28 +16354,15 @@ static void leto_Sum( PUSERSTRU pUStru, char * szData )
 
       leto_SetFocusIf( pUStru->pCurAStru, pArea, pOrder );
 
-      ptr = pFlag + 2;
-      if( ptr < pOrder + ulDataLen )
-      {
-         iKeyLen = ( ( ( HB_UCHAR ) *ptr++ ) & 0xFF );
-
-         if( iKeyLen )
-         {
-            pTopScope = leto_KeyToItem( pArea, ptr, iKeyLen, pOrder,
-                                        pAStru->pTagCurrent->pIStru->cKeyType );
-            ptr += iKeyLen;
-            iKeyLen = ( ( ( HB_UCHAR ) *ptr++ ) & 0xFF );
-            if( iKeyLen && ptr < pOrder + ulDataLen )
-               pBottomScope = leto_KeyToItem( pArea, ptr, iKeyLen, pOrder,
-                                              pAStru->pTagCurrent->pIStru->cKeyType );
-         }
-      }
+      if( ! leto_AggregateScopes( pArea, pAStru, pOrder, pFlag, ulDataLen,
+                                  &pTopScope, &pBottomScope ) )
+         pUStru->iHbError = 4;
 
       hb_xvmSeqBegin();
 
-      if( *pFilter != '\0' )
+      if( ! pUStru->iHbError && *pFilter != '\0' )
          pFilterBlock = leto_mkCodeBlock( pUStru, pFilter, strlen( pFilter ), HB_FALSE );
-      if( pFilterBlock == NULL && ! ( ( s_bNoSaveWA && ! pAStru->pTStru->bMemIO ) ) )
+      if( ! pUStru->iHbError && pFilterBlock == NULL && ! ( ( s_bNoSaveWA && ! pAStru->pTStru->bMemIO ) ) )
          leto_SetFilter( pAStru, pArea, pUStru );
 
       while( ! pUStru->iHbError )
