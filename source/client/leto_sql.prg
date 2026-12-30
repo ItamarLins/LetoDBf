@@ -5,6 +5,7 @@
  */
 REQUEST DBFCDX
 REQUEST DBFNTX
+REQUEST LETO_DBEVAL, LETO_VARGETLIST, LETO_VARDEL, LETO_VARINCR, LETO_VARSET
 THREAD STATIC t_aLocalBatch
 THREAD STATIC t_aLocalSession
 THREAD STATIC t_lLocalRollback
@@ -51,8 +52,10 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
       ENDIF
       IF Len(aGroups)>0 .OR. LQHasAggregate(aSelect)
          aggregate:=LQAggregatePlan(aSelect,aGroups,aOrder,labels,aTables)
-         LQExecute(aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution,aggregate)
-         aRows:=LQAggregateFinish(aggregate,aOrder,having,visible)
+         IF !LQRemoteScalarAggregate(aTables,aSelect,aJoins,aWhere,aOrder,having,aggregate,aRows,aExecution,lJoined)
+            LQExecute(aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution,aggregate)
+            aRows:=LQAggregateFinish(aggregate,aOrder,having,visible)
+         ENDIF
       ELSE
          LQResolveOrder(aOrder,aTables)
          LQExecute(aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution)
@@ -993,6 +996,124 @@ STATIC FUNCTION LQAggregatePlan(projection,groups,orders,labels,tables)
       LQGroupEntry(plan,{})
    ENDIF
    RETURN plan
+
+/* Push simple ungrouped COUNT(*), SUM and AVG through LETO_DBEVAL. Keep
+ * grouped queries, filters, ordering and transaction-owned work areas on the
+ * existing path until their server expression and null semantics are covered. */
+STATIC FUNCTION LQRemoteScalarAggregate(tables,projection,joins,wheres,orders,having,plan,rows,stats,joined)
+   LOCAL cGroup, cBlock, cField, cValue, cName, aItem, aVars, aVar, hValues := {=>}
+   LOCAL aValues := {}, n, nCount, nSum, nDecimals, nZero, xValue, nArea
+
+   IF joined .OR. Len(tables)!=1 .OR. Len(joins)!=0 .OR. Len(wheres)!=0 .OR. ;
+      Len(orders)!=0 .OR. Len(having)!=0 .OR. Len(plan[2])!=0
+      RETURN .F.
+   ENDIF
+
+   nArea := tables[1][3]
+   IF RDDNAME(nArea)!="LETO"
+      RETURN .F.
+   ENDIF
+
+   FOR EACH aItem IN projection
+      IF aItem[1]!="A" .OR. !(aItem[2] $ "|COUNT|SUM|AVG|")
+         RETURN .F.
+      ENDIF
+      IF aItem[2]=="COUNT" .AND. aItem[3]!=NIL
+         RETURN .F.
+      ENDIF
+      IF aItem[3]!=NIL
+         dbSelectArea(nArea)
+         IF FieldType(aItem[3][3])!="N"
+            RETURN .F.
+         ENDIF
+      ENDIF
+   NEXT
+
+   cGroup := "sqlagg_" + DToS(Date()) + StrTran(Time(),":","") + "_" + ;
+      hb_ntos(hb_threadID()) + "_" + hb_ntos(hb_RandomInt(1,999999999))
+   cBlock := "{|| .T."
+   FOR n:=1 TO Len(projection)
+      aItem := projection[n]
+      cName := "A" + hb_ntos(n)
+      IF aItem[2]=="COUNT"
+         cBlock += ", Leto_VarIncr('" + cGroup + "','" + cName + "',3)"
+      ELSE
+         dbSelectArea(nArea)
+         cField := AllTrim(FieldName(aItem[3][3]))
+         cValue := "IIF(" + cField + "==NIL,0," + cField + ")"
+         IF aItem[2]=="SUM"
+            cBlock += ", Leto_VarIncr('" + cGroup + "','" + cName + "',3," + cValue + ")"
+            cBlock += ", Leto_VarIncr('" + cGroup + "','C" + hb_ntos(n) + "',3,IIF(" + cField + "==NIL,0,1))"
+         ELSEIF aItem[2]=="AVG"
+            cBlock += ", Leto_VarIncr('" + cGroup + "','S" + hb_ntos(n) + "',3," + cValue + ")"
+            cBlock += ", Leto_VarIncr('" + cGroup + "','C" + hb_ntos(n) + "',3,IIF(" + cField + "==NIL,0,1))"
+         ENDIF
+      ENDIF
+   NEXT
+   cBlock += ", .T.}"
+
+   /* Seed sums with the source field's decimal scale so an initial NULL
+    * value cannot turn a later decimal increment into integer arithmetic. */
+   FOR n:=1 TO Len(projection)
+      aItem := projection[n]
+      IF aItem[2]=="SUM" .OR. aItem[2]=="AVG"
+         dbSelectArea(nArea)
+         nDecimals := FieldDec(aItem[3][3])
+         nZero := 0
+         IF nDecimals>0
+            nZero := Val("0." + Replicate("0",nDecimals))
+         ENDIF
+         cName := IIF(aItem[2]=="SUM","A","S") + hb_ntos(n)
+         IF !LETO_VARSET(cGroup,cName,nZero,3)
+            LETO_VARDEL(cGroup)
+            RETURN .F.
+         ENDIF
+      ENDIF
+   NEXT
+
+   dbSelectArea(nArea)
+   dbGoTop()
+   IF !Eof()
+      IF LETO_DBEVAL(cBlock,NIL,NIL,NIL,NIL,.F.,.F.,.F.,.F.,.F.)!=.T.
+         LETO_VARDEL(cGroup)
+         RETURN .F.
+      ENDIF
+   ENDIF
+
+   aVars := LETO_VARGETLIST(cGroup,0)
+   IF !HB_ISARRAY(aVars)
+      LETO_VARDEL(cGroup)
+      RETURN .F.
+   ENDIF
+   FOR EACH aVar IN aVars
+      hValues[aVar[1]] := aVar[2]
+   NEXT
+   FOR n:=1 TO Len(projection)
+      aItem := projection[n]
+      cName := "A" + hb_ntos(n)
+      xValue := NIL
+      DO CASE
+      CASE aItem[2]=="COUNT"
+         xValue := hb_HGetDef(hValues,cName,0)
+      CASE aItem[2]=="SUM"
+         nCount := hb_HGetDef(hValues,"C" + hb_ntos(n),0)
+         IF nCount>0
+            xValue := hb_HGetDef(hValues,cName,NIL)
+         ENDIF
+      CASE aItem[2]=="AVG"
+         nCount := hb_HGetDef(hValues,"C" + hb_ntos(n),0)
+         nSum := hb_HGetDef(hValues,"S" + hb_ntos(n),NIL)
+         IF nCount>0
+            xValue := nSum/nCount
+         ENDIF
+      ENDCASE
+      AAdd(aValues,xValue)
+   NEXT
+   AAdd(rows,{aValues,{}})
+   stats[2] := 0  /* no rows were scanned by the client */
+   stats[3] := 0
+   LETO_VARDEL(cGroup)
+   RETURN .T.
 
 STATIC FUNCTION LQAggregateAdd(plan,tables)
    LOCAL values:={}, entry, i, item, acc, value

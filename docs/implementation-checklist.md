@@ -52,3 +52,23 @@ missing-side and key rejection, duplicate source references, commit,
 rollback and enlistment in a caller transaction. Windows peak sampled CPU
 was 59%, with at least 3349 MiB free. On Windows, run
 `python tests/run_integrated_regression_windows.py --left-cursor-only`.
+
+## Remote SQL aggregation — open performance item
+
+Remote `leto_SQLQuery()` now pushes ungrouped `COUNT(*)`, `SUM` and `AVG`
+without `WHERE`, `GROUP BY`, `ORDER BY` or `HAVING` through `LETO_DBEVAL()`.
+The aggregate values stay on the server and the client receives one result
+row. The existing local DBFCDX path is unchanged. The aggregate regression
+checks both results and that the remote case scans no rows in the client.
+
+- [ ] Extend pushdown to single-table `WHERE` and `GROUP BY`, then add
+  `COUNT(field)`, `MIN` and `MAX` with null-compatible semantics.
+- [ ] Keep local DBFCDX execution unchanged and retain a documented fallback
+  for expressions that cannot be evaluated by the server.
+- [ ] Return only grouped/aggregate rows to the client; define errors and
+  limits for unsupported expressions and excessive result groups.
+- [ ] Compare returned values with the current client implementation and
+  measure rows transferred on synthetic data before closing the item.
+
+Joins, `HAVING`, and broader SQL expression pushdown are outside this first
+scope. See [SQL query optimization](sql-query-optimization.md).

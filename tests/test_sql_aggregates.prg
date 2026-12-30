@@ -3,7 +3,7 @@ REQUEST DBFCDX
 
 PROCEDURE Main(cPort,cFlag)
    LOCAL file:="aggregate_test.dbf", driver:="DBFCDX", endpoint, i, rows, err, src
-   LOCAL failures:=0, cur
+   LOCAL failures:=0, cur, aStats
    ErrorBlock({|e| AggregateError(e)})
    IF !Empty(cPort)
       IF Val(cPort)<20000 .OR. Val(cPort)>65534 .OR. cFlag!="--disposable"
@@ -28,17 +28,29 @@ PROCEDURE Main(cPort,cFlag)
       dbAppend()
       FieldPut(1,i)
       FieldPut(2,IIF(i<=2,"A","B"))
-      FieldPut(3,i*10)
+      FieldPut(3,i*10+0.25)
    NEXT
    dbCommit()
    dbCloseArea()
    src:={{"DATASET",file,driver},{"OTHERSET",file,driver}}
+   rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty), AVG(qty) FROM DATASET",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=4 .OR. ;
+      rows[1][2]!=101 .OR. rows[1][3]!=25.25
+      OutStd("Scalar aggregate failed: "+err+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote scalar aggregate scanned rows in the client"+Chr(10))
+      failures++
+   ELSEIF driver!="LETO" .AND. (aStats[2]!=1 .OR. aStats[3]!=4)
+      OutStd("Local DBFCDX aggregate execution changed"+Chr(10))
+      failures++
+   ENDIF
    rows:=leto_SQLQuery("SELECT COUNT(*), COUNT(qty), SUM(qty), AVG(qty), MIN(qty), MAX(qty) FROM DATASET",src,@err)
    IF ValType(rows)!="A"
       OutStd("Aggregate failed: "+err+Chr(10))
       failures++
    ELSEIF Len(rows)!=1 .OR. rows[1][1]!=4 .OR. rows[1][2]!=4 .OR. ;
-      rows[1][3]!=100 .OR. rows[1][4]!=25 .OR. rows[1][5]!=10 .OR. rows[1][6]!=40
+      rows[1][3]!=101 .OR. rows[1][4]!=25.25 .OR. rows[1][5]!=10.25 .OR. rows[1][6]!=40.25
       OutStd("Wrong aggregate"+Chr(10))
       failures++
    ENDIF
@@ -46,8 +58,8 @@ PROCEDURE Main(cPort,cFlag)
    IF ValType(rows)!="A"
       OutStd("Group failed: "+err+Chr(10))
       failures++
-   ELSEIF Len(rows)!=2 .OR. RTrim(rows[1][1])!="B" .OR. rows[1][2]!=70 .OR. rows[1][3]!=2 .OR. ;
-      RTrim(rows[2][1])!="A" .OR. rows[2][2]!=30
+   ELSEIF Len(rows)!=2 .OR. RTrim(rows[1][1])!="B" .OR. rows[1][2]!=70.5 .OR. rows[1][3]!=2 .OR. ;
+      RTrim(rows[2][1])!="A" .OR. rows[2][2]!=30.5
       OutStd("Wrong groups"+Chr(10))
       failures++
    ENDIF
@@ -59,7 +71,7 @@ PROCEDURE Main(cPort,cFlag)
       failures++
    ELSE
       FOR i:=1 TO 4
-         IF rows[i][2]!=i .OR. rows[i][3]!=i*10
+         IF rows[i][2]!=i .OR. rows[i][3]!=i*10+0.25
             failures++
          ENDIF
       NEXT

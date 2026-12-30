@@ -3,6 +3,22 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 15:00 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    % Push ungrouped remote COUNT(*), SUM and AVG through LETO_DBEVAL and
+      return only the aggregate row. Keep local DBFCDX and unsupported SQL
+      cases on the existing execution path.
+  * tests/test_sql_aggregates.prg
+    + Check scalar aggregate results and confirm the remote path does not
+      scan result rows in the client while DBFCDX behavior remains unchanged.
+  * docs/implementation-checklist.md, docs/sql-query-optimization.md
+    ; Record the implemented scope and remaining grouped/filter pushdown work.
+
+2026-12-30 14:40 UTC-0300  Itamar Lins
+  * docs/implementation-checklist.md, docs/sql-query-optimization.md
+    + Document that remote SQL aggregates currently execute in the Harbour
+      client and track bounded server-side aggregate pushdown as an open item.
+
 2026-12-30 12:27 UTC-0300  Itamar Lins
   * source/common/common_c.c
     ! Decode lowercase hexadecimal digits in leto_hexchar2byte, preserving
