@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 11:38 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Give each background UDF task ownership of its arguments. Remove
+      the shared argument item and timed wait, and clean up on thread
+      creation failure.
+    ; Validate argument delivery for 40 tasks from four concurrent clients
+      on Linux with ASan/LSan.
+
 2026-12-30 11:30 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Release the temporary JOIN item when the joined work area is the

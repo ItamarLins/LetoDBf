@@ -216,8 +216,6 @@ static HB_FHANDLE s_hLogFile = FS_ERROR;
 static HB_FOFFSET s_fOffSync = 0;
 
 
-static PHB_ITEM s_pThxArray = NULL;
-static HB_COND_NEW( s_ThxCond );
 static HB_CRITICAL_NEW( s_ThxMtx );
 
 /* ToDo: make a static struct over all one time set config settings, instead each as single static */
@@ -16923,26 +16921,34 @@ static void leto_TransNoSort( PUSERSTRU pUStru, char * szData )
    leto_Trans( pUStru, szData, HB_FALSE );
 }
 
+typedef struct
+{
+   PUSERSTRU pUStru;
+   PHB_ITEM  pArray;
+} LETO_UDF_THREAD, * PLETO_UDF_THREAD;
+
 /* the thread for 'headless' UDF threads */
 static HB_THREAD_STARTFUNC( threadX )
 {
-   PUSERSTRU pUStru = ( PUSERSTRU ) Cargo;
+   PLETO_UDF_THREAD pTask = ( PLETO_UDF_THREAD ) Cargo;
+   PUSERSTRU pUStru = pTask->pUStru;
    PHB_ITEM volatile pArray = NULL;
    PHB_DYNS  pSym = hb_dynsymFindName( pUStru->szLastRequest );
    jmp_buf   jbX;
    volatile HB_BOOL fDamaged = HB_FALSE;
+
+   /* The creator finishes setting up the thread handle before we proceed.
+      Each task owns its arguments, even when several UDFs start together. */
+   hb_threadEnterCriticalSection( &s_ThxMtx );
+   pArray = pTask->pArray;
+   hb_xfree( pTask );
+   hb_threadLeaveCriticalSection( &s_ThxMtx );
 
    leto_vmThreadInit();
    leto_initSet();
 
    pUStru->llLastAct = leto_MilliSec();
    pUStru->bRpcMode = HB_TRUE;
-
-   hb_threadEnterCriticalSection( &s_ThxMtx );
-   if( s_pThxArray && HB_IS_ARRAY( s_pThxArray ) )
-      pArray = hb_arrayClone( s_pThxArray );
-   hb_threadCondBroadcast( &s_ThxCond );
-   hb_threadLeaveCriticalSection( &s_ThxMtx );
 
    /* set TSD pUStru for the following UDF call */
    letoSetUStru( pUStru );
@@ -17115,6 +17121,8 @@ static void leto_Udf( PUSERSTRU pUStru, char * szData, HB_ULONG ulAreaID )
          if( uCommand == 9 )  /* run command in extra thread */
          {
             PUSERSTRU pUStruT = leto_InitUS( HB_NO_SOCKET );
+            PLETO_UDF_THREAD pTask;
+            HB_BOOL bStarted;
 
             if( ! pUStruT )
             {
@@ -17128,33 +17136,37 @@ static void leto_Udf( PUSERSTRU pUStru, char * szData, HB_ULONG ulAreaID )
 
             pUStruT->cdpage = hb_vmCDP();
             strcpy( pUStruT->szDriver, pUStru->szDriver );
+            strncpy( ( char * ) pUStruT->szExename, pp4, 20 );
+            strncpy( pUStruT->szLastRequest, pp4, 63 );
+            pUStruT->szExename[ 20 ] = '\0';
+            pUStruT->szLastRequest[ 63 ] = '\0';
+
+            pTask = ( PLETO_UDF_THREAD ) hb_xgrab( sizeof( LETO_UDF_THREAD ) );
+            pTask->pUStru = pUStruT;
+            pTask->pArray = pArray;
+            pArray = NULL;
+
             hb_threadEnterCriticalSection( &pUStru->pMutex );
             hb_threadEnterCriticalSection( &s_ThxMtx );
-            if( pArray )
-            {
-               s_pThxArray = pArray;
-               pArray = NULL;
-               strncpy( ( char * ) pUStruT->szExename, pp4, 20 );
-               strncpy( pUStruT->szLastRequest, pp4, 63 );
-               pUStruT->szExename[ strlen( ( char * ) pUStruT->szExename ) ] = '\0';
-            }
-            pUStruT->hThread = hb_threadCreate( &pUStruT->hThreadID, threadX, ( void * ) pUStruT );
-            if( pUStruT->hThread )
+            pUStruT->hThread = hb_threadCreate( &pUStruT->hThreadID, threadX, ( void * ) pTask );
+            bStarted = pUStruT->hThread != 0;
+            if( bStarted )
             {
                hb_threadDetach( pUStruT->hThread );
                if( s_iDebugMode > 0 )
                   leto_wUsLog( pUStru, -1, "INFO: leto_Udf threadstart with task %s() from %s:%d  connect-ID %d",
                                pp4, pUStru->szAddr, pUStru->iPort, pUStru->iUserStru );
             }
-            hb_threadCondTimedWait( &s_ThxCond, &s_ThxMtx, 2100 );
             hb_threadLeaveCriticalSection( &s_ThxMtx );
 
-            if( s_pThxArray )
+            if( ! bStarted )
             {
-               hb_itemRelease( s_pThxArray );
-               s_pThxArray = NULL;
+               if( pTask->pArray )
+                  hb_itemRelease( pTask->pArray );
+               hb_xfree( pTask );
+               leto_CloseUS( pUStruT );
             }
-            if( pUStruT->hThread )
+            if( bStarted )
                leto_SendAnswer( pUStru, "+321", 4 );
             else
                leto_SendAnswer( pUStru, szErr4, 4 );
