@@ -18874,7 +18874,7 @@ static void leto_CreateTable( PUSERSTRU pUStru, char * szRawData )
 
    if( leto_IsServerLock( pUStru ) )
       strcpy( szReply, szErrLck );
-   else if( nParam < 4 || ( nLen < 1 && ! s_bNoSaveWA ) || ! pp3 || strlen( pp3 ) < 2 )
+   else if( nParam < 4 || ! pp4 || ( nLen < 1 && ! s_bNoSaveWA ) || ! pp3 || strlen( pp3 ) < 2 )
       strcpy( szReply, szErr2 );
    else if( nLen && ! leto_PathJailOk( szRawData, nLen ) )
    {

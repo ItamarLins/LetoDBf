@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 12:09 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Reject LETOCMD_creat requests missing memo parameters before parsing
+      the memo type.
+    ; Memo table creation passed on Linux with ASan/LSan.
+
+
 2026-12-30 11:57 UTC-0300  Itamar Lins
   * source/server/letoacc.c
     ! Clear the previous stored password before freeing it and erase the
