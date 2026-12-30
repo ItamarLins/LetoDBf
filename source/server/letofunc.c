@@ -4954,8 +4954,8 @@ void leto_CloseUS( PUSERSTRU pUStru )
    leto_mutex_release( pUStru );
 
    s_uiUsersCurr--;
-   if( ( HB_USHORT ) ( ( pUStru - s_users ) / sizeof( USERSTRU ) ) < s_uiUsersFree )
-      s_uiUsersFree = ( HB_USHORT ) ( ( pUStru - s_users ) / sizeof( USERSTRU ) );
+   if( ( HB_USHORT ) ( pUStru - s_users ) < s_uiUsersFree )
+      s_uiUsersFree = ( HB_USHORT ) ( pUStru - s_users );
 
    pUStru->iUserStru = 0;
    if( pUStru->hSocketErr != HB_NO_SOCKET )
@@ -17538,13 +17538,13 @@ static void leto_Info( PUSERSTRU pUStru, char * szData )
             if( *pp1 && ! *s_pTrigger )
             {
                if( *pp1 == '.' )
-                  hb_itemPutL( pItem, ( *( pp1 + 1 ) == 'T' ) );
+                  pItem = hb_itemPutL( pItem, ( *( pp1 + 1 ) == 'T' ) );
                else if( strlen( pp1 ) <= HB_SYMBOL_NAME_LEN )
                {
                   PHB_DYNS pTrigger = hb_dynsymFindName( pp1 );
 
                   if( pTrigger && hb_dynsymIsFunction( pTrigger ) )
-                     hb_itemPutC( pItem, pp1 );
+                     pItem = hb_itemPutC( pItem, pp1 );
                }
             }
 

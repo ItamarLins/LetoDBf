@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 11:42 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Use the USERSTRU pointer difference directly when updating the first
+      free user slot.
+    ! Retain and release the DBI_TRIGGER item when setting logical values
+      or registered function names.
+    ; Validate trigger updates and connection reuse on Linux with ASan/LSan.
+
 2026-12-30 11:38 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Give each background UDF task ownership of its arguments. Remove
