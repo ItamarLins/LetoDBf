@@ -272,10 +272,9 @@ static void LETO_FILE_impl( void )
          szFoundPath = ( char * ) hb_xgrabz( HB_PATH_MAX );
       fFound = LetoFileExist( pConnection, szFile, &szFoundPath );
       if( fFound && szFoundPath )
-      {
          hb_storc( szFoundPath, 2 );
+      if( szFoundPath )
          hb_xfree( szFoundPath );
-      }
 
       hb_retl( fFound );
    }

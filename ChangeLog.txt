@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 12:12 UTC-0300  Itamar Lins
+  * source/client/letomgmn.c
+    ! Free the optional LETO_FILE path buffer whether the remote file exists
+      or not.
+
+
 2026-12-30 12:11 UTC-0300  Itamar Lins
   * source/client/letocl.c
     ! Allocate the memo request buffer after read-only and field-index checks
