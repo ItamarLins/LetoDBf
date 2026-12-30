@@ -5380,6 +5380,7 @@ static const char * leto_AddFields( LETOTABLE * pTable, HB_USHORT uiFields, cons
    unsigned int uiLen;
    const char * ptr = szFields;
    const char * ptrStart;
+   char         cType;
    LETOFIELD *  pField;
 
    pTable->uiFieldExtent = uiFields;
@@ -5409,7 +5410,8 @@ static const char * leto_AddFields( LETOTABLE * pTable, HB_USHORT uiFields, cons
       memcpy( pField->szName, ptrStart, uiLen );
       pField->szName[ uiLen ] = '\0';
 
-      switch( *ptr )
+      cType = *ptr;
+      switch( cType )
       {
          case 'C':
             pField->uiType = HB_FT_STRING;
@@ -5466,10 +5468,7 @@ static const char * leto_AddFields( LETOTABLE * pTable, HB_USHORT uiFields, cons
             pField->uiType = HB_FT_TIMESTAMP;
             break;
          case 'T':
-            if( pField->uiLen == 8 )
-               pField->uiType = HB_FT_DATETIME;
-            else
-               pField->uiType = HB_FT_TIME;
+            pField->uiType = HB_FT_TIME;
             break;
          case '^':
             pField->uiType = HB_FT_ROWVER;
@@ -5545,6 +5544,8 @@ static const char * leto_AddFields( LETOTABLE * pTable, HB_USHORT uiFields, cons
       }
       ptr++;
       pField->uiLen = ( HB_USHORT ) atoi( ptr );
+      if( cType == 'T' && pField->uiLen == 8 )
+         pField->uiType = HB_FT_DATETIME;
       if( leto_IsBinaryField( pField->uiType, pField->uiLen ) )
       {
          pTable->fHaveBinary = HB_TRUE;
