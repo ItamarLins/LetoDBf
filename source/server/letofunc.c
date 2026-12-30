@@ -21250,7 +21250,7 @@ HB_BOOL leto_ActionSwitch( PUSERSTRU pUStru, HB_BOOL bLock )
       HB_SYMBOL_UNUSED( pUStru );
 
    if( ! s_bProtocol )
-      return HB_FAILURE;
+      return HB_FALSE;
 
    hb_timeStampGetLocal( &iYear, &iMonth, &iDay, &iHour, &iMinute, &iSecond, &iMillis );
    sprintf( szDateTime, "letodbf_%04d%02d%02d_%02d%02d%02d.log", iYear, iMonth, iDay, iHour, iMinute, iSecond );
@@ -21271,7 +21271,7 @@ HB_BOOL leto_ActionSwitch( PUSERSTRU pUStru, HB_BOOL bLock )
       szCopy[ 0 ] = '\0';
    hb_xfree( pLogPlace );
    if( ! *szCopy )
-      return HB_FAILURE;
+      return HB_FALSE;
 
    if( bLock )
       HB_GC_LOCKG();

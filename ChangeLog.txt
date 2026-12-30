@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 11:51 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Return HB_FALSE from leto_ActionSwitch when protocol logging is
+      disabled or the destination path cannot fit.
+    ; Validate the disabled-protocol response on Linux with ASan/LSan.
+
+
 2026-12-30 11:49 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Return false from LETO_DBEVAL when no work area is selected,
