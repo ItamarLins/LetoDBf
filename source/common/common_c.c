@@ -710,9 +710,10 @@ int eprintf( char * d, const char * fmt, ... )
                      if( lValue < 0 )
                      {
                         *d++ = '-';
-                        lValue *= -1;
+                        uValue = ( HB_U64 ) ( -( lValue + 1 ) ) + 1;
                      }
-                     uValue = lValue;
+                     else
+                        uValue = ( HB_U64 ) lValue;
                   }
                }
                else
@@ -725,9 +726,10 @@ int eprintf( char * d, const char * fmt, ... )
                      if( lValue < 0 )
                      {
                         *d++ = '-';
-                        lValue *= -1;
+                        uValue = ( HB_U64 ) ( -( lValue + 1 ) ) + 1;
                      }
-                     uValue = lValue;
+                     else
+                        uValue = ( HB_U64 ) lValue;
                   }
                }
 
