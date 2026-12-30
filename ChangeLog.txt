@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 00:11 UTC-0300  Itamar Lins
+  * source/client/letocl.c, source/client/letomgmn.c
+    ! Use correctly sized Harbour length variables when decoding replies
+      and handle rejected serialized values.
+  * source/server/letofunc.c, source/server/letovars.c
+    ! Reject invalid UDF arguments before execution and handle failed
+      variable deserialization.
+  + tests/test_serialization_compat.prg
+    ; Verify shared hashes with defaults, variable round trips and directory
+      queries against a disposable server.
+
 2026-12-28 10:13 UTC-0300  Itamar Lins
   * docs/roadmap-completion.md, docs/internal-test-results.md
     ; Record roadmap closure boundaries and final Linux and Windows

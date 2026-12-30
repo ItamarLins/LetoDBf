@@ -10204,13 +10204,20 @@ HB_BOOL LetoUdf( LETOCONNECTION * pConnection, LETOTABLE * pTable, HB_BOOL fInTh
 
                if( ulLen )
                {
-                  pResult = hb_itemDeserialize( &ptrTmp, ( HB_SIZE * ) &ulLen );
+                  HB_SIZE nSize = ( HB_SIZE ) ulLen;
+                  pResult = hb_itemDeserialize( &ptrTmp, &nSize );
                   hb_itemSetNil( *pItem );
-                  if( ! HB_IS_NIL( pResult ) )
+                  if( ! pResult )
+                  {
+                     fSuccess = HB_FALSE;
+                     pConnection->iError = 1021;
+                  }
+                  else if( ! HB_IS_NIL( pResult ) )
                      hb_itemCloneTo( *pItem , pResult );
                   else
                      hb_itemPutL( *pItem, HB_TRUE );
-                  hb_itemRelease( pResult );
+                  if( pResult )
+                     hb_itemRelease( pResult );
                }
                else
                   hb_itemSetNil( *pItem );
