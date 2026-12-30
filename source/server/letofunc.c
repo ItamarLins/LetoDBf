@@ -14839,9 +14839,18 @@ static void leto_Set( PUSERSTRU pUStru, char * szData )
          case 1000 + HB_SET_PATH:
          case 1000 + HB_SET_DEFAULT:
             {
-               HB_SIZE  nLen = strlen( pAreaID ), nPos = 4;
-               PHB_ITEM pReturn = hb_itemNew( NULL );
+               HB_SIZE  nLen, nPos = 4;
+               PHB_ITEM pReturn;
                char *   pSubPath, * szResult;
+
+               if( ! pAreaID )
+               {
+                  leto_SendAnswer2( pUStru, szErr2, 4, HB_FALSE, 1000 );
+                  return;
+               }
+
+               nLen = strlen( pAreaID );
+               pReturn = hb_itemNew( NULL );
 
                iCmd -= 1000;
                hb_setGetItem( ( HB_set_enum ) iCmd, pReturn, NULL, NULL );

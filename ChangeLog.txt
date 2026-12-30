@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 11:53 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Reject missing PATH and DEFAULT values in leto_Set before reading
+      the parameter. Preserve empty strings as valid values.
+    ; PATH and DEFAULT round trips passed on Linux with ASan/LSan.
+
+
 2026-12-30 11:51 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Return HB_FALSE from leto_ActionSwitch when protocol logging is
