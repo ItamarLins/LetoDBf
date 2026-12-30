@@ -10,9 +10,9 @@ THREAD STATIC t_aLocalBatch
 THREAD STATIC t_aLocalSession
 THREAD STATIC t_lLocalRollback
 
-FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
+FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats, aParams )
    LOCAL s := { {}, 1 }, aTables := {}, aSelect := {}, aJoins := {}, aWhere := {}, aOrder := {}
-   LOCAL aRows := {}, aOpen := {}, nOld := Select(), bOld := ErrorBlock( {|e| Break(e)} )
+   LOCAL aRows := {}, aRemoteRows, aOpen := {}, nOld := Select(), bOld := ErrorBlock( {|e| Break(e)} )
    LOCAL aGroups:={}, labels:={}, aggregate:=NIL, having:={}, visible
    LOCAL xError, lOk := .F., n, lJoined, aUsed:={}
    LOCAL aExecution := {0,0,0} /* seeks, full scans, visited records */
@@ -36,7 +36,7 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
             Break("SQL requires the owning LETO transaction and its current connection")
          ENDIF
       ENDIF
-      s[1] := LQTokens(cSql)
+      s[1] := LQTokens(cSql,aParams)
       LQParse(s,aSelect,aTables,aJoins,aWhere,aOrder,NIL,labels,aGroups,having)
       FOR n:=1 TO Len(aTables)
          LQOpen(aTables[n],aSources,aOpen,.F.,lJoined,aUsed)
@@ -60,7 +60,12 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
          ENDIF
       ELSE
          LQResolveOrder(aOrder,aTables)
-         LQExecute(aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution)
+         aRemoteRows:=LQRemoteSelect(aTables,aSelect,aJoins,aWhere,aOrder,aExecution,lJoined)
+         IF aRemoteRows==NIL
+            LQExecute(aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution)
+         ELSE
+            aRows:=aRemoteRows
+         ENDIF
       ENDIF
       IF Len(aOrder)>0
          ASort(aRows,,,{|a,b| LQLess(a[2],b[2],aOrder)})
@@ -91,6 +96,92 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats )
       aRows[n] := aRows[n][1]
    NEXT
    RETURN aRows
+
+/* Execute a simple remote LETO detail SELECT on the server. The server
+ * evaluates the filter and projection through LETO_DBEVAL; only matching
+ * projected rows cross the connection. Joins and expressions outside this
+ * plan retain the existing executor until a remote plan handles them. */
+STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joined)
+   LOCAL nArea, cBlock, cFor:="!Deleted()", cPredicate, cFields:=""
+   LOCAL aItem, aRows, aWrapped:={}, aValues, aSort, i, n, cField, nProjection:=Len(projection)
+
+   IF joined .OR. Len(tables)!=1 .OR. Len(joins)!=0
+      RETURN NIL
+   ENDIF
+   nArea:=tables[1][3]
+   IF RDDNAME(nArea)!="LETO"
+      RETURN NIL
+   ENDIF
+   IF Len(wheres)>1
+      RETURN NIL
+   ENDIF
+   IF Len(wheres)==1
+      IF wheres[1][1]!="EXPR"
+         RETURN NIL
+      ENDIF
+      cPredicate:=LQRemotePredicate(wheres[1][2],tables)
+      IF Empty(cPredicate)
+         RETURN NIL
+      ENDIF
+      cFor+=" .and. ("+cPredicate+")"
+   ENDIF
+   FOR n:=1 TO Len(projection)
+      aItem:=projection[n]
+      IF aItem[1]!="F" .OR. aItem[2]!=1
+         RETURN NIL
+      ENDIF
+      dbSelectArea(nArea)
+      cField:=AllTrim(FieldName(aItem[3]))
+      IF Empty(cField)
+         RETURN NIL
+      ENDIF
+      IF n>1
+         cFields+=","
+      ENDIF
+      cFields+=cField
+   NEXT
+   FOR n:=1 TO Len(orders)
+      aItem:=orders[n][1]
+      IF aItem[1]!="F" .OR. aItem[2]!=1
+         RETURN NIL
+      ENDIF
+      dbSelectArea(nArea)
+      cField:=AllTrim(FieldName(aItem[3]))
+      IF Empty(cField)
+         RETURN NIL
+      ENDIF
+      cFields+=","+cField
+   NEXT
+   IF Empty(cFields)
+      RETURN NIL
+   ENDIF
+
+   cBlock:="{|| {"+cFields+"}}"
+   aRows:=LETO_DBEVAL(cBlock,cFor,NIL,100001,NIL,.F.,.T.,.F.,.F.,.F.)
+   IF !HB_ISARRAY(aRows)
+      Break("Remote SQL detail evaluation failed")
+   ENDIF
+   IF Len(aRows)>100000
+      Break("SQL query exceeds 100000 result rows")
+   ENDIF
+   FOR n:=1 TO Len(aRows)
+      IF !HB_ISARRAY(aRows[n]) .OR. Len(aRows[n])!=nProjection+Len(orders)
+         Break("Invalid remote SQL detail row")
+      ENDIF
+      aValues:={}
+      aSort:={}
+      FOR i:=1 TO Len(aRows[n])
+         IF i<=nProjection
+            AAdd(aValues,aRows[n][i])
+         ELSE
+            AAdd(aSort,aRows[n][i])
+         ENDIF
+      NEXT
+      AAdd(aWrapped,{aValues,aSort})
+   NEXT
+   stats[2]:=0
+   stats[3]:=0
+   RETURN aWrapped
 
 STATIC FUNCTION LQTokens(c,params)
    LOCAL a := {}, i:=1, j, ch, q, v, n:=Len(c), closed, nParam:=0
@@ -1016,7 +1107,7 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
    IF RDDNAME(nArea)!="LETO"
       RETURN .F.
    ENDIF
-   cFor:=NIL
+   cFor:="!Deleted()"
    IF Len(wheres)==1
       IF wheres[1][1]!="EXPR"
          RETURN .F.
@@ -1025,6 +1116,7 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
       IF Empty(cFor)
          RETURN .F.
       ENDIF
+      cFor:="!Deleted() .and. ("+cFor+")"
    ENDIF
 
    cGroupExpr:="{"
@@ -1301,6 +1393,10 @@ STATIC FUNCTION LQRemoteValueExpr(op,tables)
    ENDIF
    IF !(ValType(xValue) $ "CNDL")
       RETURN ""
+   ENDIF
+   IF ValType(xValue)=="D"
+      /* Keep remote macro date literals portable across the server parser. */
+      RETURN "SToD("+hb_ValToExp(DToS(xValue))+")"
    ENDIF
    RETURN hb_ValToExp(xValue)
 

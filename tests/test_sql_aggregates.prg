@@ -22,13 +22,15 @@ PROCEDURE Main(cPort,cFlag)
       ErrorLevel(2)
       RETURN
    ENDIF
-   dbCreate(file,{{"ID","N",6,0},{"CAT","C",2,0},{"QTY","N",10,2}} ,driver)
+   dbCreate(file,{{"ID","N",6,0},{"CAT","C",2,0},{"QTY","N",10,2}, ;
+      {"DAY","D",8,0}} ,driver)
    dbUseArea(.T.,driver,file,"SEED",.T.,.F.)
    FOR i:=1 TO 4
       dbAppend()
       FieldPut(1,i)
       FieldPut(2,IIF(i<=2,"A","B"))
       FieldPut(3,i*10+0.25)
+      FieldPut(4,SToD("2026010"+hb_ntos(i)))
    NEXT
    dbCommit()
    dbCloseArea()
@@ -53,6 +55,34 @@ PROCEDURE Main(cPort,cFlag)
       failures++
    ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
       OutStd("Remote WHERE aggregate scanned rows in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty) FROM DATASET " + ;
+      "WHERE day >= ? AND day <= ?",src,@err,@aStats, ;
+      {SToD("20260102"),SToD("20260103")})
+   IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=2 .OR. rows[1][2]!=50.5
+      OutStd("Typed date parameters failed: "+err+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote date predicate scanned rows in the client"+Chr(10))
+      failures++
+   ELSEIF driver!="LETO" .AND. (aStats[2]!=1 .OR. aStats[3]!=4)
+      OutStd("Local date predicate execution changed"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT id, day FROM DATASET " + ;
+      "WHERE day >= ? AND day <= ? ORDER BY day DESC",src,@err,@aStats, ;
+      {SToD("20260102"),SToD("20260103")})
+   IF ValType(rows)!="A" .OR. Len(rows)!=2 .OR. rows[1][1]!=3 .OR. ;
+      rows[1][2]!=SToD("20260103") .OR. rows[2][1]!=2 .OR. ;
+      rows[2][2]!=SToD("20260102")
+      OutStd("Date-filtered detail query failed: "+err+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote date detail query scanned records in the client"+Chr(10))
+      failures++
+   ELSEIF driver!="LETO" .AND. (aStats[2]!=1 .OR. aStats[3]!=4)
+      OutStd("Local date detail query scan statistics changed"+Chr(10))
       failures++
    ENDIF
    rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty) FROM DATASET WHERE cat = 'A'",src,@err,@aStats)

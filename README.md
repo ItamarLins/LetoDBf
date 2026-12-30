@@ -101,15 +101,41 @@ directory such as `"./data/"` selects DBFCDX. For exceptional filenames
 or mixed sources, the second argument can also be a source map with
 entries `{ "sql_name", "path", "RDD" }`.
 
+The optional fifth argument supplies positional SQL parameters. The fourth
+argument remains the statistics output, so existing calls keep their meaning.
+Each `?` in a supported `WHERE` comparison consumes the next value from the parameter array;
+supported scalar values include character, numeric, date, logical and
+timestamp values. For example, date fields can be filtered with Harbour `Date`
+values without converting them to strings:
+
+```harbour
+aRows := leto_SQLQuery( ;
+   "SELECT id_venda, data_emissao, cliente, valor_total " + ;
+   "FROM vendas " + ;
+   "WHERE codigo = ? AND data_emissao >= ? AND data_emissao <= ? " + ;
+   "ORDER BY data_emissao", ;
+   NIL, @cError, @aStats, { cCod, dIni, dFim } )
+```
+
+Parameters are matched in order. A missing or unused parameter causes an SQL
+error. Comparisons between a date field and a date parameter preserve the date
+type in local evaluation and in remote LETO evaluation. A supported one-table
+detail SELECT on LETO evaluates its WHERE predicate and projection on the
+server and returns only matching projected rows. Supported one-table
+aggregates also run on the server. The caller receives the result rows, not a
+copy of the source DBF.
+
 The default RDD for mapped sources is DBFCDX. With LETO, the server's
-configured RDD and access rules apply. SQL execution takes place in the
-client, so scans can generate network traffic. Use a simple CDX tag on the
-joined field for indexed lookups. Conditional, unique and custom tags are
-not used for join lookups. When no suitable tag is available, the client
-builds a bounded lookup for scalar join keys. It falls back to scans when
-the lookup exceeds 32,768 entries or its estimated 4 MiB budget per source.
-Inside a transaction, lookups are built from the visible buffered records
-instead of using potentially stale CDX keys.
+configured RDD and access rules apply. Local DBFCDX sources are evaluated in
+the client. SQL joins and query shapes not handled by the remote one-table
+plans still use the existing Harbour executor and can transfer source records
+over LETO; they are not covered by the remote detail/aggregate path yet. Use a
+simple CDX tag on the joined field for indexed lookups. Conditional, unique
+and custom tags are not used for join lookups. When no suitable tag is
+available, the client builds a bounded lookup for scalar join keys. It falls
+back to scans when the lookup exceeds 32,768 entries or its estimated 4 MiB
+budget per source. Inside a transaction, lookups are built from the visible
+buffered records instead of using potentially stale CDX keys.
 
 Supported syntax includes SELECT field lists or *, FROM with aliases,
 INNER JOIN / JOIN and LEFT [OUTER] JOIN with a single field equality,
@@ -137,7 +163,8 @@ fields. COUNT(field) ignores NIL, including unmatched LEFT JOIN fields.
 An ungrouped empty input returns one row with zero counts and NIL for the
 other aggregates. Empty grouped input returns no rows.
 
-Aggregation runs in the client. Groups are limited to 100,000 and an
+Supported single-table LETO aggregation runs on the server. Other aggregate
+queries run in the Harbour executor; groups are limited to 100,000 and an
 estimated 64 MiB of group state. Numeric arithmetic uses Harbour numeric
 semantics. DISTINCT, HAVING, aggregate expressions and aggregate cursors
 are unsupported.

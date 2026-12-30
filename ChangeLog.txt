@@ -3,6 +3,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 19:46 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Accept positional parameters in LETO_SQLQuery, including typed Date
+      values for SQL WHERE comparisons and remote aggregate predicate pushdown.
+    % Evaluate supported single-table LETO detail filters and projections on
+      the server with LETO_DBEVAL; transfer only matching result values.
+  * tests/test_sql_aggregates.prg
+    + Check inclusive date parameters locally and through remote TLS, including
+      grouped aggregation and detail-query results; assert remote detail scans
+      do not visit source records in the client.
+  * README.md
+    ; Document the fifth argument, date-range syntax and remote detail plan.
+
 2026-12-30 17:01 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     % Push supported single-table remote WHERE filters and GROUP BY aggregate
