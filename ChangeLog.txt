@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 11:30 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Release the temporary JOIN item when the joined work area is the
+      master area. Verify repeated rejection with ASan/LSan on Linux.
+
 2026-12-30 00:11 UTC-0300  Itamar Lins
   * source/client/letocl.c, source/client/letomgmn.c
     ! Use correctly sized Harbour length variables when decoding replies

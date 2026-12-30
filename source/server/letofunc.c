@@ -9794,6 +9794,7 @@ static PHB_ITEM leto_dbEvalJoinAdd( PUSERSTRU pUStru, const char * ptr, AREAP pA
                if( s_iDebugMode > 0 )
                   leto_wUsLog( pUStru, -1, "ERROR leto_dbEvalJoinAdd() JOIN on WA %s as %.*s JOIN: %.*s : pointing to master WA", szAlias, ptr1 - ptr - 1, ptr );
                bValid = HB_FALSE;
+               hb_itemRelease( pOne );
                break;
             }
             hb_arraySetPtr( pOne, 2, hb_rddGetWorkAreaPointer( ( HB_AREANO ) iArea ) );
