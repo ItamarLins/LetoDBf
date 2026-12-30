@@ -3,6 +3,13 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 11:49 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Return false from LETO_DBEVAL when no work area is selected,
+      before accessing the work area's result.
+    ; Validate the no-area call on Linux with ASan/LSan.
+
+
 2026-12-30 11:47 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Reject scoped SUM and GROUP BY requests when the selected index is

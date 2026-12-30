@@ -11485,6 +11485,12 @@ HB_FUNC( LETO_DBEVAL )
    HB_BOOL    bStay = hb_parldef( 10, HB_TRUE );
    HB_BOOL    bValid = pArea ? HB_TRUE : HB_FALSE;
 
+   if( ! pArea )
+   {
+      hb_retl( HB_FALSE );
+      return;
+   }
+
    memset( &pEvalInfo, 0, sizeof( DBEVALINFO ) );
 
    hb_xvmSeqBegin();
