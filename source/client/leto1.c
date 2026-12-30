@@ -11478,11 +11478,14 @@ static void LETO_DBUPDATE_impl( void )
    {
       pMArea.pArea = ( AREAP ) hb_rddGetCurrentWorkAreaPointer();
       pMArea.iArea = hb_rddGetCurrentWorkAreaNumber();
-      if( pMArea.iArea && HB_ISNUM( 1 ) && hb_parni( 1 ) > 0 )
+      if( HB_ISNUM( 1 ) )
       {
-         hb_rddSelectWorkAreaNumber( hb_parni( 1 ) );
-         hb_rddGetAliasNumber( pSArea.szAlias, &pMArea.iArea );
-         hb_rddSelectWorkAreaNumber( pMArea.iArea );
+         if( hb_parni( 1 ) > 0 )
+         {
+            pSArea.pArea = ( AREAP ) hb_rddGetWorkAreaPointer( ( HB_AREANO ) hb_parni( 1 ) );
+            if( pSArea.pArea )
+               SELF_ALIAS( pSArea.pArea, pSArea.szAlias );
+         }
       }
       else
          hb_strncpy( pSArea.szAlias, hb_parc( 1 ), HB_RDD_MAX_ALIAS_LEN );

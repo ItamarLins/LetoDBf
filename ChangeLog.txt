@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 12:19 UTC-0300  Itamar Lins
+  * source/client/leto1.c
+    ! Resolve numeric LETO_DBUPDATE source areas directly and retrieve
+      their alias without changing the current work area.
+
+
 2026-12-30 12:18 UTC-0300  Itamar Lins
   * source/client/letocl.c
     ! Classify T fields after reading their declared length in leto_AddFields.
