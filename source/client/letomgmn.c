@@ -2953,7 +2953,8 @@ static PHB_ITEM Leto_VarGet( LETOCONNECTION * pCurrentConn, const char * szGroup
             {
                int iLen = strlen( pData + 2 );
 
-               pValue = hb_itemPutNDLen( pValue, atof( pData + 2 ), iLen, iLen - ( ptr - pData + 3 ) );
+               pValue = hb_itemPutNDLen( pValue, atof( pData + 2 ), iLen,
+                                         iLen - ( int ) ( ptr - ( pData + 2 ) ) - 1 );
             }
             else
                pValue = hb_itemPutNL( pValue, atol( pData + 2 ) );

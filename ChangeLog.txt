@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 12:15 UTC-0300  Itamar Lins
+  * source/client/letocl.c
+    ! Store C API codepage values in the codepage field. Read transaction
+      field length prefixes from the field payload for long strings and ANY.
+  * source/client/letomgmn.c
+    ! Calculate the decimal count from the numeric value's decimal point.
+
+
 2026-12-30 12:12 UTC-0300  Itamar Lins
   * source/client/letomgmn.c
     ! Release partially decoded arrays when management responses are

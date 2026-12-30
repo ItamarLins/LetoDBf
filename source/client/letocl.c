@@ -706,7 +706,7 @@ static void leto_strncpy( char * pDest, const char * pSource, HB_SIZE nLen )
    void LetoSetSetEpoch( HB_SIZE nSet )           { s_pLetoSetGet->Epoch = nSet; }
    void LetoSetSetDefault( const char * pSet )    { leto_strncpy( s_pLetoSetGet->Default, pSet, HB_PATH_MAX - 1 ); }
    void LetoSetSetPath( const char * pSet )       { leto_strncpy( s_pLetoSetGet->Path, pSet, HB_PATH_MAX - 1 ); }
-   void LetoSetSetCodepage( const char * pSet )   { leto_strncpy( s_pLetoSetGet->Path, pSet, 8 - 1 ); }
+   void LetoSetSetCodepage( const char * pSet )   { leto_strncpy( s_pLetoSetGet->id, pSet, sizeof( s_pLetoSetGet->id ) - 1 ); }
 #endif
 
 
@@ -3937,8 +3937,8 @@ HB_ERRCODE leto_RefreshTransRecord( LETOCONNECTION * pConnection, LETOTABLE * pT
                                  }
                                  else
                                  {
-                                    uLenLen = ( ( HB_UCHAR ) *ptr ) & 0xFF;
-                                    uiLen = ( HB_USHORT ) leto_b2n( ptrPar, ( HB_UCHAR ) uLenLen );
+                                    uLenLen = ( ( HB_UCHAR ) *ptrPar ) & 0xFF;
+                                    uiLen = ( HB_USHORT ) leto_b2n( ptrPar + 1, uLenLen );
                                     ptrPar += uLenLen + 1;
                                  }
                                  memcpy( ptrRec, ptrPar, uiLen );
@@ -4001,14 +4001,14 @@ HB_ERRCODE leto_RefreshTransRecord( LETOCONNECTION * pConnection, LETOTABLE * pT
                                           break;
 
                                        case 'N':
-                                          uiLen = ( ( HB_UCHAR ) *ptr ) & 0xFF;
+                                          uiLen = ( ( HB_UCHAR ) *ptrPar ) & 0xFF;
                                           memset( ptrRec, ' ', pField->uiLen - uiLen );
                                           memcpy( ptrRec + ( pField->uiLen - uiLen ), ptrPar, uiLen );
                                           ptrPar += uiLen + 1;
                                           break;
 
                                        case 'C':
-                                          uiLen = ( HB_USHORT ) leto_b2n( ptr, 2 );
+                                          uiLen = ( HB_USHORT ) leto_b2n( ptrPar, 2 );
                                           memcpy( ptrRec, ptrPar, uiLen + 2 );
                                           ptrPar += uiLen + 2;
                                           break;
