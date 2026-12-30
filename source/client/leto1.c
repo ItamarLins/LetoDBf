@@ -10486,7 +10486,7 @@ static HB_ERRCODE leto_DbArrange( PHB_ITEM pDestArea, PHB_ITEM pStruct, PHB_ITEM
    iDstArea = hb_itemGetNI( pDestArea );
    if( ! iDstArea && ( hb_itemType( pDestArea ) & HB_IT_STRING ) )
    {
-      hb_rddGetAliasNumber( hb_parc( 1 ), &iDstArea );
+      hb_rddGetAliasNumber( hb_itemGetCPtr( pDestArea ), &iDstArea );
       hb_itemPutNI( pDestArea, iDstArea );
    }
    pDstArea = ( AREAP ) hb_rddGetWorkAreaPointer( ( HB_AREANO ) iDstArea );

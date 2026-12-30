@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 12:16 UTC-0300  Itamar Lins
+  * source/client/leto1.c
+    ! Resolve LETO_DBARRANGE destination aliases from the destination item
+      passed to leto_DbArrange.
+
+
 2026-12-30 12:15 UTC-0300  Itamar Lins
   * source/client/letocl.c
     ! Store C API codepage values in the codepage field. Read transaction
