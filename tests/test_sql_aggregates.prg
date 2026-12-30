@@ -45,6 +45,24 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Local DBFCDX aggregate execution changed"+Chr(10))
       failures++
    ENDIF
+   rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty), AVG(qty) FROM DATASET " + ;
+      "WHERE id >= 2 AND id <= 3",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=2 .OR. ;
+      rows[1][2]!=50.5 .OR. rows[1][3]!=25.25
+      OutStd("Filtered aggregate failed: "+err+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote WHERE aggregate scanned rows in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty) FROM DATASET WHERE cat = 'A'",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=2 .OR. rows[1][2]!=30.5
+      OutStd("Character WHERE aggregate failed: "+err+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote character WHERE aggregate scanned rows in the client"+Chr(10))
+      failures++
+   ENDIF
    rows:=leto_SQLQuery("SELECT COUNT(*), COUNT(qty), SUM(qty), AVG(qty), MIN(qty), MAX(qty) FROM DATASET",src,@err)
    IF ValType(rows)!="A"
       OutStd("Aggregate failed: "+err+Chr(10))
@@ -63,6 +81,43 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Wrong groups"+Chr(10))
       failures++
    ENDIF
+   rows:=leto_SQLQuery("SELECT cat, COUNT(*), COUNT(qty), SUM(qty), AVG(qty), " + ;
+      "MIN(qty), MAX(qty) FROM DATASET WHERE id >= 2 " + ;
+      "GROUP BY cat ORDER BY cat",src,@err,@aStats)
+   IF ValType(rows)!="A"
+      OutStd("Filtered grouped aggregate failed: "+err+Chr(10))
+      failures++
+   ELSEIF Len(rows)!=2 .OR. RTrim(rows[1][1])!="A" .OR. rows[1][2]!=1 .OR. ;
+      rows[1][3]!=1 .OR. rows[1][4]!=20.25 .OR. rows[1][5]!=20.25 .OR. ;
+      rows[1][6]!=20.25 .OR. rows[1][7]!=20.25 .OR. RTrim(rows[2][1])!="B" .OR. ;
+      rows[2][2]!=2 .OR. rows[2][3]!=2 .OR. rows[2][4]!=70.5 .OR. ;
+      rows[2][5]!=35.25 .OR. rows[2][6]!=30.25 .OR. rows[2][7]!=40.25
+      OutStd("Wrong filtered grouped aggregates"+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote GROUP BY aggregate scanned rows in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT cat, MIN(cat), MAX(cat) FROM DATASET GROUP BY cat ORDER BY cat",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=2 .OR. RTrim(rows[1][1])!="A" .OR. ;
+      RTrim(rows[1][2])!="A" .OR. RTrim(rows[1][3])!="A" .OR. ;
+      RTrim(rows[2][1])!="B" .OR. RTrim(rows[2][2])!="B" .OR. RTrim(rows[2][3])!="B"
+      OutStd("Character MIN/MAX grouping failed: "+err+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote character MIN/MAX scanned rows in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT cat, COUNT(*) FROM DATASET " + ;
+      "WHERE id = 1 OR id = 4 GROUP BY cat ORDER BY cat",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=2 .OR. RTrim(rows[1][1])!="A" .OR. ;
+      rows[1][2]!=1 .OR. RTrim(rows[2][1])!="B" .OR. rows[2][2]!=1
+      OutStd("Remote OR filter/group failed: "+err+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote OR filter/group scanned rows in the client"+Chr(10))
+      failures++
+   ENDIF
    rows:=leto_SQLQuery("SELECT cat, id, SUM(qty) FROM DATASET GROUP BY cat, id ORDER BY cat, id",src,@err)
    IF ValType(rows)!="A"
       OutStd("Multiple groups failed: "+err+Chr(10))
@@ -76,18 +131,24 @@ PROCEDURE Main(cPort,cFlag)
          ENDIF
       NEXT
    ENDIF
-   rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty), AVG(qty), MIN(qty), MAX(qty) FROM DATASET WHERE id > 99",src,@err)
+   rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty), AVG(qty), MIN(qty), MAX(qty) FROM DATASET WHERE id > 99",src,@err,@aStats)
    IF ValType(rows)!="A"
       failures++
    ELSEIF Len(rows)!=1 .OR. rows[1][1]!=0 .OR. rows[1][2]!=NIL .OR. ;
       rows[1][3]!=NIL .OR. rows[1][4]!=NIL .OR. rows[1][5]!=NIL
       OutStd("Wrong empty aggregate"+Chr(10))
       failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote empty aggregate scanned rows in the client"+Chr(10))
+      failures++
    ENDIF
-   rows:=leto_SQLQuery("SELECT cat, COUNT(*) FROM DATASET WHERE id > 99 GROUP BY cat",src,@err)
+   rows:=leto_SQLQuery("SELECT cat, COUNT(*) FROM DATASET WHERE id > 99 GROUP BY cat",src,@err,@aStats)
    IF ValType(rows)!="A"
       failures++
    ELSEIF Len(rows)!=0
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote empty GROUP BY scanned rows in the client"+Chr(10))
       failures++
    ENDIF
    rows:=leto_SQLQuery("SELECT a.ID, COUNT(b.ID) AS n, COUNT(*) AS total FROM DATASET a " + ;

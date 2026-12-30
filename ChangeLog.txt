@@ -3,6 +3,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 17:01 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    % Push supported single-table remote WHERE filters and GROUP BY aggregate
+      state through LETO_DBEVAL. Keep joins, transactions and unsupported
+      predicates on the existing client path.
+  * tests/test_sql_aggregates.prg
+    + Check numeric and character WHERE, grouped COUNT/SUM/AVG/MIN/MAX and OR
+      results, and verify that remote aggregate queries do not scan rows in
+      the SQL client.
+  * docs/implementation-checklist.md, docs/sql-query-optimization.md
+    ; Document the completed remote WHERE and GROUP BY aggregate pushdown and
+      its fallback conditions.
+
 2026-12-30 15:00 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     % Push ungrouped remote COUNT(*), SUM and AVG through LETO_DBEVAL and

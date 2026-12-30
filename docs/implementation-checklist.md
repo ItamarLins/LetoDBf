@@ -53,22 +53,20 @@ rollback and enlistment in a caller transaction. Windows peak sampled CPU
 was 59%, with at least 3349 MiB free. On Windows, run
 `python tests/run_integrated_regression_windows.py --left-cursor-only`.
 
-## Remote SQL aggregation — open performance item
+## Remote SQL aggregation — implemented
 
-Remote `leto_SQLQuery()` now pushes ungrouped `COUNT(*)`, `SUM` and `AVG`
-without `WHERE`, `GROUP BY`, `ORDER BY` or `HAVING` through `LETO_DBEVAL()`.
-The aggregate values stay on the server and the client receives one result
-row. The existing local DBFCDX path is unchanged. The aggregate regression
-checks both results and that the remote case scans no rows in the client.
+For a single remote LETO table outside an active transaction, `leto_SQLQuery()`
+pushes typed `WHERE` predicates and `GROUP BY` accumulation through
+`LETO_DBEVAL()`. Supported aggregates are `COUNT(*)`, `COUNT(field)`, `SUM`,
+`AVG`, `MIN` and `MAX`; `ORDER BY` and `HAVING` run over the returned group
+rows. The client receives aggregate rows rather than the matching table rows.
+Local DBFCDX execution remains unchanged.
 
-- [ ] Extend pushdown to single-table `WHERE` and `GROUP BY`, then add
-  `COUNT(field)`, `MIN` and `MAX` with null-compatible semantics.
-- [ ] Keep local DBFCDX execution unchanged and retain a documented fallback
-  for expressions that cannot be evaluated by the server.
-- [ ] Return only grouped/aggregate rows to the client; define errors and
-  limits for unsupported expressions and excessive result groups.
-- [ ] Compare returned values with the current client implementation and
-  measure rows transferred on synthetic data before closing the item.
+Expressions that cannot be represented safely, joined queries, active
+transactions and group sets that exceed the server variable capacity use the
+existing client execution path. Group capacity is checked against a server
+row counter so a partial variable set cannot be returned as a complete result.
+The regression compares scalar, filtered, grouped and OR-filtered results and
+checks that the LETO path visits no result rows in the client.
 
-Joins, `HAVING`, and broader SQL expression pushdown are outside this first
-scope. See [SQL query optimization](sql-query-optimization.md).
+See [SQL query optimization](sql-query-optimization.md) for the exact scope.

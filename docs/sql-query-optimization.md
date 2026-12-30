@@ -16,24 +16,25 @@ with `--disposable` to check the result and visited-record reduction.
 
 ## Remote aggregate execution
 
-For a remote LETO source, `leto_SQLQuery()` now pushes ungrouped `COUNT(*)`,
-`SUM` and `AVG` without `WHERE`, `GROUP BY`, `ORDER BY` or `HAVING` through
-`LETO_DBEVAL()`. The aggregate is calculated on the server and only one
-result row comes back to the client. Local DBFCDX keeps its existing path.
+For a single remote LETO table outside an active transaction,
+`leto_SQLQuery()` pushes supported `WHERE` predicates and `GROUP BY`
+accumulation through `LETO_DBEVAL()`. It supports `COUNT(*)`,
+`COUNT(field)`, `SUM`, `AVG`, `MIN` and `MAX`, including nullable fields.
+`ORDER BY` and `HAVING` are evaluated after aggregation on the client, over
+the group rows only. Matching DBF rows are not copied to the client for this
+path. Local DBFCDX keeps its existing execution path.
 
-Grouped aggregates, predicates, `COUNT(field)`, `MIN` and `MAX` still use
-the Harbour client path. In particular, a remote grouped query can still
-read many rows over the connection; the existing `GROUP BY` feature is not
-yet server-side pushdown.
+The remote predicate compiler uses resolved field names and Harbour literals;
+it does not splice raw SQL text into a server macro. It preserves the SQL
+comparison behavior for supported character, numeric, date and logical
+values. Unsupported value types or expressions, joins and active
+transactions use the existing client path. Group aggregation uses the Leto
+server variable store. If that store cannot hold the complete group state,
+the path detects the incomplete set, removes its temporary variables and
+falls back to the client executor. Character group keys wider than 128 bytes
+also use the fallback to keep generated server variable names bounded.
 
-For a report that needs server-side work today, use `LETO_DBEVAL()` with a
-permanent order and a bounded `WHILE` range, and return only the aggregate
-results. Preserve a local DBFCDX path and compare every grouped count and sum
-against the existing report before replacing it. Never remove a conditional
-temporary order or change seek semantics until that comparison passes.
-
-The next LetoDBf improvement is pushdown for single-table `WHERE` and
-`GROUP BY`, followed by null-compatible `COUNT(field)`, `MIN` and `MAX`.
-Keep local DBFCDX behavior and the existing fallback for unsupported
-expressions. The implementation must return aggregates rather than moving
-the full matching row set to the client.
+`tests/test_sql_aggregates.prg` checks local DBFCDX and remote LETO results for
+scalar aggregates, numeric and character `WHERE`, grouped aggregates,
+`COUNT(field)`, `MIN`, `MAX`, and an `OR` filter. For remote cases it also
+checks that the SQL client records no table scan or visited-row count.
