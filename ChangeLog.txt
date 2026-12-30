@@ -3,6 +3,14 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 11:57 UTC-0300  Itamar Lins
+  * source/server/letoacc.c
+    ! Clear the previous stored password before freeing it and erase the
+      temporary SCRAM verifier on all return paths.
+    ; Account read buffers are already freed after a failed read.
+    ; Validate password changes and TLS login on Linux with ASan/LSan.
+
+
 2026-12-30 11:53 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Reject missing PATH and DEFAULT values in leto_Set before reading
