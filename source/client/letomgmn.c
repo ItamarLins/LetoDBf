@@ -1784,7 +1784,10 @@ static void LETO_MGGETUSERS_impl( void )
                for( j = 1; j <= 9; j++ )
                {
                   if( ( ptr2 = LetoFindCmdItem( ptr ) ) == NULL )
+                  {
+                     hb_itemRelease( pArray );
                      return;
+                  }
                   hb_itemPutCL( hb_arrayGetItemPtr( pArrayItm, j ), ptr, ptr2 - ptr );
                   ptr = ++ptr2;
                }
@@ -1850,7 +1853,10 @@ static void LETO_MGGETTABLES_impl( void )
                for( j = 1; j <= 7; j++ )
                {
                   if( ( ptr2 = LetoFindCmdItem( ptr ) ) == NULL )
+                  {
+                     hb_itemRelease( pArray );
                      return;
+                  }
                   if( j != 5 )
                      hb_itemPutCL( hb_arrayGetItemPtr( pArrayItm, j ), ptr, ptr2 - ptr );
                   else
@@ -1926,7 +1932,10 @@ static void LETO_MGGETINDEX_impl( void )
                for( j = 1; j <= 4; j++ )
                {
                   if( ( ptr2 = LetoFindCmdItem( ptr ) ) == NULL )
+                  {
+                     hb_itemRelease( pArray );
                      return;
+                  }
                   hb_itemPutCL( hb_arrayGetItemPtr( pArrayItm, j ), ptr, ptr2 - ptr );
                   ptr = ++ptr2;
                }
@@ -1997,7 +2006,10 @@ static void LETO_MGGETLOCKS_impl( void )
                for( j = 1; j <= 2; j++ )
                {
                   if( ( ptr2 = LetoFindCmdItem( ptr ) ) == NULL )
+                  {
+                     hb_itemRelease( pArray );
                      return;
+                  }
                   hb_itemPutCL( hb_arrayGetItemPtr( pArrayItm, j ), ptr, ptr2 - ptr );
                   ptr = ++ptr2;
                }

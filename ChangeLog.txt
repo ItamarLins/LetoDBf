@@ -5,6 +5,12 @@
 
 2026-12-30 12:12 UTC-0300  Itamar Lins
   * source/client/letomgmn.c
+    ! Release partially decoded arrays when management responses are
+      truncated in GETUSERS, GETTABLES, GETINDEX, or GETLOCKS.
+
+
+2026-12-30 12:12 UTC-0300  Itamar Lins
+  * source/client/letomgmn.c
     ! Free the optional LETO_FILE path buffer whether the remote file exists
       or not.
 
