@@ -6880,7 +6880,7 @@ unsigned int LetoDbGetFieldLen( LETOTABLE * pTable, HB_USHORT uiIndex, unsigned 
 HB_ERRCODE LetoDbPutMemo( LETOTABLE * pTable, unsigned int uiIndex, const char * szMemoText, unsigned long ulLenMemo )
 {
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
-   char *           szData = ( char * ) hb_xgrab( ulLenMemo + 42 ), * ptr;
+   char *           szData, * ptr;
    HB_ULONG         ulLen = ulLenMemo;
    HB_BOOL          fAppend = ( pTable->uiUpdated & LETO_FLAG_UPD_APPEND );
    LETOFIELD *      pField;
@@ -6888,6 +6888,7 @@ HB_ERRCODE LetoDbPutMemo( LETOTABLE * pTable, unsigned int uiIndex, const char *
    if( pTable->fReadonly || ! uiIndex || ( ( HB_USHORT ) uiIndex ) > pTable->uiFieldExtent )
       return HB_FAILURE;
 
+   szData = ( char * ) hb_xgrab( ulLenMemo + 42 );
    pField = pTable->pFields + uiIndex - 1;
    if( pField->uiLen == 4 )
       HB_PUT_LE_UINT32( &pTable->pRecord[ pTable->pFieldOffset[ uiIndex - 1 ] ], ( ulLenMemo ) ? 1 : 0 );

@@ -3,6 +3,12 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 12:11 UTC-0300  Itamar Lins
+  * source/client/letocl.c
+    ! Allocate the memo request buffer after read-only and field-index checks
+      in LetoDbPutMemo.
+
+
 2026-12-30 12:09 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Reject LETOCMD_creat requests missing memo parameters before parsing
