@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 12:27 UTC-0300  Itamar Lins
+  * source/common/common_c.c
+    ! Decode lowercase hexadecimal digits in leto_hexchar2byte, preserving
+      compatibility with uppercase hexadecimal input.
+
 2026-12-30 12:24 UTC-0300  Itamar Lins
   * source/common/common_c.c
     ! Format minimum signed integer values in eprintf without negating

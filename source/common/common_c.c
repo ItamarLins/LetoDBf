@@ -535,6 +535,8 @@ void leto_hexchar2byte( const char * ptri, int iLen, char * ptro )
       n = ( unsigned char ) *ptri++;
       if( n > 64 && n < 71 )
          nRes = ( n - 55 ) * 16;
+      else if( n > 96 && n < 103 )
+         nRes = ( n - 87 ) * 16;
       else if( n > 47 && n < 58 )
          nRes = ( n - 48 ) * 16;
       else
@@ -543,6 +545,8 @@ void leto_hexchar2byte( const char * ptri, int iLen, char * ptro )
       n = ( unsigned char ) *ptri++;
       if( n > 64 && n < 71 )
          nRes += n - 55;
+      else if( n > 96 && n < 103 )
+         nRes += n - 87;
       else if( n > 47 && n < 58 )
          nRes += n - 48;
       else
