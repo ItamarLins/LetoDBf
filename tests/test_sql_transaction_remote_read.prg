@@ -37,6 +37,9 @@ PROCEDURE Main(cPort,cFlag)
    dbAppend()
    FieldPut(1,0)
    FieldPut(2,88)
+   dbAppend()
+   FieldPut(1,3)
+   FieldPut(2,77)
    dbCommit()
    dbCloseArea()
    dbCreate(aFiles[2],{{"ITEM","N",6,0},{"PRICE","N",10,2}},"LETO")
@@ -89,6 +92,18 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Pending LEFT JOIN chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s RIGHT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=10 .OR. aRows[1][3]!=99 .OR. aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending RIGHT JOIN chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), SUM(x.CODE) FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=1 .OR. ;
+      aRows[1][2]!=99 .OR. aStats[4]!=1
+      OutStd("Pending matched FULL chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
    aRows:=leto_SQLQuery("SELECT COUNT(*), SUM(x.CODE) FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)
    IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=1 .OR. ;
       aRows[1][2]!=99 .OR. aStats[4]!=1
@@ -120,6 +135,48 @@ PROCEDURE Main(cPort,cFlag)
    nCount:=leto_SQLExec("UPDATE SALES SET ITEM = 3 WHERE ITEM = 2",NIL,@cError)
    IF nCount!=1
       OutStd("Second pending key change failed: "+cError+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s RIGHT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON s.ID = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][2]!=10 .OR. aRows[1][3]!=NIL .OR. aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending unmatched RIGHT chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON s.ID = x.ITEM ORDER BY s.ID",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=2 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=NIL .OR. aRows[1][3]!=99 .OR. aRows[2][1]!=NIL .OR. ;
+      aRows[2][2]!=10 .OR. aRows[2][3]!=NIL .OR. aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending unmatched FULL chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), COUNT(s.ID), COUNT(x.CODE) FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON s.ID = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=1 .OR. aRows[1][3]!=1 .OR. aStats[4]!=1
+      OutStd("Pending FULL chain aggregate failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), SUM(x.CODE) FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=77 .OR. aStats[4]!=1
+      OutStd("Pending right-side FULL chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), SUM(x.CODE) FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM INNER JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=1 .OR. ;
+      aRows[1][2]!=77 .OR. aStats[4]!=1
+      OutStd("Pending FULL and INNER chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.ITEM, x.CODE FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM WHERE x.CODE = 77",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][2]!=3 .OR. aRows[1][3]!=77 .OR. aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending filtered FULL chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*) FROM STOCK s RIGHT JOIN SALES v ON s.ID = v.ITEM INNER JOIN LINKS x ON s.ID = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=0 .OR. aStats[4]!=1
+      OutStd("Pending RIGHT and INNER chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
    aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)

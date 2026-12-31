@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31 10:21 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Allow RIGHT or FULL as the first join in a remote transaction chain
+      followed by LEFT or INNER joins. Preserve join order and require
+      matches for INNER joins after positioning the work areas.
+  * tests/test_sql_transaction_remote_read.prg
+    + Check preserved rows, required matches, NULL keys and filters in
+      chains with pending changes in both TLS work-area modes.
+  * README.md
+    ; Document the supported position of RIGHT and FULL joins.
+
 2026-12-31 10:15 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     + Run chains of LEFT and INNER JOINs remotely with pending changes.

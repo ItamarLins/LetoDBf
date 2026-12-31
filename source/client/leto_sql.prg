@@ -114,7 +114,8 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    LOCAL aItem, aRows, aWrapped:={}, aValues, aSort, n, cField, nProjection:=Len(projection)
    LOCAL cTxGroup:="", aTxOverlay:={}, lTxStored:=.F., bOldError, xError
    LOCAL lFull:=.F., cReverseJoin, cReverseFor, aSecond, nOrder, nLimit
-   LOCAL lOuterOverlay:=.F., lReverseOnly:=.F., lLocalRows
+   LOCAL lOuterOverlay:=.F., lReverseOnly:=.F., lLocalRows, cJoinPart
+   LOCAL cJoinType, cRequired:="", cFilter:=""
 
    IF Len(joins)!=Len(tables)-1 .OR. Len(tables)<1
       RETURN NIL
@@ -141,14 +142,16 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
       IF Len(aTxOverlay)>0 .AND. aItem[4]!="INNER"
-         IF Len(joins)!=1 .AND. !LQRemoteLeftChain(joins)
+         IF !LQRemoteOverlayChain(joins)
             RETURN NIL
          ENDIF
          lOuterOverlay:=.T.
-         lReverseOnly:=aItem[4]=="RIGHT"
+         IF n==1
+            lReverseOnly:=aItem[4]=="RIGHT"
+         ENDIF
       ENDIF
       IF aItem[4]=="FULL"
-         IF Len(joins)!=1
+         IF Len(joins)!=1 .AND. (Len(aTxOverlay)==0 .OR. n!=1 .OR. !LQRemoteOverlayChain(joins))
             RETURN NIL
          ENDIF
          lFull:=.T.
@@ -159,16 +162,26 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
       IF Len(aTxOverlay)>0 .AND. Len(joins)>1 .AND. !LQRemoteChainJoinValid(aItem,n)
          RETURN NIL
       ENDIF
-      IF lReverseOnly
+      cJoinType:=aItem[4]
+      IF Len(aTxOverlay)>0 .AND. Len(joins)>1 .AND. cJoinType=="INNER"
+         /* Keep join order stable on the server, then require this match. */
+         cJoinType:="LEFT"
+         cRequired+=IIF(Empty(cRequired),""," .and. ")+"!"+Alias(tables[n+1][3])+"->(Eof())"
+      ENDIF
+      IF lReverseOnly .AND. n==1
          cJoin:="LEFT,"+Alias(nArea)+","+ ;
             LQRemoteValueExpr(aItem[1],tables,cTxGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxGroup)+ ;
             LQRemoteJoinAlive(nArea,cTxGroup,"LEFT")+";"
       ELSE
-         cJoin+=IIF(lFull,"LEFT",aItem[4])+","+Alias(tables[n+1][3])+","+ ;
+         cJoinPart:=IIF(lFull .AND. n==1,"LEFT",cJoinType)+","+Alias(tables[n+1][3])+","+ ;
             LQRemoteJoinCondition(aItem,tables,joins,cTxGroup)+ ;
-            LQRemoteJoinAlive(tables[n+1][3],cTxGroup,IIF(lFull,"LEFT",aItem[4]))+";"
+            LQRemoteJoinAlive(tables[n+1][3],cTxGroup,IIF(lFull .AND. n==1,"LEFT",aItem[4]))+";"
+         cJoin+=cJoinPart
+         IF lFull .AND. n>1
+            cReverseJoin+=cJoinPart
+         ENDIF
       ENDIF
-      IF lFull
+      IF lFull .AND. n==1
          /* The second LEFT JOIN adds only right-side rows without a match. */
          cReverseJoin:="LEFT,"+Alias(nArea)+","+ ;
             LQRemoteValueExpr(aItem[1],tables,cTxGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxGroup)+ ;
@@ -222,10 +235,16 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
 
    cBlock:="{|| {"+cFields+"}}"
    nLimit:=100001
-   lLocalRows:=lFull .OR. lOuterOverlay
-   IF lLocalRows .AND. Len(wheres)==1
-      /* Evaluate WHERE after the joined areas have been positioned. */
-      cBlock:="{|| IIF("+cPredicate+",Eval("+cBlock+"),NIL)}"
+   lLocalRows:=lFull .OR. lOuterOverlay .OR. !Empty(cRequired)
+   IF lLocalRows
+      cFilter:=cRequired
+      IF Len(wheres)==1
+         cFilter+=IIF(Empty(cFilter),""," .and. ")+"("+cPredicate+")"
+      ENDIF
+   ENDIF
+   IF !Empty(cFilter)
+      /* Evaluate WHERE and required matches after positioning the joined areas. */
+      cBlock:="{|| IIF("+cFilter+",Eval("+cBlock+"),NIL)}"
       cFor:=LQRemoteAreaAlive(IIF(lReverseOnly,tables[2][3],nArea),cTxGroup)
       nLimit:=NIL
    ENDIF
@@ -349,12 +368,12 @@ STATIC FUNCTION LQRemoteJoinAlive(nArea,cTxGroup,cJoinType)
    RETURN " .and. !LETO_SQLTXDELETED("+hb_ValToExp(cTxGroup)+","+ ;
       hb_ValToExp(cAlias)+","+cAlias+"->(RecNo()),"+cAlias+"->(Select()))"
 
-/* A chain of LEFT and INNER joins can retain the original scan direction.
- * RIGHT and FULL joins still require a single join when an overlay is active. */
-STATIC FUNCTION LQRemoteLeftChain(joins)
-   LOCAL aJoin
-   FOR EACH aJoin IN joins
-      IF aJoin[4]!="LEFT" .AND. aJoin[4]!="INNER"
+/* RIGHT and FULL can be the first join, followed by LEFT or INNER joins. */
+STATIC FUNCTION LQRemoteOverlayChain(joins)
+   LOCAL n
+   FOR n:=1 TO Len(joins)
+      IF joins[n][4]!="LEFT" .AND. joins[n][4]!="INNER" .AND. ;
+         !(n==1 .AND. (joins[n][4]=="RIGHT" .OR. joins[n][4]=="FULL"))
          RETURN .F.
       ENDIF
    NEXT
@@ -366,7 +385,7 @@ STATIC FUNCTION LQRemoteChainJoinValid(aJoin,nJoin)
 
 STATIC FUNCTION LQRemoteJoinCondition(aJoin,tables,joins,cTxGroup)
    LOCAL cLeft, cRight
-   IF Empty(cTxGroup) .OR. Len(joins)==1 .OR. !LQRemoteLeftChain(joins)
+   IF Empty(cTxGroup) .OR. Len(joins)==1 .OR. !LQRemoteOverlayChain(joins)
       RETURN LQRemoteValueExpr(aJoin[1],tables,cTxGroup)+"=="+LQRemoteValueExpr(aJoin[3],tables,cTxGroup)
    ENDIF
    cLeft:=LQRemoteSelectExpr(aJoin[1],tables,joins,cTxGroup)
@@ -1336,7 +1355,8 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
    LOCAL cFinishBlock, bOldError, aTxOverlay:={}, cTxExprGroup:=""
    LOCAL lGrouped:=Len(plan[2])>0
    LOCAL lFull:=.F., cReverseJoin, cReverseFor, cPredicate:=""
-   LOCAL lOuterOverlay:=.F., lReverseOnly:=.F., nScanArea
+   LOCAL lOuterOverlay:=.F., lReverseOnly:=.F., nScanArea, cJoinPart
+   LOCAL cJoinType, cRequired:="", cFilter:=""
 
 
    IF Len(tables)<1 .OR. Len(joins)!=Len(tables)-1 .OR. Len(wheres)>1
@@ -1363,14 +1383,16 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
       IF Len(aTxOverlay)>0 .AND. aItem[4]!="INNER"
-         IF Len(joins)!=1 .AND. !LQRemoteLeftChain(joins)
+         IF !LQRemoteOverlayChain(joins)
             RETURN .F.
          ENDIF
          lOuterOverlay:=.T.
-         lReverseOnly:=aItem[4]=="RIGHT"
+         IF n==1
+            lReverseOnly:=aItem[4]=="RIGHT"
+         ENDIF
       ENDIF
       IF aItem[4]=="FULL"
-         IF Len(joins)!=1
+         IF Len(joins)!=1 .AND. (Len(aTxOverlay)==0 .OR. n!=1 .OR. !LQRemoteOverlayChain(joins))
             RETURN .F.
          ENDIF
          lFull:=.T.
@@ -1381,16 +1403,26 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
       IF Len(aTxOverlay)>0 .AND. Len(joins)>1 .AND. !LQRemoteChainJoinValid(aItem,n)
          RETURN .F.
       ENDIF
-      IF lReverseOnly
+      cJoinType:=aItem[4]
+      IF Len(aTxOverlay)>0 .AND. Len(joins)>1 .AND. cJoinType=="INNER"
+         /* Apply the required match after all joined areas are positioned. */
+         cJoinType:="LEFT"
+         cRequired+=IIF(Empty(cRequired),""," .and. ")+"!"+Alias(tables[n+1][3])+"->(Eof())"
+      ENDIF
+      IF lReverseOnly .AND. n==1
          cJoin:="LEFT,"+Alias(nArea)+","+ ;
             LQRemoteValueExpr(aItem[1],tables,cTxExprGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxExprGroup)+ ;
             LQRemoteJoinAlive(nArea,cTxExprGroup,"LEFT")+";"
       ELSE
-         cJoin+=IIF(lFull,"LEFT",aItem[4])+","+Alias(tables[n+1][3])+","+ ;
+         cJoinPart:=IIF(lFull .AND. n==1,"LEFT",cJoinType)+","+Alias(tables[n+1][3])+","+ ;
             LQRemoteJoinCondition(aItem,tables,joins,cTxExprGroup)+ ;
-            LQRemoteJoinAlive(tables[n+1][3],cTxExprGroup,IIF(lFull,"LEFT",aItem[4]))+";"
+            LQRemoteJoinAlive(tables[n+1][3],cTxExprGroup,IIF(lFull .AND. n==1,"LEFT",aItem[4]))+";"
+         cJoin+=cJoinPart
+         IF lFull .AND. n>1
+            cReverseJoin+=cJoinPart
+         ENDIF
       ENDIF
-      IF lFull
+      IF lFull .AND. n==1
          cReverseJoin:="LEFT,"+Alias(nArea)+","+ ;
             LQRemoteValueExpr(aItem[1],tables,cTxExprGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxExprGroup)+ ;
             LQRemoteJoinAlive(nArea,cTxExprGroup,"LEFT")+";"
@@ -1525,10 +1557,14 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
    NEXT
    cBlock+=", .T.}"
 
-   IF lFull .OR. lOuterOverlay
+   IF lFull .OR. lOuterOverlay .OR. !Empty(cRequired)
+      cFilter:=cRequired
       IF !Empty(cPredicate)
+         cFilter+=IIF(Empty(cFilter),""," .and. ")+"("+cPredicate+")"
+      ENDIF
+      IF !Empty(cFilter)
          /* Apply WHERE after the join has positioned both work areas. */
-         cBlock:="{|| IIF("+cPredicate+",Eval("+cBlock+"),.T.)}"
+         cBlock:="{|| IIF("+cFilter+",Eval("+cBlock+"),.T.)}"
          cFor:=LQRemoteAreaAlive(nScanArea,cTxExprGroup)
       ENDIF
    ENDIF
