@@ -132,8 +132,8 @@ currently accepts character, numeric, date and logical fields.
 
 The default RDD for mapped sources is DBFCDX. With LETO, the server's
 configured RDD and access rules apply. Local DBFCDX sources are evaluated in
-the client. `FULL JOIN`, queries inside an active LETO transaction, and other
-query shapes not handled by the remote detail or aggregate plans still use
+the client. Queries inside an active LETO transaction and other query shapes
+not handled by the remote detail or aggregate plans still use
 the Harbour executor and can transfer source records over LETO. This keeps
 their current semantics while server support is completed. Use a
 simple CDX tag on the joined field for indexed lookups. Conditional, unique
@@ -146,8 +146,7 @@ LETO joins use the server's indexes and join execution.
 Supported syntax includes SELECT field lists or *, FROM with aliases,
 INNER JOIN / JOIN, LEFT [OUTER] JOIN, RIGHT JOIN and FULL JOIN with a single
 field equality, WHERE comparisons or IS [NOT] NULL joined by AND or OR, and
-ORDER BY with ASC or DESC. `FULL JOIN` uses the Harbour fallback; other
-supported outer-join fields are returned as NIL.
+ORDER BY with ASC or DESC. Remote outer joins return NIL for unmatched fields.
 String literals use single
 quotes. Each query is limited to 100,000 result rows. Deleted records are
 excluded. Queries do not provide a transactional snapshot.

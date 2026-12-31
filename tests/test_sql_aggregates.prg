@@ -152,8 +152,8 @@ PROCEDURE Main(cPort,cFlag)
       rows[4][2]!=5 .OR. rows[5][1]!=2 .OR. rows[5][2]!=NIL
       OutStd("Remote FULL JOIN detail query failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
       failures++
-   ELSEIF driver=="LETO" .AND. aStats[3]==0
-      OutStd("FULL JOIN should use the fallback until remote RIGHT-side rows are supported"+Chr(10))
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote FULL JOIN scanned rows in the client"+Chr(10))
       failures++
    ENDIF
    rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty) FROM DATASET WHERE cat = 'A'",src,@err,@aStats)

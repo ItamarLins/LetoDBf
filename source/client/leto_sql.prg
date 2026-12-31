@@ -119,7 +119,7 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    NEXT
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
-      IF aItem[4]=="FULL" .OR. aItem[1][1]!="F" .OR. aItem[3][1]!="F"
+      IF aItem[1][1]!="F" .OR. aItem[3][1]!="F"
          RETURN NIL
       ENDIF
       cJoin+=aItem[4]+","+Alias(tables[n+1][3])+","+ ;

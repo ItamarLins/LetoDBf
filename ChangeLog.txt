@@ -3,22 +3,22 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
-2026-12-30 20:34 UTC-0300  Itamar Lins
+2026-12-30 21:26 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/letocl.c
   * source/server/letofunc.c
     % Execute supported LETO detail SELECT INNER, LEFT and RIGHT joins,
       filters, projections and ORDER BY on the server. Require all source
       work areas to share one connection and preserve NIL for unmatched
-      outer-join fields. Keep the existing LetoDbEval API and add a validated
+    outer-join fields. Keep the existing LetoDbEval API and add a validated
     optional sort trailer; remove hidden ORDER BY fields on the server before
     serializing result rows. Validation uses No_Save_WA=1. With
     Share_Tables=1 and No_Save_WA=0, the DBEVAL request currently returns
-    -002; this mode is not yet supported for remote JOIN execution. FULL JOIN
-    and queries inside an active LETO transaction retain the Harbour executor
-    until server semantics match.
+    -002; this mode is not yet supported for remote JOIN execution. Queries
+    inside an active LETO transaction retain the Harbour executor until server
+    semantics match.
   * tests/test_sql_aggregates.prg
-    + Check remote INNER, LEFT and RIGHT joins, unmatched rows, remote
-      ordering, and zero client-side source scans. Check FULL JOIN fallback.
+    + Check remote INNER, LEFT, RIGHT and FULL joins, unmatched rows, remote
+      ordering, and zero client-side source scans.
   * README.md
     ; Document remote detail joins, same-connection and server-mode limits.
 
