@@ -3,6 +3,25 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 20:34 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg, source/client/letocl.c
+  * source/server/letofunc.c
+    % Execute supported LETO detail SELECT INNER, LEFT and RIGHT joins,
+      filters, projections and ORDER BY on the server. Require all source
+      work areas to share one connection and preserve NIL for unmatched
+      outer-join fields. Keep the existing LetoDbEval API and add a validated
+    optional sort trailer; remove hidden ORDER BY fields on the server before
+    serializing result rows. Validation uses No_Save_WA=1. With
+    Share_Tables=1 and No_Save_WA=0, the DBEVAL request currently returns
+    -002; this mode is not yet supported for remote JOIN execution. FULL JOIN
+    and queries inside an active LETO transaction retain the Harbour executor
+    until server semantics match.
+  * tests/test_sql_aggregates.prg
+    + Check remote INNER, LEFT and RIGHT joins, unmatched rows, remote
+      ordering, and zero client-side source scans. Check FULL JOIN fallback.
+  * README.md
+    ; Document remote detail joins, same-connection and server-mode limits.
+
 2026-12-30 19:46 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     + Accept positional parameters in LETO_SQLQuery, including typed Date
@@ -15,6 +34,18 @@
       do not visit source records in the client.
   * README.md
     ; Document the fifth argument, date-range syntax and remote detail plan.
+
+2026-12-30 20:10 UTC-0300  Itamar Lins
+  * include/letocl.h, source/client/leto1.c, source/client/letocl.c
+  * source/server/letofunc.c, source/client/leto_sql.prg
+    + Add an optional remote result-sort block to LETO_DBEVAL. Sort detail
+      SELECT results on the server before serialization and verify server
+      support in the response to avoid silently returning unsorted data.
+      Preserve the existing LetoDbEval C signature and add LetoDbEvalSort.
+  * tests/test_sql_aggregates.prg
+    + Check remote ascending and descending multi-column ORDER BY over TLS.
+  * README.md
+    ; Document server-side detail ordering and supported field types.
 
 2026-12-30 17:01 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg

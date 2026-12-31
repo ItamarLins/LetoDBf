@@ -119,32 +119,38 @@ aRows := leto_SQLQuery( ;
 
 Parameters are matched in order. A missing or unused parameter causes an SQL
 error. Comparisons between a date field and a date parameter preserve the date
-type in local evaluation and in remote LETO evaluation. A supported one-table
-detail SELECT on LETO evaluates its WHERE predicate and projection on the
-server and returns only matching projected rows. Supported one-table
-aggregates also run on the server. The caller receives the result rows, not a
-copy of the source DBF.
+type in local evaluation and in remote LETO evaluation. A supported detail
+SELECT on LETO evaluates its WHERE predicate, joins, projection and supported
+`ORDER BY` on the server and returns only final projected rows. `INNER`,
+`LEFT` and `RIGHT` joins with one field equality are supported when every
+source uses the same LETO connection. Supported one-table aggregates also run
+on the server. The remote join path is validated with `No_Save_WA=1`;
+`Share_Tables=1` with `No_Save_WA=0` currently returns a DBEVAL `-002` and is
+not supported by that path. The caller
+receives result rows, not copies of the source DBFs. Remote `ORDER BY`
+currently accepts character, numeric, date and logical fields.
 
 The default RDD for mapped sources is DBFCDX. With LETO, the server's
 configured RDD and access rules apply. Local DBFCDX sources are evaluated in
-the client. SQL joins and query shapes not handled by the remote one-table
-plans still use the existing Harbour executor and can transfer source records
-over LETO; they are not covered by the remote detail/aggregate path yet. Use a
+the client. `FULL JOIN`, queries inside an active LETO transaction, and other
+query shapes not handled by the remote detail or aggregate plans still use
+the Harbour executor and can transfer source records over LETO. This keeps
+their current semantics while server support is completed. Use a
 simple CDX tag on the joined field for indexed lookups. Conditional, unique
 and custom tags are not used for join lookups. When no suitable tag is
 available, the client builds a bounded lookup for scalar join keys. It falls
 back to scans when the lookup exceeds 32,768 entries or its estimated 4 MiB
-budget per source. Inside a transaction, lookups are built from the visible
-buffered records instead of using potentially stale CDX keys.
+budget per source. These limits describe the Harbour executor fallback. Remote
+LETO joins use the server's indexes and join execution.
 
 Supported syntax includes SELECT field lists or *, FROM with aliases,
-INNER JOIN / JOIN and LEFT [OUTER] JOIN with a single field equality,
-WHERE with comparisons or IS [NOT] NULL joined by AND, and ORDER BY with
-ASC or DESC. LEFT JOIN is available through `leto_SQLQuery()` only.
-Unmatched fields are returned as NIL. String literals use single
+INNER JOIN / JOIN, LEFT [OUTER] JOIN, RIGHT JOIN and FULL JOIN with a single
+field equality, WHERE comparisons or IS [NOT] NULL joined by AND or OR, and
+ORDER BY with ASC or DESC. `FULL JOIN` uses the Harbour fallback; other
+supported outer-join fields are returned as NIL.
+String literals use single
 quotes. Each query is limited to 100,000 result rows. Deleted records are
-excluded. Queries do not provide a transactional snapshot. OR, RIGHT and
-FULL joins are not yet supported.
+excluded. Queries do not provide a transactional snapshot.
 
 ### SQL aggregates
 

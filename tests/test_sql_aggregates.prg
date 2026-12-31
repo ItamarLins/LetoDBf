@@ -2,7 +2,7 @@
 REQUEST DBFCDX
 
 PROCEDURE Main(cPort,cFlag)
-   LOCAL file:="aggregate_test.dbf", driver:="DBFCDX", endpoint, i, rows, err, src
+   LOCAL file:="aggregate_test.dbf", otherFile:="aggregate_other.dbf", driver:="DBFCDX", endpoint, i, rows, err, src
    LOCAL failures:=0, cur, aStats
    ErrorBlock({|e| AggregateError(e)})
    IF !Empty(cPort)
@@ -17,8 +17,9 @@ PROCEDURE Main(cPort,cFlag)
       ENDIF
       driver:="LETO"
       file:=endpoint+file
+      otherFile:=endpoint+otherFile
    ENDIF
-   IF IIF(driver=="LETO",leto_File(file),File(file))
+   IF IIF(driver=="LETO",leto_File(file) .OR. leto_File(otherFile),File(file) .OR. File(otherFile))
       ErrorLevel(2)
       RETURN
    ENDIF
@@ -34,7 +35,19 @@ PROCEDURE Main(cPort,cFlag)
    NEXT
    dbCommit()
    dbCloseArea()
-   src:={{"DATASET",file,driver},{"OTHERSET",file,driver}}
+   dbCreate(otherFile,{{"ID","N",6,0},{"CAT","C",2,0},{"QTY","N",10,2}, ;
+      {"DAY","D",8,0}} ,driver)
+   dbUseArea(.T.,driver,otherFile,"SEED2",.T.,.F.)
+   FOR EACH i IN {1,3,4,5}
+      dbAppend()
+      FieldPut(1,i)
+      FieldPut(2,IIF(i<=2,"A","B"))
+      FieldPut(3,i*10+0.25)
+      FieldPut(4,SToD("2026010"+hb_ntos(i)))
+   NEXT
+   dbCommit()
+   dbCloseArea()
+   src:={{"DATASET",file,driver},{"OTHERSET",otherFile,driver}}
    rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty), AVG(qty) FROM DATASET",src,@err,@aStats)
    IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=4 .OR. ;
       rows[1][2]!=101 .OR. rows[1][3]!=25.25
@@ -83,6 +96,64 @@ PROCEDURE Main(cPort,cFlag)
       failures++
    ELSEIF driver!="LETO" .AND. (aStats[2]!=1 .OR. aStats[3]!=4)
       OutStd("Local date detail query scan statistics changed"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT cat, id FROM DATASET ORDER BY cat ASC, id DESC",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=4 .OR. RTrim(rows[1][1])!="A" .OR. ;
+      rows[1][2]!=2 .OR. RTrim(rows[2][1])!="A" .OR. rows[2][2]!=1 .OR. ;
+      RTrim(rows[3][1])!="B" .OR. rows[3][2]!=4 .OR. ;
+      RTrim(rows[4][1])!="B" .OR. rows[4][2]!=3
+      OutStd("Remote multi-column ORDER BY failed: "+err+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote multi-column ORDER BY scanned records in the client"+Chr(10))
+      failures++
+   ELSEIF driver!="LETO" .AND. (aStats[2]!=1 .OR. aStats[3]!=4)
+      OutStd("Local multi-column ORDER BY scan statistics changed"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT a.id, b.qty FROM DATASET a JOIN OTHERSET b " + ;
+      "ON a.id = b.id WHERE b.id >= 2 ORDER BY b.id DESC",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=2 .OR. rows[1][1]!=4 .OR. ;
+      rows[1][2]!=40.25 .OR. rows[2][1]!=3 .OR. rows[2][2]!=30.25
+      OutStd("Remote joined detail query failed: "+err+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote joined detail query scanned records in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT a.id, b.qty FROM DATASET a LEFT JOIN OTHERSET b " + ;
+      "ON a.id = b.id ORDER BY a.id DESC",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=4 .OR. rows[1][1]!=4 .OR. ;
+      rows[1][2]!=40.25 .OR. rows[2][1]!=3 .OR. rows[2][2]!=30.25 .OR. ;
+      rows[3][1]!=2 .OR. rows[3][2]!=NIL .OR. rows[4][1]!=1 .OR. rows[4][2]!=10.25
+      OutStd("Remote LEFT JOIN detail query failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote LEFT JOIN detail query scanned records in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT a.id, b.id FROM DATASET a RIGHT JOIN OTHERSET b " + ;
+      "ON a.id = b.id ORDER BY b.id DESC",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=4 .OR. rows[1][1]!=NIL .OR. ;
+      rows[1][2]!=5 .OR. rows[2][1]!=4 .OR. rows[2][2]!=4 .OR. ;
+      rows[3][1]!=3 .OR. rows[3][2]!=3 .OR. rows[4][1]!=1 .OR. rows[4][2]!=1
+      OutStd("Remote RIGHT JOIN detail query failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote RIGHT JOIN detail query scanned records in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT a.id, b.id FROM DATASET a FULL JOIN OTHERSET b " + ;
+      "ON a.id = b.id ORDER BY b.id ASC",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=5 .OR. rows[1][1]!=1 .OR. ;
+      rows[1][2]!=1 .OR. rows[2][1]!=3 .OR. rows[2][2]!=3 .OR. ;
+      rows[3][1]!=4 .OR. rows[3][2]!=4 .OR. rows[4][1]!=NIL .OR. ;
+      rows[4][2]!=5 .OR. rows[5][1]!=2 .OR. rows[5][2]!=NIL
+      OutStd("Remote FULL JOIN detail query failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. aStats[3]==0
+      OutStd("FULL JOIN should use the fallback until remote RIGHT-side rows are supported"+Chr(10))
       failures++
    ENDIF
    rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty) FROM DATASET WHERE cat = 'A'",src,@err,@aStats)
@@ -190,7 +261,7 @@ PROCEDURE Main(cPort,cFlag)
       failures++
    ELSE
       FOR i:=1 TO 3
-         IF rows[i][1]!=i .OR. rows[i][2]!=1 .OR. rows[i][3]!=1
+         IF rows[i][1]!=i .OR. rows[i][2]!=IIF(i==2,0,1) .OR. rows[i][3]!=1
             failures++
          ENDIF
       NEXT
@@ -232,9 +303,11 @@ PROCEDURE Main(cPort,cFlag)
    ENDIF
    IF driver=="LETO"
       leto_FErase(file)
+      leto_FErase(otherFile)
       leto_Disconnect()
    ELSE
       FErase(file)
+      FErase(otherFile)
    ENDIF
    OutStd("Aggregate failures: "+hb_ntos(failures)+Chr(10))
    ErrorLevel(IIF(failures==0,0,1))

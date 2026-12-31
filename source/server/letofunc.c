@@ -11267,8 +11267,9 @@ static void leto_Dbeval( PUSERSTRU pUStru, char * szData )
    AREAP      pArea = ( AREAP ) hb_rddGetCurrentWorkAreaPointer();
    DBEVALINFO pEvalInfo;
    HB_ERRCODE errCode = HB_FAILURE;
-   PHB_ITEM   pFor = NULL, pWhile = NULL, pNext = NULL, pRec = NULL, pRest = NULL;
+   PHB_ITEM   pFor = NULL, pWhile = NULL, pNext = NULL, pRec = NULL, pRest = NULL, pOrderBlock = NULL;
    HB_ULONG   ulRecNo;
+   HB_U32     ulSortFields = 0;
    HB_BOOL    bValid = HB_TRUE;
    HB_BOOL    bResultAsArr, bNeedLock, bStay;
    HB_U32     uiLen;
@@ -11332,6 +11333,34 @@ static void leto_Dbeval( PUSERSTRU pUStru, char * szData )
       pEvalInfo.dbsci.lpstrFor = leto_dbEvalJoinAdd( pUStru, ptr, pArea );
       if( ! pEvalInfo.dbsci.lpstrFor )
          bValid = HB_FALSE;
+   }
+   {
+      const char * pDataEnd = ( const char * ) pUStru->pBuffer + pUStru->ulDataLen;
+
+      if( pDataEnd >= ( const char * ) pUStru->pBuffer + 20 )
+      {
+         const char * pTrailer = pDataEnd - 8;
+         HB_U32 ulSortLen = HB_GET_LE_UINT32( pTrailer );
+
+         if( ! memcmp( pTrailer + 4, "TRSL", 4 ) && ulSortLen &&
+             ulSortLen <= LETO_MAX_RECV_BLOCK &&
+             ( HB_SIZE ) ( pDataEnd - ( const char * ) pUStru->pBuffer ) >= ( HB_SIZE ) ulSortLen + 20 )
+         {
+            pTrailer -= ( HB_SIZE ) ulSortLen + 12;
+            ulSortFields = HB_GET_LE_UINT32( pTrailer + 8 );
+            if( ! memcmp( pTrailer, "LSRT", 4 ) && HB_GET_LE_UINT32( pTrailer + 4 ) == ulSortLen &&
+                ulSortFields && ulSortFields <= 100000 )
+            {
+               pOrderBlock = leto_mkCodeBlock( pUStru, pTrailer + 12, ulSortLen, HB_FALSE );
+               if( ! pOrderBlock || ! HB_IS_BLOCK( pOrderBlock ) )
+                  bValid = HB_FALSE;
+            }
+            else
+               bValid = HB_FALSE;
+         }
+         else if( ! memcmp( pTrailer + 4, "TRSL", 4 ) )
+            bValid = HB_FALSE;
+      }
    }
 
    hb_xvmSeqEnd();
@@ -11405,6 +11434,56 @@ static void leto_Dbeval( PUSERSTRU pUStru, char * szData )
       errCode = leto_dbEval( pUStru, pArea, &pEvalInfo, bNeedLock ? pUStru->iLockTimeOut : -1, bStay );
    }
 
+   if( errCode == HB_SUCCESS && pOrderBlock )
+   {
+      PHB_DYNS pSort = hb_dynsymFindName( "ASORT" );
+
+      if( ! HB_IS_ARRAY( pArea->valResult ) || ! pSort )
+         errCode = HB_FAILURE;
+      else
+      {
+         if( hb_arrayLen( pArea->valResult ) > 1 )
+         {
+            hb_xvmSeqBegin();
+            hb_vmPushDynSym( pSort );
+            hb_vmPushNil();
+            hb_vmPush( pArea->valResult );
+            hb_vmPushNil();
+            hb_vmPushNil();
+            hb_vmPush( pOrderBlock );
+            hb_vmDo( 4 );
+            hb_xvmSeqEnd();
+         }
+         if( pUStru->iHbError )
+            errCode = HB_FAILURE;
+         else
+         {
+            HB_SIZE nRow;
+
+            for( nRow = 1; nRow <= hb_arrayLen( pArea->valResult ); ++nRow )
+            {
+               PHB_ITEM pRow = hb_arrayGetItemPtr( pArea->valResult, nRow );
+
+               if( ! HB_IS_ARRAY( pRow ) || hb_arrayLen( pRow ) < ulSortFields )
+               {
+                  errCode = HB_FAILURE;
+                  break;
+               }
+               hb_arraySize( pRow, ulSortFields );
+            }
+            if( errCode == HB_SUCCESS )
+            {
+               PHB_ITEM pSorted = hb_itemArrayNew( 2 );
+
+               hb_arraySetC( pSorted, 1, "LETO_DBEVAL_SORTED_V1" );
+               hb_arraySet( pSorted, 2, pArea->valResult );
+               hb_itemRelease( pArea->valResult );
+               pArea->valResult = pSorted;
+            }
+         }
+      }
+   }
+
    if( errCode == HB_SUCCESS )
    {
       HB_SIZE  nSize;
@@ -11448,6 +11527,8 @@ static void leto_Dbeval( PUSERSTRU pUStru, char * szData )
       hb_vmDestroyBlockOrMacro( pEvalInfo.dbsci.itmCobFor );
    if( pEvalInfo.dbsci.itmCobWhile )
       hb_vmDestroyBlockOrMacro( pEvalInfo.dbsci.itmCobWhile );
+   if( pOrderBlock )
+      hb_vmDestroyBlockOrMacro( pOrderBlock );
    hb_itemRelease( pEvalInfo.abBlock );
    pEvalInfo.abBlock = NULL;
    hb_itemRelease( pFor );

@@ -8179,14 +8179,15 @@ HB_ERRCODE LetoDbAppend( LETOTABLE * pTable, unsigned int fUnLockAll )
    return HB_FAILURE;
 }
 
-HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * szFor, const char * szWhile,
-                       long lNext, long lRecNo, int iRest, HB_BOOL fResultSet, HB_BOOL fNeedLock, HB_BOOL fBackward, HB_BOOL fStay,
-                       PHB_ITEM * pParams, const char * szJoins )
+HB_ERRCODE LetoDbEvalSort( LETOTABLE * pTable, const char * szBlock, const char * szFor, const char * szWhile,
+                           long lNext, long lRecNo, int iRest, HB_BOOL fResultSet, HB_BOOL fNeedLock, HB_BOOL fBackward, HB_BOOL fStay,
+                           PHB_ITEM * pParams, const char * szJoins, const char * szSortBlock, HB_U32 ulResultFields )
 {
    LETOCONNECTION * pConnection = letoGetConnPool( pTable->uiConnection );
    const char * aszExpr[] = { szBlock, szFor, szWhile };
    HB_SIZE anExprLen[ 3 ];
    HB_SIZE nLenJoins = szJoins ? strlen( szJoins ) : 0;
+   HB_SIZE nLenSort = szSortBlock ? strlen( szSortBlock ) : 0;
    char szHeader[ 32 ], szOptions[ 96 ];
    int iHeader = hb_snprintf( szHeader, sizeof( szHeader ), "%c;%lu;", LETOCMD_dbeval, pTable->hTable );
    int iOptions = hb_snprintf( szOptions, sizeof( szOptions ), "%ld;%ld;%d;%c;%c;%c;%c;%lu;",
@@ -8200,6 +8201,16 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
    if( nLenJoins > LETO_MAX_RECV_BLOCK )
       return 1;
    nLen += nLenJoins;
+   if( nLenSort && ! fResultSet )
+      return 1;
+   if( nLenSort > LETO_MAX_RECV_BLOCK )
+      return 1;
+   if( nLenSort )
+   {
+      if( ! ulResultFields )
+         return 1;
+      nLen += 20 + nLenSort;
+   }
    for( ui = 0; ui < 3; ++ui )
    {
       anExprLen[ ui ] = aszExpr[ ui ] ? strlen( aszExpr[ ui ] ) : 0;
@@ -8232,6 +8243,21 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
       ptr += nLenJoins;
    }
    *ptr++ = ';';
+   if( nLenSort )
+   {
+      memcpy( ptr, "LSRT", 4 );
+      ptr += 4;
+      HB_PUT_LE_UINT32( ptr, ( HB_U32 ) nLenSort );
+      ptr += 4;
+      HB_PUT_LE_UINT32( ptr, ulResultFields );
+      ptr += 4;
+      memcpy( ptr, szSortBlock, nLenSort );
+      ptr += nLenSort;
+      HB_PUT_LE_UINT32( ptr, ( HB_U32 ) nLenSort );
+      ptr += 4;
+      memcpy( ptr, "TRSL", 4 );
+      ptr += 4;
+   }
 
    ulReplyLen = leto_SendRecv( pConnection, szData, ( HB_ULONG ) ( ptr - szData ), 0 );
    hb_xfree( szData );
@@ -8271,6 +8297,26 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
          pConnection->iError = 1021;
          return 1;
       }
+      if( nLenSort )
+      {
+         PHB_ITEM pMarker = HB_IS_ARRAY( *pParams ) ? hb_arrayGetItemPtr( *pParams, 1 ) : NULL;
+
+         if( ! HB_IS_ARRAY( *pParams ) || hb_arrayLen( *pParams ) != 2 || ! pMarker ||
+             ! HB_IS_STRING( pMarker ) || hb_itemGetCLen( pMarker ) != 21 ||
+             memcmp( hb_itemGetCPtr( pMarker ), "LETO_DBEVAL_SORTED_V1", 21 ) != 0 ||
+             ! HB_IS_ARRAY( hb_arrayGetItemPtr( *pParams, 2 ) ) )
+         {
+            hb_itemRelease( *pParams );
+            *pParams = NULL;
+            pConnection->iError = 1022;  /* server does not support remote sorting */
+            return 1;
+         }
+         {
+            PHB_ITEM pSorted = hb_itemNew( hb_arrayGetItemPtr( *pParams, 2 ) );
+            hb_itemRelease( *pParams );
+            *pParams = pSorted;
+         }
+      }
    }
 #elif ! defined( __LETO_C_API__ )
    if( pParams )
@@ -8285,6 +8331,14 @@ HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * sz
       pTable->llCentiSec = leto_MilliSec();
 
    return 0;
+}
+
+HB_ERRCODE LetoDbEval( LETOTABLE * pTable, const char * szBlock, const char * szFor, const char * szWhile,
+                       long lNext, long lRecNo, int iRest, HB_BOOL fResultSet, HB_BOOL fNeedLock, HB_BOOL fBackward, HB_BOOL fStay,
+                       PHB_ITEM * pParams, const char * szJoins )
+{
+   return LetoDbEvalSort( pTable, szBlock, szFor, szWhile, lNext, lRecNo, iRest,
+                          fResultSet, fNeedLock, fBackward, fStay, pParams, szJoins, NULL, 0 );
 }
 
 HB_ERRCODE LetoDbOrderCreate( LETOTABLE * pTable, const char * szBagName, const char * szTag,

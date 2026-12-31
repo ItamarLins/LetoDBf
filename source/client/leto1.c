@@ -10043,8 +10043,10 @@ static void LETO_DBEVAL_impl( void )
 
       do
       {
-         if( LetoDbEval( pArea->pTable, szBlock, szFor, szWhile, lNext, lRecNo, iRest,
-                         fResultAsArr, fNeedLock, fBackward, fStay, &pParams, szJoin ) )
+         if( LetoDbEvalSort( pArea->pTable, szBlock, szFor, szWhile, lNext, lRecNo, iRest,
+                         fResultAsArr, fNeedLock, fBackward, fStay, &pParams, szJoin,
+                         hb_parclen( 12 ) ? hb_parc( 12 ) : NULL,
+                         ( HB_U32 ) hb_parnl( 13 ) ) )
          {
             hb_itemRelease( pParams );
             if( HB_ISBYREF( 7 ) )  /* clean ref. value */
