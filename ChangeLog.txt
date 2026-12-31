@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31 10:15 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Run chains of LEFT and INNER JOINs remotely with pending changes.
+      Check join references and preserve NULL for unmatched join keys.
+  * tests/test_sql_transaction_remote_read.prg
+    + Cover matching and unmatched chains, mixed joins, filters and
+      aggregates with pending updates in both TLS work-area modes.
+  * README.md
+    ; Document the supported chains and remaining RIGHT/FULL limitations.
+
 2026-12-31 10:06 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     + Run single LEFT, RIGHT and FULL JOINs remotely with pending updates

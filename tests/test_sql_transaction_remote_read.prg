@@ -14,7 +14,7 @@ PROCEDURE Main(cPort,cFlag)
       ErrorLevel(2)
       RETURN
    ENDIF
-   aFiles:={cEndpoint+"stock.dbf",cEndpoint+"sales.dbf",cEndpoint+"anchor.dbf"}
+   aFiles:={cEndpoint+"stock.dbf",cEndpoint+"sales.dbf",cEndpoint+"anchor.dbf",cEndpoint+"links.dbf"}
    FOR nIndex:=1 TO Len(aFiles)
       IF leto_File(aFiles[nIndex])
          OutStd("Refusing to overwrite test data"+Chr(10))
@@ -27,6 +27,16 @@ PROCEDURE Main(cPort,cFlag)
    dbAppend()
    FieldPut(1,1)
    FieldPut(2,100)
+   dbCommit()
+   dbCloseArea()
+   dbCreate(aFiles[4],{{"ITEM","N",6,0},{"CODE","N",6,0}},"LETO")
+   dbUseArea(.T.,"LETO",aFiles[4],"LINKS",.T.,.F.)
+   dbAppend()
+   FieldPut(1,1)
+   FieldPut(2,99)
+   dbAppend()
+   FieldPut(1,0)
+   FieldPut(2,88)
    dbCommit()
    dbCloseArea()
    dbCreate(aFiles[2],{{"ITEM","N",6,0},{"PRICE","N",10,2}},"LETO")
@@ -71,6 +81,20 @@ PROCEDURE Main(cPort,cFlag)
          "; stats="+hb_ValToExp(aStats)+Chr(10))
       nFailures++
    ENDIF
+   nCount:=leto_SQLExec("UPDATE LINKS SET ITEM = 2 WHERE ITEM = 1",NIL,@cError)
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)
+   IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
+      aRows[1][1]!=2 .OR. aRows[1][2]!=10 .OR. aRows[1][3]!=99 .OR. ;
+      aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending LEFT JOIN chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), SUM(x.CODE) FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=1 .OR. ;
+      aRows[1][2]!=99 .OR. aStats[4]!=1
+      OutStd("Pending LEFT JOIN chain aggregate failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
    aRows:=leto_SQLQuery("SELECT s.QTY FROM STOCK s WHERE s.QTY = 110",NIL,@cError,@aStats)
    IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=110 .OR. ;
       aStats[2]!=0 .OR. aStats[3]!=0
@@ -96,6 +120,29 @@ PROCEDURE Main(cPort,cFlag)
    nCount:=leto_SQLExec("UPDATE SALES SET ITEM = 3 WHERE ITEM = 2",NIL,@cError)
    IF nCount!=1
       OutStd("Second pending key change failed: "+cError+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=NIL .OR. aRows[1][3]!=NIL .OR. aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending unmatched LEFT JOIN chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*) FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM INNER JOIN LINKS x ON v.ITEM = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=0 .OR. aStats[4]!=1
+      OutStd("Pending mixed JOIN chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, x.CODE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM INNER JOIN LINKS x ON s.ID = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=99 .OR. aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending root-key JOIN chain failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, x.CODE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON v.ITEM = x.ITEM WHERE x.CODE IS NULL",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=NIL .OR. aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending chained null filter failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
    aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)

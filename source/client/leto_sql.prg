@@ -141,7 +141,7 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
       IF Len(aTxOverlay)>0 .AND. aItem[4]!="INNER"
-         IF Len(joins)!=1
+         IF Len(joins)!=1 .AND. !LQRemoteLeftChain(joins)
             RETURN NIL
          ENDIF
          lOuterOverlay:=.T.
@@ -156,13 +156,16 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
       IF aItem[1][1]!="F" .OR. aItem[3][1]!="F"
          RETURN NIL
       ENDIF
+      IF Len(aTxOverlay)>0 .AND. Len(joins)>1 .AND. !LQRemoteChainJoinValid(aItem,n)
+         RETURN NIL
+      ENDIF
       IF lReverseOnly
          cJoin:="LEFT,"+Alias(nArea)+","+ ;
             LQRemoteValueExpr(aItem[1],tables,cTxGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxGroup)+ ;
             LQRemoteJoinAlive(nArea,cTxGroup,"LEFT")+";"
       ELSE
          cJoin+=IIF(lFull,"LEFT",aItem[4])+","+Alias(tables[n+1][3])+","+ ;
-            LQRemoteValueExpr(aItem[1],tables,cTxGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxGroup)+ ;
+            LQRemoteJoinCondition(aItem,tables,joins,cTxGroup)+ ;
             LQRemoteJoinAlive(tables[n+1][3],cTxGroup,IIF(lFull,"LEFT",aItem[4]))+";"
       ENDIF
       IF lFull
@@ -345,6 +348,30 @@ STATIC FUNCTION LQRemoteJoinAlive(nArea,cTxGroup,cJoinType)
    cAlias:=Alias(nArea)
    RETURN " .and. !LETO_SQLTXDELETED("+hb_ValToExp(cTxGroup)+","+ ;
       hb_ValToExp(cAlias)+","+cAlias+"->(RecNo()),"+cAlias+"->(Select()))"
+
+/* A chain of LEFT and INNER joins can retain the original scan direction.
+ * RIGHT and FULL joins still require a single join when an overlay is active. */
+STATIC FUNCTION LQRemoteLeftChain(joins)
+   LOCAL aJoin
+   FOR EACH aJoin IN joins
+      IF aJoin[4]!="LEFT" .AND. aJoin[4]!="INNER"
+         RETURN .F.
+      ENDIF
+   NEXT
+   RETURN .T.
+
+STATIC FUNCTION LQRemoteChainJoinValid(aJoin,nJoin)
+   RETURN (aJoin[1][2]==nJoin+1 .AND. aJoin[3][2]<=nJoin) .OR. ;
+      (aJoin[3][2]==nJoin+1 .AND. aJoin[1][2]<=nJoin)
+
+STATIC FUNCTION LQRemoteJoinCondition(aJoin,tables,joins,cTxGroup)
+   LOCAL cLeft, cRight
+   IF Empty(cTxGroup) .OR. Len(joins)==1 .OR. !LQRemoteLeftChain(joins)
+      RETURN LQRemoteValueExpr(aJoin[1],tables,cTxGroup)+"=="+LQRemoteValueExpr(aJoin[3],tables,cTxGroup)
+   ENDIF
+   cLeft:=LQRemoteSelectExpr(aJoin[1],tables,joins,cTxGroup)
+   cRight:=LQRemoteSelectExpr(aJoin[3],tables,joins,cTxGroup)
+   RETURN "IIF("+cLeft+"==NIL .OR. "+cRight+"==NIL,.F.,("+cLeft+"=="+cRight+"))"
 
 /* Build a comparator from validated field positions only. Sort values use
  * same-type sentinels so the server comparator never compares NIL to a DBF
@@ -1336,7 +1363,7 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
       IF Len(aTxOverlay)>0 .AND. aItem[4]!="INNER"
-         IF Len(joins)!=1
+         IF Len(joins)!=1 .AND. !LQRemoteLeftChain(joins)
             RETURN .F.
          ENDIF
          lOuterOverlay:=.T.
@@ -1351,13 +1378,16 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
       IF !(aItem[4] $ "INNER|LEFT|RIGHT|FULL") .OR. aItem[1][1]!="F" .OR. aItem[3][1]!="F"
          RETURN .F.
       ENDIF
+      IF Len(aTxOverlay)>0 .AND. Len(joins)>1 .AND. !LQRemoteChainJoinValid(aItem,n)
+         RETURN .F.
+      ENDIF
       IF lReverseOnly
          cJoin:="LEFT,"+Alias(nArea)+","+ ;
             LQRemoteValueExpr(aItem[1],tables,cTxExprGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxExprGroup)+ ;
             LQRemoteJoinAlive(nArea,cTxExprGroup,"LEFT")+";"
       ELSE
          cJoin+=IIF(lFull,"LEFT",aItem[4])+","+Alias(tables[n+1][3])+","+ ;
-            LQRemoteValueExpr(aItem[1],tables,cTxExprGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxExprGroup)+ ;
+            LQRemoteJoinCondition(aItem,tables,joins,cTxExprGroup)+ ;
             LQRemoteJoinAlive(tables[n+1][3],cTxExprGroup,IIF(lFull,"LEFT",aItem[4]))+";"
       ENDIF
       IF lFull
