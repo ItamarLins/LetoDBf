@@ -3,6 +3,18 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 21:57 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    % Push supported LEFT JOIN aggregate scans to the server and preserve
+      NULL extension for unmatched right-side values in COUNT/SUM/AVG
+      calculations. Keep RIGHT/FULL aggregate fallback.
+  * tests/test_sql_aggregates.prg
+    + Check LEFT JOIN COUNT(*), COUNT(field) and SUM with an unmatched source
+      row; require zero client-side source scans.
+  * README.md
+    ; Document LEFT JOIN aggregate pushdown and the remaining RIGHT/FULL
+      aggregate fallback.
+
 2026-12-30 21:52 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     % Push supported scalar and grouped aggregate scans over same-connection

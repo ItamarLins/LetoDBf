@@ -146,6 +146,19 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Remote scalar joined aggregate scanned records in the client"+Chr(10))
       failures++
    ENDIF
+   rows:=leto_SQLQuery("SELECT a.cat, COUNT(*), COUNT(b.qty), SUM(b.qty) " + ;
+      "FROM DATASET a LEFT JOIN OTHERSET b ON a.id = b.id " + ;
+      "GROUP BY a.cat ORDER BY a.cat",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=2 .OR. RTrim(rows[1][1])!="A" .OR. ;
+      rows[1][2]!=2 .OR. rows[1][3]!=1 .OR. rows[1][4]!=10.25 .OR. ;
+      RTrim(rows[2][1])!="B" .OR. rows[2][2]!=2 .OR. rows[2][3]!=2 .OR. ;
+      rows[2][4]!=70.5
+      OutStd("LEFT JOIN aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote LEFT JOIN aggregate scanned records in the client"+Chr(10))
+      failures++
+   ENDIF
    rows:=leto_SQLQuery("SELECT a.id, b.qty FROM DATASET a LEFT JOIN OTHERSET b " + ;
       "ON a.id = b.id ORDER BY a.id DESC",src,@err,@aStats)
    IF ValType(rows)!="A" .OR. Len(rows)!=4 .OR. rows[1][1]!=4 .OR. ;
