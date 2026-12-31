@@ -138,11 +138,15 @@ The default RDD for mapped sources is DBFCDX. With LETO, the server's
 configured RDD and access rules apply. Local DBFCDX sources are evaluated in
 the client. Supported detail SELECTs and aggregates inside the owning LETO
 transaction run on the server. Pending updates are sent as a temporary query
-overlay so filters, inner joins and aggregates can see them before commit.
+overlay so filters, joins and aggregates can see them before commit. A single
+LEFT, RIGHT or FULL JOIN between two tables also respects pending deletions.
+RIGHT JOIN uses a reversed LEFT JOIN and FULL JOIN uses two passes. Their
+detail results are ordered in the client when ORDER BY is present.
 Queries with pending appends, changes beyond field 64, or writes through a
 separate handle use the Harbour executor where supported. SQL reads of tables
-with pending inserts are rejected until commit. Outer joins with pending
-changes also use that executor. Unsupported query shapes use the Harbour
+with pending inserts are rejected until commit. Queries combining multiple
+joins with pending changes and an outer join use the Harbour executor.
+Unsupported query shapes use the Harbour
 executor. Use a simple CDX tag on the joined field for
 indexed lookups. Conditional, unique
 and custom tags are not used for join lookups. When no suitable tag is

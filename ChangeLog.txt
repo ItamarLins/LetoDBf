@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31 10:06 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Run single LEFT, RIGHT and FULL JOINs remotely with pending updates
+      and deletions. Reverse RIGHT JOIN to LEFT JOIN and apply the overlay
+      to both join conditions and the preserved rows.
+  * tests/test_sql_transaction_remote_read.prg
+    + Check pending key changes, deletions, unmatched rows, filters,
+      grouping and ordering in both TLS work-area modes.
+  * README.md
+    ; Document the limits of remote joins within transactions.
+
 2026-12-31 09:11 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     ! Execute a single remote FULL JOIN as two LEFT JOIN passes, including

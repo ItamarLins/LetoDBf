@@ -3,7 +3,7 @@
 
 PROCEDURE Main(cPort,cFlag)
    LOCAL cEndpoint, aFiles, nIndex, cError:="", aRows, aStats
-   LOCAL nCount, nFailures:=0
+   LOCAL nCount, nFailures:=0, aRow, nNullGroups, nStockGroups, aCommands, cCommand
    ErrorBlock({|e| RemoteReadError(e)})
    IF Empty(cPort) .OR. Val(cPort)<20000 .OR. Val(cPort)>65534 .OR. cFlag!="--disposable"
       ErrorLevel(2)
@@ -93,11 +93,74 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Pending grouped aggregate failed: "+cError+"; rows="+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
+   nCount:=leto_SQLExec("UPDATE SALES SET ITEM = 3 WHERE ITEM = 2",NIL,@cError)
+   IF nCount!=1
+      OutStd("Second pending key change failed: "+cError+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=NIL .OR. aStats[3]!=0
+      OutStd("Pending LEFT JOIN failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s RIGHT JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][2]!=10 .OR. aStats[3]!=0
+      OutStd("Pending RIGHT JOIN failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s RIGHT JOIN SALES v ON s.ID = v.ITEM WHERE s.ID IS NULL ORDER BY v.PRICE",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][2]!=10 .OR. aStats[3]!=0
+      OutStd("Pending filtered RIGHT JOIN failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), COUNT(s.ID), SUM(v.PRICE) FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=1 .OR. aRows[1][3]!=10 .OR. aStats[4]!=1
+      OutStd("Pending FULL JOIN aggregate failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, COUNT(*) FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM GROUP BY s.ID HAVING COUNT(*) >= 1",NIL,@cError,@aStats)
+   nNullGroups:=nStockGroups:=0
+   IF ValType(aRows)=="A"
+      FOR EACH aRow IN aRows
+         IF aRow[1]==NIL .AND. aRow[2]==1
+            nNullGroups++
+         ELSEIF aRow[1]==2 .AND. aRow[2]==1
+            nStockGroups++
+         ENDIF
+      NEXT
+   ENDIF
+   IF nNullGroups!=1 .OR. nStockGroups!=1 .OR. aStats[4]!=1
+      OutStd("Pending FULL JOIN groups failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM WHERE v.PRICE > 0",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][2]!=10 .OR. aStats[3]!=0
+      OutStd("Pending filtered FULL JOIN failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
    nCount:=leto_SQLExec("DELETE FROM STOCK WHERE ID = 2",NIL,@cError)
    aRows:=leto_SQLQuery("SELECT COUNT(*) FROM STOCK",NIL,@cError,@aStats)
    IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
       aRows[1][1]!=0 .OR. aStats[4]!=1
       OutStd("Pending delete failed: "+cError+"; rows="+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][2]!=10 .OR. aStats[3]!=0
+      OutStd("Pending deleted left side failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   nCount:=leto_SQLExec("DELETE FROM SALES WHERE ITEM = 3",NIL,@cError)
+   aRows:=leto_SQLQuery("SELECT COUNT(*) FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
+      aRows[1][1]!=0 .OR. aStats[4]!=1
+      OutStd("Pending deleted both sides failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
    leto_Rollback(.F.)
@@ -106,6 +169,61 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Rollback visibility failed: "+cError+"; rows="+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
+   leto_BeginTransaction()
+   nCount:=leto_SQLExec("UPDATE SALES SET PRICE = 20 WHERE ITEM = 1",NIL,@cError)
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
+      aRows[1][1]!=1 .OR. aRows[1][2]!=20 .OR. aStats[3]!=0
+      OutStd("Pending matched LEFT JOIN failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   nCount:=leto_SQLExec("DELETE FROM SALES WHERE ITEM = 1",NIL,@cError)
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
+      aRows[1][1]!=1 .OR. aRows[1][2]!=NIL .OR. aStats[3]!=0
+      OutStd("Pending deleted right side failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*) FROM STOCK s RIGHT JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=0 .OR. aStats[4]!=1
+      OutStd("Pending deleted RIGHT JOIN failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   leto_Rollback(.F.)
+   aCommands:={ "INSERT INTO STOCK (ID, QTY) VALUES (4, 40)", ;
+      "INSERT INTO STOCK (ID, QTY) VALUES (5, 50)", ;
+      "INSERT INTO SALES (ITEM, PRICE) VALUES (4, 40)", ;
+      "INSERT INTO SALES (ITEM, PRICE) VALUES (6, 60)", ;
+      "INSERT INTO SALES (ITEM, PRICE) VALUES (7, 70)" }
+   FOR EACH cCommand IN aCommands
+      IF leto_SQLExec(cCommand,NIL,@cError)!=1
+         OutStd("Seed failed: "+cError+Chr(10))
+         nFailures++
+      ENDIF
+   NEXT
+   leto_BeginTransaction()
+   aCommands:={ "UPDATE STOCK SET ID = 2 WHERE ID = 1", ;
+      "UPDATE SALES SET ITEM = 2 WHERE ITEM = 1", ;
+      "DELETE FROM STOCK WHERE ID = 4", "DELETE FROM SALES WHERE ITEM = 6" }
+   FOR EACH cCommand IN aCommands
+      IF leto_SQLExec(cCommand,NIL,@cError)!=1
+         OutStd("Pending change failed: "+cError+Chr(10))
+         nFailures++
+      ENDIF
+   NEXT
+   aRows:=leto_SQLQuery("SELECT COUNT(*), COUNT(s.ID), COUNT(v.ITEM), SUM(v.PRICE) FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=4 .OR. ;
+      aRows[1][2]!=2 .OR. aRows[1][3]!=3 .OR. aRows[1][4]!=120 .OR. aStats[4]!=1
+      OutStd("Multiple pending FULL JOIN failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM WHERE s.ID IS NULL ORDER BY v.PRICE",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=2 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][2]!=40 .OR. aRows[2][1]!=NIL .OR. aRows[2][2]!=70 .OR. aStats[3]!=0
+      OutStd("Multiple pending unmatched rows failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   leto_Rollback(.F.)
    dbCloseAll()
    FOR nIndex:=1 TO Len(aFiles)
       leto_FErase(aFiles[nIndex])
