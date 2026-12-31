@@ -3,6 +3,11 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31 11:02 UTC-0300  Itamar Lins
+  * tests/test_sql_transaction_remote_read.prg
+    + Verify duplicate matches and reversed equality in a transactional
+      FULL JOIN, including filtered detail rows and aggregates.
+
 2026-12-31 10:37 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     + Run a later RIGHT or FULL JOIN remotely with pending changes when

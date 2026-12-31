@@ -328,6 +328,24 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Rollback visibility failed: "+cError+"; rows="+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
+   /* Duplicate matches must survive both passes of a later FULL JOIN. */
+   leto_BeginTransaction()
+   nCount:=leto_SQLExec("UPDATE LINKS SET ITEM = 1 WHERE ITEM = 3",NIL,@cError)
+   aRows:=leto_SQLQuery("SELECT COUNT(*), COUNT(s.ID), COUNT(v.PRICE), SUM(x.CODE) FROM STOCK s LEFT JOIN SALES v ON v.ITEM = s.ID FULL JOIN LINKS x ON x.ITEM = s.ID",NIL,@cError,@aStats)
+   IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
+      aRows[1][1]!=3 .OR. aRows[1][2]!=2 .OR. aRows[1][3]!=2 .OR. ;
+      aRows[1][4]!=264 .OR. aStats[4]!=1
+      OutStd("Duplicate late FULL matches failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s LEFT JOIN SALES v ON v.ITEM = s.ID FULL JOIN LINKS x ON x.ITEM = s.ID WHERE s.ID IS NOT NULL ORDER BY x.CODE",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=2 .OR. aRows[1][1]!=1 .OR. ;
+      aRows[1][2]!=10 .OR. aRows[1][3]!=77 .OR. aRows[2][3]!=99 .OR. ;
+      aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Duplicate late FULL detail failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   leto_Rollback(.F.)
    leto_BeginTransaction()
    nCount:=leto_SQLExec("UPDATE SALES SET PRICE = 20 WHERE ITEM = 1",NIL,@cError)
    aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
