@@ -145,13 +145,17 @@ detail results are ordered in the client when ORDER BY is present.
 Chains of LEFT and INNER JOINs also run remotely with pending changes when
 each join compares a field from the new table with one from an earlier table.
 RIGHT or FULL JOIN may be the first join in such a chain. A later RIGHT or
-FULL JOIN is also supported when all preceding joins are LEFT joins and
+FULL JOIN is supported inside and outside transactions when all preceding
+joins are LEFT joins and
 the outer join compares a field of the original table with the new table.
 Subsequent joins may be LEFT or INNER joins.
 Queries with pending appends, changes beyond field 64, or writes through a
 separate handle use the Harbour executor where supported. SQL reads of tables
 with pending inserts are rejected until commit. Other chains with a later
 RIGHT or FULL JOIN use the Harbour executor.
+With separate server work areas, queries against a DBF already open in the
+caller can interfere with subsequent transactional reads. This case remains
+under investigation.
 Unsupported query shapes use the Harbour
 executor. Use a simple CDX tag on the joined field for
 indexed lookups. Conditional, unique

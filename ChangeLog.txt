@@ -3,6 +3,15 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31 11:12 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Enable supported later RIGHT and FULL joins without pending changes.
+  * tests/test_sql_transaction_remote_read.prg
+    + Close the fixture work area and verify nontransactional joins,
+      including multiple LEFT prefixes, on both server configurations.
+  * README.md
+    ; Document the outstanding interference with caller-owned open DBFs.
+
 2026-12-31 11:02 UTC-0300  Itamar Lins
   * tests/test_sql_transaction_remote_read.prg
     + Verify duplicate matches and reversed equality in a transactional

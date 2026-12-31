@@ -56,6 +56,21 @@ PROCEDURE Main(cPort,cFlag)
       FieldPut(1,nCount)
    NEXT
    dbCommit()
+   dbCloseArea()
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM RIGHT JOIN LINKS x ON s.ID = x.ITEM ORDER BY x.CODE",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=3 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][3]!=77 .OR. aRows[2][1]!=NIL .OR. aRows[2][3]!=88 .OR. ;
+      aRows[3][1]!=1 .OR. aRows[3][2]!=10 .OR. aRows[3][3]!=99 .OR. ;
+      aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Late RIGHT without transaction failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), COUNT(s.ID), COUNT(a.ID), SUM(x.CODE) FROM STOCK s LEFT JOIN SALES v ON v.ITEM = s.ID LEFT JOIN ANCHOR a ON a.ID = s.ID FULL JOIN LINKS x ON x.ITEM = s.ID",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=3 .OR. ;
+      aRows[1][2]!=1 .OR. aRows[1][3]!=0 .OR. aRows[1][4]!=264 .OR. aStats[4]!=1
+      OutStd("Late FULL multiple prefixes without transaction failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
    leto_BeginTransaction()
    aRows:=leto_SQLQuery("SELECT s.QTY, v.PRICE FROM STOCK s JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
    IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=100 .OR. ;
