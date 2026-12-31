@@ -4,6 +4,11 @@
 */
 
 2026-12-31  Itamar Lins
+  + tests/test_sql_readonly_smoke.prg
+    ; Compare remote COUNT, self JOIN and GROUP BY against direct reads
+      on a small table without writing records.
+
+2026-12-31  Itamar Lins
   ! source/client/leto_sql.prg
     ; Reverse remote RIGHT joins and apply outer-join filters after
       positioning joined areas. Preserve required matches in mixed joins.
