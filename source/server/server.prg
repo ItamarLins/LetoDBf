@@ -144,6 +144,7 @@ REQUEST LETO_FSEEK, LETO_FWRITE, LETO_FREADSTR, LETO_FREADLEN, LETO_FEOF
 
 REQUEST LETO_VARSET, LETO_VARGET, LETO_VARINCR, LETO_VARDECR, LETO_VARDEL, LETO_VARGETLIST
 REQUEST LETO_VARGETCACHED, LETO_BVALUE, LETO_BSEARCH
+REQUEST LETO_SQLTXFIELD, LETO_SQLTXDELETED
 
 REQUEST LETO_GETUSTRUID, LETO_WUSLOG, LETO_GETAPPOPTIONS
 REQUEST LETO_SELECT, LETO_SELECTAREA, LETO_ALIAS, LETO_AREAID, LETO_FTS
@@ -1047,6 +1048,38 @@ HB_FUNC( MIXKEY )
 }
 
 #pragma ENDDUMP
+
+/* Read a field from the per-query transaction overlay when the current
+ * record was staged by this client's transaction. Otherwise read the
+ * committed server workarea. No DBF record is modified by these helpers. */
+FUNCTION LETO_SQLTXFIELD(cGroup,cAlias,nRec,nField,nArea)
+   LOCAL aRow:=LETO_VARGET(cGroup,"TX"+cAlias+"_"+hb_ntos(nRec),NIL)
+   LOCAL nOldArea:=Select(), xValue:=NIL
+   IF ValType(aRow)=="A" .AND. Len(aRow)>=5 .AND. HB_ISARRAY(aRow[4]) .AND. HB_ISARRAY(aRow[5]) .AND. ;
+      nField>=1 .AND. nField<=Len(aRow[4]) .AND. AScan(aRow[5],nField)>0
+      RETURN aRow[4][nField]
+   ENDIF
+   IF nArea>0
+      dbSelectArea(nArea)
+      IF !Eof() .AND. nField>=1 .AND. nField<=FCount()
+         xValue:=FieldGet(nField)
+      ENDIF
+      dbSelectArea(nOldArea)
+   ENDIF
+   RETURN xValue
+
+FUNCTION LETO_SQLTXDELETED(cGroup,cAlias,nRec,nArea)
+   LOCAL aRow:=LETO_VARGET(cGroup,"TX"+cAlias+"_"+hb_ntos(nRec),NIL)
+   LOCAL nOldArea:=Select(), lDeleted:=.F.
+   IF ValType(aRow)=="A" .AND. Len(aRow)>=3
+      RETURN aRow[3]
+   ENDIF
+   IF nArea>0
+      dbSelectArea(nArea)
+      lDeleted:=!Eof() .AND. Deleted()
+      dbSelectArea(nOldArea)
+   ENDIF
+   RETURN lDeleted
 
 /* Finalize LetoSQL aggregate state on the server. The client scan block has
  * stored typed group keys and accumulator values in a connection-owned group. */

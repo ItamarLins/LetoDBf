@@ -40,39 +40,72 @@ PROCEDURE Main(cPort,cFlag)
    dbUseArea(.T.,"LETO",aFiles[3],"ANCHOR",.T.,.F.)
    leto_BeginTransaction()
    aRows:=leto_SQLQuery("SELECT s.QTY, v.PRICE FROM STOCK s JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
-   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=100 .OR. aRows[1][2]!=10 .OR. ;
-      aStats[2]!=0 .OR. aStats[3]!=0
-      OutStd("Empty-transaction JOIN was not remote: "+cError+"; stats="+hb_ValToExp(aStats)+Chr(10))
-      nFailures++
-   ENDIF
-   aRows:=leto_SQLQuery("SELECT SUM(QTY) FROM STOCK",NIL,@cError,@aStats)
    IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=100 .OR. ;
-      aStats[2]!=0 .OR. aStats[3]!=0
-      OutStd("Empty-transaction aggregate was not remote: "+cError+"; stats="+hb_ValToExp(aStats)+Chr(10))
+      aRows[1][2]!=10 .OR. aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Empty transaction JOIN failed: "+cError+Chr(10))
       nFailures++
    ENDIF
-
-   nCount:=leto_SQLExec("UPDATE STOCK SET QTY = 110 WHERE ID = 1",NIL,@cError)
+   nCount:=leto_SQLExec("UPDATE STOCK SET ID = 2, QTY = 110 WHERE ID = 1",NIL,@cError)
    IF nCount!=1
       OutStd("SQL update failed: "+cError+Chr(10))
       nFailures++
    ENDIF
-   aRows:=leto_SQLQuery("SELECT s.QTY, v.PRICE FROM STOCK s JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
-   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=110 .OR. aRows[1][2]!=10 .OR. ;
-      aStats[3]==0
-      OutStd("Pending transaction values were not read through the overlay: "+cError+;
+   aRows:=leto_SQLQuery("SELECT COUNT(*), SUM(QTY), AVG(QTY), MIN(QTY), MAX(QTY) FROM STOCK",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=1 .OR. ;
+      aRows[1][2]!=110 .OR. aRows[1][3]!=110 .OR. aRows[1][4]!=110 .OR. ;
+      aRows[1][5]!=110 .OR. aStats[4]!=1
+      OutStd("Pending scalar aggregates failed: "+cError+"; rows="+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   nCount:=leto_SQLExec("UPDATE SALES SET ITEM = 2 WHERE ITEM = 1",NIL,@cError)
+   IF nCount!=1
+      OutStd("Pending second JOIN-key update failed: "+cError+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, s.QTY, v.PRICE FROM STOCK s JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. aRows[1][2]!=110 .OR. ;
+      aRows[1][3]!=10 .OR. ;
+      aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending transaction JOIN was not evaluated remotely: "+cError+;
+         "; rows="+hb_ValToExp(aRows)+;
+         "; stats="+hb_ValToExp(aStats)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.QTY FROM STOCK s WHERE s.QTY = 110",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=110 .OR. ;
+      aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending transaction WHERE was not evaluated remotely: "+cError+;
+         "; rows="+hb_ValToExp(aRows)+;
          "; stats="+hb_ValToExp(aStats)+Chr(10))
       nFailures++
    ENDIF
    aRows:=leto_SQLQuery("SELECT SUM(QTY) FROM STOCK",NIL,@cError,@aStats)
    IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=110 .OR. ;
-      aStats[3]==0
-      OutStd("Pending aggregate was not read through the overlay: "+cError+;
+      aStats[2]!=0 .OR. aStats[3]!=0 .OR. aStats[4]!=1
+      OutStd("Pending transaction aggregate was not evaluated remotely: "+cError+;
+         "; rows="+hb_ValToExp(aRows)+;
          "; stats="+hb_ValToExp(aStats)+Chr(10))
       nFailures++
    ENDIF
-   /* The disposable test process ends with the client transaction open.
-      The runner destroys the temporary server and its data directory. */
+   aRows:=leto_SQLQuery("SELECT ID, SUM(QTY) FROM STOCK GROUP BY ID",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=2 .OR. ;
+      aRows[1][2]!=110 .OR. aStats[4]!=1
+      OutStd("Pending grouped aggregate failed: "+cError+"; rows="+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   nCount:=leto_SQLExec("DELETE FROM STOCK WHERE ID = 2",NIL,@cError)
+   aRows:=leto_SQLQuery("SELECT COUNT(*) FROM STOCK",NIL,@cError,@aStats)
+   IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
+      aRows[1][1]!=0 .OR. aStats[4]!=1
+      OutStd("Pending delete failed: "+cError+"; rows="+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   leto_Rollback(.F.)
+   aRows:=leto_SQLQuery("SELECT QTY FROM STOCK",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=100
+      OutStd("Rollback visibility failed: "+cError+"; rows="+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
    dbCloseAll()
    FOR nIndex:=1 TO Len(aFiles)
       leto_FErase(aFiles[nIndex])

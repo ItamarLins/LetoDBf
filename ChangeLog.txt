@@ -3,6 +3,23 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31 08:24 UTC-0300  Itamar Lins
+  * source/client/leto1.c
+  * source/client/letocl.c
+  * include/letocl.h
+  * source/client/leto_sql.prg
+  * source/server/server.prg
+    % Send pending record updates as a query overlay for remote SQL reads,
+      including filters, inner joins and aggregates. Fall back for
+      unsupported transaction buffers and outer joins with pending changes.
+  * source/server/letofunc.c
+    ! Release JOIN blocks through their owning array to prevent invalid frees.
+  * tests/test_sql_transaction_remote_read.prg
+    + Cover pending updates, joins, grouping, deletion and rollback in both
+      TLS work-area modes.
+  * README.md
+    ; Describe remote transaction reads and their limits.
+
 2026-12-30 22:18 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
   * source/server/server.prg

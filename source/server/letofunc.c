@@ -11545,18 +11545,10 @@ static void leto_Dbeval( PUSERSTRU pUStru, char * szData )
    hb_itemRelease( pNext );
    hb_itemRelease( pRec );
    hb_itemRelease( pRest );
+   /* Join blocks are owned by the array. Its elements are not heap items
+      and must not be passed to hb_vmDestroyBlockOrMacro(). */
    if( pEvalInfo.dbsci.lpstrFor )  /* pJoins */
-   {
-      nPos = 0;
-      while( ++nPos <= hb_arrayLen( pEvalInfo.dbsci.lpstrFor ) )
-      {
-         PHB_ITEM pJoin = hb_arrayGetItemPtr( pEvalInfo.dbsci.lpstrFor, nPos );
-
-         if( hb_arrayGetType( pJoin, 3 ) & HB_IT_BLOCK )
-            hb_vmDestroyBlockOrMacro( hb_arrayGetItemPtr( pJoin, 3 ) );
-      }
       hb_itemRelease( pEvalInfo.dbsci.lpstrFor );
-   }
 }
 
 /* leto_udf() leto_DbEval( cbBlock, cbFor, cbWhile, nNext, nRec, lRest[, lResultArr, lNeedLock, lBackward, lStay, cJoin ] ) */

@@ -3496,6 +3496,7 @@ static TRANSACTLIST * leto_AddTransList( LETOCONNECTION * pConnection, LETOTABLE
       pConnection->pTransList[ pConnection->ulRecsInList ].ulRecNo = pTable->ulRecNo;
       pConnection->pTransList[ pConnection->ulRecsInList ].ullTableIdentity = pTable->ullTableIdentity;
       pConnection->pTransList[ pConnection->ulRecsInList ].ullFieldsChanged = 0;
+      pConnection->pTransList[ pConnection->ulRecsInList ].fFieldsOverflow = HB_FALSE;
       pConnection->ulRecsInList++;
 
       pConnection->pRecsNotList.ulRecNo = pConnection->pRecsNotList.hTable = 0;
@@ -7754,6 +7755,7 @@ HB_ERRCODE LetoDbPutRecord( LETOTABLE * pTable )
    char *        szData, * pData, * ptr;
    HB_ULONG      ulLen;
    HB_U64        ullFieldsChanged = 0;
+   HB_BOOL       fFieldsOverflow = HB_FALSE;
    int           iRet = 0;
    char          cUnlockFlag;
 
@@ -7933,9 +7935,14 @@ HB_ERRCODE LetoDbPutRecord( LETOTABLE * pTable )
    ulLen = pData - szData - 4;
    if( pConnection->fTransActive && ! fAppend )
    {
-      for( ui = 0; ui < pTable->uiFieldExtent && ui < 64; ++ui )
+      for( ui = 0; ui < pTable->uiFieldExtent; ++ui )
          if( pTable->pFieldUpd[ ui ] || ( pTable->uiUpdated & LETO_FLAG_UPD_ALL ) )
-            ullFieldsChanged |= ( ( HB_U64 ) 1 << ui );
+         {
+            if( ui < 64 )
+               ullFieldsChanged |= ( ( HB_U64 ) 1 << ui );
+            else
+               fFieldsOverflow = HB_TRUE;
+         }
    }
    leto_SetUpdated( pTable, LETO_FLAG_UPD_NONE );
 
@@ -7945,7 +7952,9 @@ HB_ERRCODE LetoDbPutRecord( LETOTABLE * pTable )
       leto_AddTransBuffer( pConnection, pData, ulLen );
       if( ! fAppend && pTable->ulRecNo )
       {
-         leto_AddTransList( pConnection, pTable )->ullFieldsChanged |= ullFieldsChanged;
+         TRANSACTLIST * pEntry = leto_AddTransList( pConnection, pTable );
+         pEntry->ullFieldsChanged |= ullFieldsChanged;
+         pEntry->fFieldsOverflow |= fFieldsOverflow;
       }
       else
          leto_AddTransAppend( pConnection, pTable );
