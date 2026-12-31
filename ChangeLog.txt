@@ -4,6 +4,17 @@
 */
 
 2026-12-31  Itamar Lins
+  ! source/client/leto_sql.prg
+    ; Reverse remote RIGHT joins and apply outer-join filters after
+      positioning joined areas. Preserve required matches in mixed joins.
+  * tests/test_sql_left_join.prg
+    + Check filtered outer-join aggregates.
+  * tests/test_sql_join_cursor.prg
+    ; Position the competing area before locking its record.
+  * README.md
+    ; Document supported HAVING comparisons.
+
+2026-12-31  Itamar Lins
   ! source/server/letofunc.c
     ; Give reopened shared tables distinct client handles and synchronize
       physical area detachment across handles.

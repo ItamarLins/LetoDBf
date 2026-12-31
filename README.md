@@ -200,8 +200,9 @@ Supported single-table and same-connection `INNER`, `LEFT`, `RIGHT` and
 `FULL JOIN` LETO aggregates run on the server. Other unsupported aggregate
 query shapes run in the Harbour executor; groups are
 limited to 100,000 and an estimated 64 MiB of group state. Numeric arithmetic
-uses Harbour numeric semantics. `HAVING`, aggregate expressions and aggregate
-cursors are unsupported.
+uses Harbour numeric semantics. `HAVING` supports comparisons on grouped
+fields, aggregate values and SELECT aliases, combined with AND or OR.
+Aggregate expressions and aggregate cursors are unsupported.
 
 ### Editable SQL cursors
 

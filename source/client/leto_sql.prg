@@ -159,6 +159,14 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    ELSE
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
+      /* Evaluate predicates after outer joins have positioned their areas. */
+      IF aItem[4] $ "LEFT|RIGHT|FULL" .AND. Len(wheres)>0
+         lOuterOverlay:=.T.
+      ENDIF
+      IF n==1 .AND. aItem[4]=="RIGHT"
+         lReverseOnly:=.T.
+         lOuterOverlay:=.T.
+      ENDIF
       IF Len(aTxOverlay)>0 .AND. aItem[4]!="INNER"
          IF !LQRemoteOverlayChain(joins)
             RETURN NIL
@@ -181,7 +189,7 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
          RETURN NIL
       ENDIF
       cJoinType:=aItem[4]
-      IF Len(aTxOverlay)>0 .AND. Len(joins)>1 .AND. cJoinType=="INNER"
+      IF Len(joins)>1 .AND. cJoinType=="INNER"
          /* Keep join order stable on the server, then require this match. */
          cJoinType:="LEFT"
          cRequired+=IIF(Empty(cRequired),""," .and. ")+"!"+Alias(tables[n+1][3])+"->(Eof())"
@@ -463,7 +471,7 @@ STATIC FUNCTION LQRemoteChainJoinValid(aJoin,nJoin)
 
 STATIC FUNCTION LQRemoteJoinCondition(aJoin,tables,joins,cTxGroup)
    LOCAL cLeft, cRight
-   IF Empty(cTxGroup) .OR. Len(joins)==1 .OR. !LQRemoteOverlayChain(joins)
+   IF Len(joins)==1 .OR. !LQRemoteOverlayChain(joins)
       RETURN LQRemoteValueExpr(aJoin[1],tables,cTxGroup)+"=="+LQRemoteValueExpr(aJoin[3],tables,cTxGroup)
    ENDIF
    cLeft:=LQRemoteSelectExpr(aJoin[1],tables,joins,cTxGroup)
@@ -1475,6 +1483,12 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
    ELSE
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
+      IF n==1 .AND. aItem[4]=="RIGHT"
+         lReverseOnly:=.T.
+      ENDIF
+      IF aItem[4] $ "LEFT|RIGHT|FULL" .AND. Len(wheres)>0
+         lOuterOverlay:=.T.
+      ENDIF
       IF Len(aTxOverlay)>0 .AND. aItem[4]!="INNER"
          IF !LQRemoteOverlayChain(joins)
             RETURN .F.
@@ -1497,7 +1511,7 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
          RETURN .F.
       ENDIF
       cJoinType:=aItem[4]
-      IF Len(aTxOverlay)>0 .AND. Len(joins)>1 .AND. cJoinType=="INNER"
+      IF Len(joins)>1 .AND. cJoinType=="INNER"
          /* Apply the required match after all joined areas are positioned. */
          cJoinType:="LEFT"
          cRequired+=IIF(Empty(cRequired),""," .and. ")+"!"+Alias(tables[n+1][3])+"->(Eof())"
