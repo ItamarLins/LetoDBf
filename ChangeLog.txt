@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 21:30 UTC-0300  Itamar Lins
+  * source/server/letofunc.c
+    ! Reattach the JOIN work area before resolving its server alias when
+      work areas are detached between requests. Restore the master area after
+      alias resolution so remote joins also work with No_Save_WA=0.
+  * tests/test_sql_aggregates.prg
+    + Require remote INNER, LEFT, RIGHT and FULL JOIN execution with zero
+      client-side source scans.
+  * README.md
+    ; Document server-side join execution in both Leto work-area modes.
+
 2026-12-30 21:26 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg, source/client/letocl.c
   * source/server/letofunc.c

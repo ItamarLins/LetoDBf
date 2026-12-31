@@ -9721,6 +9721,7 @@ static PHB_ITEM leto_dbEvalJoinAdd( PUSERSTRU pUStru, const char * ptr, AREAP pA
    char         szAlias[ HB_RDD_MAX_ALIAS_LEN + 1 ] = { 0 };
    char *       pAlias, * pTmp;
    const char * ptr1, * ptr2;
+   PAREASTRU    pMasterAStru = pUStru->pCurAStru, pJoinAStru;
    int          iArea;
    PHB_ITEM     pOne, pBlock, pJoins = hb_itemArrayNew( 0 );
    HB_BOOL      bNeedKey, bValid = HB_TRUE;
@@ -9776,14 +9777,22 @@ static PHB_ITEM leto_dbEvalJoinAdd( PUSERSTRU pUStru, const char * ptr, AREAP pA
             ptr1++;
          }
          ulLen = ( HB_ULONG ) ( ptr2 - ptr1 );
-         memcpy( szAlias, ptr1, HB_MIN( ulLen, HB_RDD_MAX_ALIAS_LEN ) );
-         strcpy( szAlias + HB_MIN( ulLen, HB_RDD_MAX_ALIAS_LEN - 2 ), "->" );
+         ulLen = HB_MIN( ulLen, HB_RDD_MAX_ALIAS_LEN - 2 );
+         memcpy( szAlias, ptr1, ulLen );
+         szAlias[ ulLen ] = '\0';
+         pJoinAStru = leto_FindAlias( pUStru, szAlias );
+         if( pJoinAStru && pMasterAStru && pJoinAStru != pMasterAStru )
+            leto_SelectArea( pUStru, pJoinAStru->ulAreaID );
+         strcpy( szAlias + ulLen, "->" );
          ulLen += 2;
          pAlias = leto_AliasTranslate( pUStru, szAlias, &ulLen );
          memcpy( szAlias, pAlias, ulLen - 2 );
          szAlias[ ulLen - 2 ] = '\0';
          hb_xfree( pAlias );
          hb_rddGetAliasNumber( szAlias, &iArea );
+         if( pJoinAStru && pMasterAStru && pJoinAStru != pMasterAStru &&
+             ! leto_SelectArea( pUStru, pMasterAStru->ulAreaID ) )
+            iArea = 0;
          if( iArea )
          {
 

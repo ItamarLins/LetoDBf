@@ -124,9 +124,9 @@ SELECT on LETO evaluates its WHERE predicate, joins, projection and supported
 `ORDER BY` on the server and returns only final projected rows. `INNER`,
 `LEFT` and `RIGHT` joins with one field equality are supported when every
 source uses the same LETO connection. Supported one-table aggregates also run
-on the server. The remote join path is validated with `No_Save_WA=1`;
-`Share_Tables=1` with `No_Save_WA=0` currently returns a DBEVAL `-002` and is
-not supported by that path. The caller
+on the server. Remote joins work with both `No_Save_WA=1` and
+`Share_Tables=1`/`No_Save_WA=0`; the server reattaches joined work areas before
+resolving aliases. The caller
 receives result rows, not copies of the source DBFs. Remote `ORDER BY`
 currently accepts character, numeric, date and logical fields.
 
