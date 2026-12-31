@@ -123,7 +123,10 @@ type in local evaluation and in remote LETO evaluation. A supported detail
 SELECT on LETO evaluates its WHERE predicate, joins, projection and supported
 `ORDER BY` on the server and returns only final projected rows. `INNER`,
 `LEFT` and `RIGHT` joins with one field equality are supported when every
-source uses the same LETO connection. Supported one-table aggregates and
+source uses the same LETO connection. A single `FULL JOIN` uses two server
+passes and combines the projected results. Its detail rows are sorted in
+the client when ORDER BY is present. Other supported joins and aggregates
+use the server. Supported one-table aggregates and
 aggregates over same-connection `INNER`, `LEFT`, `RIGHT` and `FULL JOIN`s also
 run on the server. Remote joins work with both `No_Save_WA=1` and
 `Share_Tables=1`/`No_Save_WA=0`; the server reattaches joined work areas before

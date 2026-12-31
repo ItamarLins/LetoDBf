@@ -113,6 +113,7 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    LOCAL nArea, cBlock, cFor, cPredicate, cFields:="", cSortBlock, cJoin:=""
    LOCAL aItem, aRows, aWrapped:={}, aValues, aSort, n, cField, nProjection:=Len(projection)
    LOCAL cTxGroup:="", aTxOverlay:={}, lTxStored:=.F., bOldError, xError
+   LOCAL lFull:=.F., cReverseJoin, cReverseFor, aSecond, nOrder, nLimit
 
    IF Len(joins)!=Len(tables)-1 .OR. Len(tables)<1
       RETURN NIL
@@ -138,15 +139,26 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    cFor:=LQRemoteAliveExpr(tables,cTxGroup)
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
+      IF aItem[4]=="FULL"
+         IF Len(joins)!=1 .OR. Len(aTxOverlay)>0
+            RETURN NIL
+         ENDIF
+         lFull:=.T.
+      ENDIF
       IF Len(aTxOverlay)>0 .AND. aItem[4]!="INNER"
          RETURN NIL
       ENDIF
       IF aItem[1][1]!="F" .OR. aItem[3][1]!="F"
          RETURN NIL
       ENDIF
-      cJoin+=aItem[4]+","+Alias(tables[n+1][3])+","+ ;
+      cJoin+=IIF(lFull,"LEFT",aItem[4])+","+Alias(tables[n+1][3])+","+ ;
          LQRemoteValueExpr(aItem[1],tables,cTxGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxGroup)+ ;
          LQRemoteJoinAlive(tables[n+1][3],cTxGroup,aItem[4])+";"
+      IF lFull
+         /* The second LEFT JOIN adds only right-side rows without a match. */
+         cReverseJoin:="LEFT,"+Alias(nArea)+","+ ;
+            LQRemoteValueExpr(aItem[1],tables)+"=="+LQRemoteValueExpr(aItem[3],tables)+";"
+      ENDIF
    NEXT
    IF Len(wheres)>1
       RETURN NIL
@@ -191,11 +203,21 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    ENDIF
 
    cBlock:="{|| {"+cFields+"}}"
+   nLimit:=100001
+   IF lFull .AND. Len(wheres)==1
+      /* Evaluate WHERE after the joined areas have been positioned. */
+      cBlock:="{|| IIF("+cPredicate+",Eval("+cBlock+"),NIL)}"
+      cFor:=LQRemoteAliveExpr(tables,cTxGroup)
+      nLimit:=NIL
+   ENDIF
    cSortBlock:=IIF(Len(orders)>0,LQRemoteSortBlock(orders,nProjection,tables,cTxGroup),"")
    IF Len(orders)>0 .AND. Empty(cSortBlock)
       Break("Remote SQL ORDER BY does not support this field type")
    ENDIF
    dbSelectArea(nArea)
+   IF lFull
+      cReverseFor:="!"+Alias(tables[2][3])+"->(Deleted()) .and. "+Alias(nArea)+"->(Eof())"
+   ENDIF
    IF !Empty(cTxGroup)
       IF !LQRemoteTxStore(cTxGroup,aTxOverlay)
          RETURN NIL
@@ -204,7 +226,19 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    ENDIF
    bOldError:=ErrorBlock({|oError| Break(oError)})
    BEGIN SEQUENCE
-      aRows:=LETO_DBEVAL(cBlock,cFor,NIL,100001,NIL,.F.,.T.,.F.,.F.,.F.,cJoin,cSortBlock,nProjection)
+      IF lFull
+         dbGoTop()
+         aRows:=LETO_DBEVAL(cBlock,cFor,NIL,nLimit,NIL,.F.,.T.,.F.,.F.,.F.,cJoin)
+         dbSelectArea(tables[2][3])
+         dbGoTop()
+         aSecond:=LETO_DBEVAL(cBlock,cReverseFor,NIL,nLimit,NIL,.F.,.T.,.F.,.F.,.F.,cReverseJoin)
+         IF !HB_ISARRAY(aRows) .OR. !HB_ISARRAY(aSecond)
+            Break("Remote FULL JOIN failed")
+         ENDIF
+         AEval(aSecond,{|aRow| AAdd(aRows,aRow)})
+      ELSE
+         aRows:=LETO_DBEVAL(cBlock,cFor,NIL,100001,NIL,.F.,.T.,.F.,.F.,.F.,cJoin,cSortBlock,nProjection)
+      ENDIF
    RECOVER USING xError
       IF lTxStored
          LETO_VARDEL(cTxGroup)
@@ -219,17 +253,29 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    IF !HB_ISARRAY(aRows)
       Break("Remote SQL detail evaluation failed: "+hb_ValToExp(aRows))
    ENDIF
-   IF Len(aRows)>100000
-      Break("SQL query exceeds 100000 result rows")
-   ENDIF
    FOR n:=1 TO Len(aRows)
-      IF !HB_ISARRAY(aRows[n]) .OR. Len(aRows[n])!=nProjection
+      IF lFull .AND. aRows[n]==NIL
+         LOOP
+      ENDIF
+      IF !HB_ISARRAY(aRows[n]) .OR. Len(aRows[n])!=nProjection+IIF(lFull,Len(orders),0)
          Break("Invalid remote SQL detail row")
       ENDIF
       aValues:=AClone(aRows[n])
       aSort:={}
+      IF lFull
+         FOR nOrder:=1 TO Len(orders)
+            AAdd(aSort,IIF(aValues[nProjection+nOrder][1],NIL,aValues[nProjection+nOrder][2]))
+         NEXT
+         ASize(aValues,nProjection)
+      ENDIF
       AAdd(aWrapped,{aValues,aSort})
+      IF Len(aWrapped)>100000
+         Break("SQL query exceeds 100000 result rows")
+      ENDIF
    NEXT
+   IF lFull .AND. Len(orders)>0
+      ASort(aWrapped,,,{|a,b| LQLess(a[2],b[2],orders)})
+   ENDIF
    stats[2]:=0
    stats[3]:=0
    RETURN aWrapped
@@ -240,6 +286,7 @@ STATIC FUNCTION LQRemoteAreaList(tables)
       AAdd(aAreas,tables[n][3])
    NEXT
    RETURN aAreas
+
 
 STATIC FUNCTION LQRemoteTxGroup()
    RETURN "sqltx_"+DToS(Date())+StrTran(Time(),":","")+"_"+ ;
@@ -1241,6 +1288,7 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
    LOCAL aGroupValues, hValues:={=>}, nArea, n, nDecimals, nZero, nRemoteRows, nGroupRows, aFinishPlan
    LOCAL cFinishBlock, bOldError, aTxOverlay:={}, cTxExprGroup:=""
    LOCAL lGrouped:=Len(plan[2])>0
+   LOCAL lFull:=.F., cReverseJoin, cReverseFor, cPredicate:=""
 
 
    IF Len(tables)<1 .OR. Len(joins)!=Len(tables)-1 .OR. Len(wheres)>1
@@ -1266,26 +1314,39 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
    ENDIF
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
+      IF aItem[4]=="FULL"
+         IF Len(joins)!=1 .OR. Len(aTxOverlay)>0
+            RETURN .F.
+         ENDIF
+         lFull:=.T.
+      ENDIF
       IF Len(aTxOverlay)>0 .AND. aItem[4]!="INNER"
          RETURN .F.
       ENDIF
       IF !(aItem[4] $ "INNER|LEFT|RIGHT|FULL") .OR. aItem[1][1]!="F" .OR. aItem[3][1]!="F"
          RETURN .F.
       ENDIF
-      cJoin+=aItem[4]+","+Alias(tables[n+1][3])+","+ ;
+      cJoin+=IIF(lFull,"LEFT",aItem[4])+","+Alias(tables[n+1][3])+","+ ;
          LQRemoteValueExpr(aItem[1],tables,cTxExprGroup)+"=="+LQRemoteValueExpr(aItem[3],tables,cTxExprGroup)+ ;
          LQRemoteJoinAlive(tables[n+1][3],cTxExprGroup,aItem[4])+";"
+      IF lFull
+         cReverseJoin:="LEFT,"+Alias(nArea)+","+ ;
+            LQRemoteValueExpr(aItem[1],tables)+"=="+LQRemoteValueExpr(aItem[3],tables)+";"
+      ENDIF
    NEXT
    cFor:=LQRemoteAliveExpr(tables,cTxExprGroup)
    IF Len(wheres)==1
       IF wheres[1][1]!="EXPR"
          RETURN .F.
       ENDIF
-      cFor:=LQRemotePredicate(wheres[1][2],tables,joins,cTxExprGroup)
-      IF Empty(cFor)
+      cPredicate:=LQRemotePredicate(wheres[1][2],tables,joins,cTxExprGroup)
+      IF Empty(cPredicate)
          RETURN .F.
       ENDIF
-      cFor:=LQRemoteAliveExpr(tables,cTxExprGroup)+" .and. ("+cFor+")"
+      cFor+=" .and. ("+cPredicate+")"
+   ENDIF
+   IF lFull
+      cReverseFor:="!"+Alias(tables[2][3])+"->(Deleted()) .and. "+Alias(nArea)+"->(Eof())"
    ENDIF
 
    cGroupExpr:="{"
@@ -1401,6 +1462,14 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
    NEXT
    cBlock+=", .T.}"
 
+   IF lFull
+      IF !Empty(cPredicate)
+         /* Apply WHERE after the join has positioned both work areas. */
+         cBlock:="{|| IIF("+cPredicate+",Eval("+cBlock+"),.T.)}"
+         cFor:=LQRemoteAliveExpr(tables,cTxExprGroup)
+      ENDIF
+   ENDIF
+
    IF !lGrouped
       IF !LETO_VARSET(cGroup,"GS",{"G"},3)
          LETO_VARDEL(cGroup)
@@ -1461,6 +1530,13 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
           * from an incomplete grouped variable set below. */
          LETO_DBEVAL(cBlock,cFor,NIL,NIL,NIL,.F.,.F.,.F.,.F.,.F.,cJoin)
       ENDIF
+      IF lFull
+         dbSelectArea(tables[2][3])
+         dbGoTop()
+         IF !Eof()
+            LETO_DBEVAL(cBlock,cReverseFor,NIL,NIL,NIL,.F.,.F.,.F.,.F.,.F.,cReverseJoin)
+         ENDIF
+      ENDIF
    RECOVER
       LETO_VARDEL(cGroup)
       ErrorBlock(bOldError)
@@ -1471,6 +1547,10 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
     * Older servers may lack this helper; preserve their aggregate fallback. */
    dbSelectArea(nArea)
    dbGoTop()
+   IF Eof() .AND. lFull
+      dbSelectArea(tables[2][3])
+      dbGoTop()
+   ENDIF
    IF !Eof()
       IF joined .AND. !lGrouped .AND. Len(having)==0 .AND. Len(orders)==0
          cFinishBlock:=LQRemoteScalarFinish(cGroup,projection)
@@ -1599,7 +1679,7 @@ STATIC FUNCTION LQRemoteScalarFinish(cGroup,projection)
 /* Compile only resolved field references and Harbour literals. No SQL text is
  * copied into the macro sent to LETO_DBEVAL. */
 STATIC FUNCTION LQRemotePredicate(node,tables,joins,cTxGroup)
-   LOCAL cLeft,cRight,cType,cOp
+   LOCAL cLeft,cRight,cType,cOp,cNullGuard:=""
    IF node[1]=="AND" .OR. node[1]=="OR"
       cLeft:=LQRemotePredicate(node[2],tables,joins,cTxGroup)
       cRight:=LQRemotePredicate(node[3],tables,joins,cTxGroup)
@@ -1632,6 +1712,9 @@ STATIC FUNCTION LQRemotePredicate(node,tables,joins,cTxGroup)
    IF !(cType $ "CNDL")
       RETURN ""
    ENDIF
+   IF Left(cLeft,4)=="IIF(" .OR. Left(cRight,4)=="IIF("
+      cNullGuard:=cLeft+"==NIL .OR. "+cRight+"==NIL"
+   ENDIF
    IF cType=="C"
       cLeft:="RTrim("+cLeft+")"
       cRight:="RTrim("+cRight+")"
@@ -1641,6 +1724,9 @@ STATIC FUNCTION LQRemotePredicate(node,tables,joins,cTxGroup)
       cOp:="=="
    ELSEIF cOp=="<>" .OR. cOp=="!="
       cOp:="!="
+   ENDIF
+   IF !Empty(cNullGuard)
+      RETURN "IIF("+cNullGuard+",.F.,("+cLeft+cOp+cRight+"))"
    ENDIF
    RETURN "("+cLeft+cOp+cRight+")"
 

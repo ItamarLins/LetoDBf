@@ -4,6 +4,7 @@ REQUEST DBFCDX
 PROCEDURE Main(cPort,cFlag)
    LOCAL file:="aggregate_test.dbf", otherFile:="aggregate_other.dbf", driver:="DBFCDX", endpoint, i, rows, err, src
    LOCAL failures:=0, cur, aStats, aRow, nGroupA, nGroupB, nGroupNil
+   LOCAL cEmpty:="aggregate_empty.dbf"
    ErrorBlock({|e| AggregateError(e)})
    IF !Empty(cPort)
       IF Val(cPort)<20000 .OR. Val(cPort)>65534 .OR. cFlag!="--disposable"
@@ -47,7 +48,74 @@ PROCEDURE Main(cPort,cFlag)
    NEXT
    dbCommit()
    dbCloseArea()
-   src:={{"DATASET",file,driver},{"OTHERSET",otherFile,driver}}
+   IF driver=="LETO"
+      cEmpty:=endpoint+cEmpty
+   ENDIF
+   IF IIF(driver=="LETO",leto_File(cEmpty),File(cEmpty))
+      ErrorLevel(2)
+      RETURN
+   ENDIF
+   dbCreate(cEmpty,{{"ID","N",6,0},{"CAT","C",2,0},{"QTY","N",10,2}, ;
+      {"DAY","D",8,0}},driver)
+   src:={{"DATASET",file,driver},{"OTHERSET",otherFile,driver},{"EMPTYSET",cEmpty,driver}}
+   IF driver=="LETO"
+      rows:=leto_SQLQuery("SELECT COUNT(*), SUM(b.qty) FROM EMPTYSET a FULL JOIN OTHERSET b ON a.id = b.id",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=4 .OR. rows[1][2]!=131 .OR. aStats[4]!=1
+         OutStd("FULL JOIN empty left aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+      rows:=leto_SQLQuery("SELECT COUNT(*), SUM(a.qty) FROM OTHERSET a FULL JOIN EMPTYSET b ON a.id = b.id",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=4 .OR. rows[1][2]!=131 .OR. aStats[4]!=1
+         OutStd("FULL JOIN empty right aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+      rows:=leto_SQLQuery("SELECT a.id, b.id FROM EMPTYSET a FULL JOIN OTHERSET b ON a.id = b.id ORDER BY b.id",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=4 .OR. rows[1][1]!=NIL .OR. rows[1][2]!=1 .OR. ;
+         rows[4][1]!=NIL .OR. rows[4][2]!=5 .OR. aStats[3]!=0
+         OutStd("FULL JOIN empty left detail failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+      rows:=leto_SQLQuery("SELECT a.id, b.id FROM OTHERSET a FULL JOIN EMPTYSET b ON a.id = b.id ORDER BY a.id",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=4 .OR. rows[1][1]!=1 .OR. rows[1][2]!=NIL .OR. ;
+         rows[4][1]!=5 .OR. rows[4][2]!=NIL .OR. aStats[3]!=0
+         OutStd("FULL JOIN empty right detail failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+      rows:=leto_SQLQuery("SELECT COUNT(*), COUNT(a.id), SUM(b.qty) FROM DATASET a FULL JOIN OTHERSET b ON a.id = b.id WHERE a.id = 2 OR b.id = 5",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=2 .OR. ;
+         rows[1][2]!=1 .OR. rows[1][3]!=50.25 .OR. aStats[4]!=1
+         OutStd("Filtered FULL JOIN aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+      rows:=leto_SQLQuery("SELECT a.id, b.id FROM DATASET a FULL JOIN OTHERSET b ON a.id = b.id WHERE a.id = 2 OR b.id = 5 ORDER BY a.id",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=2 .OR. rows[1][1]!=2 .OR. rows[1][2]!=NIL .OR. ;
+         rows[2][1]!=NIL .OR. rows[2][2]!=5 .OR. aStats[3]!=0
+         OutStd("Filtered FULL JOIN detail failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+      rows:=leto_SQLQuery("SELECT COUNT(*) FROM DATASET a FULL JOIN OTHERSET b ON a.id = b.id WHERE a.id IS NULL",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=1 .OR. aStats[4]!=1
+         OutStd("FULL JOIN null filter failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+      rows:=leto_SQLQuery("SELECT COUNT(*), SUM(b.qty) FROM DATASET a FULL JOIN OTHERSET b ON a.id = b.qty",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=8 .OR. ;
+         rows[1][2]!=131 .OR. aStats[4]!=1
+         OutStd("FULL JOIN without matches failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+      rows:=leto_SQLQuery("SELECT COUNT(*) FROM DATASET a FULL JOIN OTHERSET b ON a.id = b.id WHERE a.id <> 1",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=3 .OR. aStats[4]!=1
+         OutStd("FULL JOIN null comparison failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+      rows:=leto_SQLQuery("SELECT COUNT(*), SUM(b.qty) FROM DATASET a FULL JOIN OTHERSET b ON a.cat = b.cat",src,@err,@aStats)
+      IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=8 .OR. ;
+         rows[1][2]!=262 .OR. aStats[4]!=1
+         OutStd("Multiple-match FULL JOIN aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+   ENDIF
    rows:=leto_SQLQuery("SELECT COUNT(*), SUM(qty), AVG(qty) FROM DATASET",src,@err,@aStats)
    IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=4 .OR. ;
       rows[1][2]!=101 .OR. rows[1][3]!=25.25
@@ -411,10 +479,12 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Join aggregate failed: "+err+Chr(10))
       failures++
    ELSEIF Len(rows)!=3
+      OutStd("Join aggregate row count failed "+hb_ValToExp(rows)+Chr(10))
       failures++
    ELSE
       FOR i:=1 TO 3
          IF rows[i][1]!=i .OR. rows[i][2]!=IIF(i==2,0,1) .OR. rows[i][3]!=1
+            OutStd("Join aggregate values failed "+hb_ValToExp(rows)+Chr(10))
             failures++
          ENDIF
       NEXT
@@ -425,10 +495,12 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("NULL aggregate failed: "+err+Chr(10))
       failures++
    ELSEIF Len(rows)!=4
+      OutStd("Null aggregate row count failed "+hb_ValToExp(rows)+Chr(10))
       failures++
    ELSE
       FOR i:=1 TO 4
          IF rows[i][1]!=i .OR. rows[i][2]!=0 .OR. rows[i][3]!=1
+            OutStd("Null aggregate values failed "+hb_ValToExp(rows)+Chr(10))
             failures++
          ENDIF
       NEXT
@@ -457,10 +529,12 @@ PROCEDURE Main(cPort,cFlag)
    IF driver=="LETO"
       leto_FErase(file)
       leto_FErase(otherFile)
+      leto_FErase(cEmpty)
       leto_Disconnect()
    ELSE
       FErase(file)
       FErase(otherFile)
+      FErase(cEmpty)
    ENDIF
    OutStd("Aggregate failures: "+hb_ntos(failures)+Chr(10))
    ErrorLevel(IIF(failures==0,0,1))

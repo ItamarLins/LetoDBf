@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31 09:11 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    ! Execute a single remote FULL JOIN as two LEFT JOIN passes, including
+      unmatched rows on either side. Evaluate filters after positioning
+      the joined records and preserve NULL comparisons.
+  * tests/test_sql_aggregates.prg
+    + Cover empty sources, unmatched rows, multiple matches and filtered
+      FULL JOIN results in both TLS work-area modes.
+  * README.md
+    ; Describe FULL JOIN execution and detail ordering.
+
 2026-12-31 08:24 UTC-0300  Itamar Lins
   * source/client/leto1.c
   * source/client/letocl.c
