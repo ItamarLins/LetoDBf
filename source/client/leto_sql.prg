@@ -1144,24 +1144,35 @@ STATIC FUNCTION LQAggregatePlan(projection,groups,orders,labels,tables)
    ENDIF
    RETURN plan
 
-/* Push one-table LETO aggregates through LETO_DBEVAL. WHERE is compiled from
- * the resolved SQL tree, and GROUP BY states stay in the server variable
- * store. Unsupported expressions, transactions and joins keep the existing
- * Harbour execution path. */
+/* Push supported LETO one-table and INNER JOIN aggregates through LETO_DBEVAL.
+ * WHERE is compiled from the resolved SQL tree, and GROUP BY states stay in
+ * the server variable store. Pending-write transactions, outer-join
+ * aggregates and unsupported expressions retain the Harbour fallback. */
 STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,joined)
-   LOCAL cGroup, cBlock, cFor, cKeyExpr, cGroupExpr, cNameExpr, cValue, cField
+   LOCAL cGroup, cBlock, cFor, cKeyExpr, cGroupExpr, cNameExpr, cValue, cField, cJoin:=""
    LOCAL cCurrent, cCompare, cName, aItem, aVars, aVar, aEntry, aAcc
    LOCAL aGroupValues, hValues:={=>}, nArea, n, nDecimals, nZero, nRemoteRows, nGroupRows
    LOCAL lGrouped:=Len(plan[2])>0
 
    IF (joined .AND. ! leto_SQLTransactionRemoteRead()) .OR. ;
-      Len(tables)!=1 .OR. Len(joins)!=0 .OR. Len(wheres)>1
+      Len(tables)<1 .OR. Len(joins)!=Len(tables)-1 .OR. Len(wheres)>1
       RETURN .F.
    ENDIF
    nArea:=tables[1][3]
-   IF RDDNAME(nArea)!="LETO"
-      RETURN .F.
-   ENDIF
+   FOR n:=1 TO Len(tables)
+      IF RDDNAME(tables[n][3])!="LETO" .OR. ;
+         (n>1 .AND. !leto_SQLSameConnection(nArea,tables[n][3]))
+         RETURN .F.
+      ENDIF
+   NEXT
+   FOR n:=1 TO Len(joins)
+      aItem:=joins[n]
+      IF aItem[4]!="INNER" .OR. aItem[1][1]!="F" .OR. aItem[3][1]!="F"
+         RETURN .F.
+      ENDIF
+      cJoin+=aItem[4]+","+Alias(tables[n+1][3])+","+ ;
+         LQRemoteValueExpr(aItem[1],tables)+"=="+LQRemoteValueExpr(aItem[3],tables)+";"
+   NEXT
    cFor:="!Deleted()"
    IF Len(wheres)==1
       IF wheres[1][1]!="EXPR"
@@ -1177,10 +1188,10 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
    cGroupExpr:="{"
    FOR n:=1 TO Len(plan[2])
       aItem:=plan[2][n]
-      IF aItem[1]!="F" .OR. aItem[2]!=1
+      IF aItem[1]!="F" .OR. aItem[2]<1 .OR. aItem[2]>Len(tables)
          RETURN .F.
       ENDIF
-      dbSelectArea(nArea)
+      dbSelectArea(tables[aItem[2]][3])
       IF FieldType(aItem[3]) $ "C"
          /* Avoid oversized generated variable names on unusually wide keys. */
          IF FieldLen(aItem[3])>128
@@ -1190,7 +1201,11 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
       IF n>1
          cGroupExpr+=","
       ENDIF
-      cGroupExpr+=AllTrim(FieldName(aItem[3]))
+      cField:=LQRemoteSelectExpr(aItem,tables,joins)
+      IF Empty(cField)
+         RETURN .F.
+      ENDIF
+      cGroupExpr+=cField
    NEXT
    cGroupExpr+="}"
    cKeyExpr:=IIF(lGrouped,"hb_StrToHex(hb_ValToExp("+cGroupExpr+"))","'S'")
@@ -1206,10 +1221,10 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
          RETURN .F.
       ENDIF
       IF aItem[3]!=NIL
-         IF aItem[3][1]!="F" .OR. aItem[3][2]!=1
+         IF aItem[3][1]!="F" .OR. aItem[3][2]<1 .OR. aItem[3][2]>Len(tables)
             RETURN .F.
          ENDIF
-         dbSelectArea(nArea)
+         dbSelectArea(tables[aItem[3][2]][3])
          cField:=FieldType(aItem[3][3])
          IF aItem[2]=="SUM" .OR. aItem[2]=="AVG"
             IF cField!="N"
@@ -1243,11 +1258,22 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
       ENDIF
       cNameExpr:="'C"+hb_ntos(n)+"'+"+cKeyExpr
       IF aItem[2]=="COUNT"
-         cValue:=IIF(aItem[3]==NIL,"1","IIF("+AllTrim(FieldName(aItem[3][3]))+"==NIL,0,1)")
+         IF aItem[3]==NIL
+            cValue:="1"
+         ELSE
+            cField:=LQRemoteSelectExpr(aItem[3],tables,joins)
+            IF Empty(cField)
+               RETURN .F.
+            ENDIF
+            cValue:="IIF("+cField+"==NIL,0,1)"
+         ENDIF
          cBlock+=", LETO_VARINCR('"+cGroup+"',"+cNameExpr+",3,"+cValue+")"
       ELSEIF aItem[2]=="SUM" .OR. aItem[2]=="AVG"
-         dbSelectArea(nArea)
-         cField:=AllTrim(FieldName(aItem[3][3]))
+         dbSelectArea(tables[aItem[3][2]][3])
+         cField:=LQRemoteSelectExpr(aItem[3],tables,joins)
+         IF Empty(cField)
+            RETURN .F.
+         ENDIF
          nDecimals:=FieldDec(aItem[3][3])
          nZero:=0
          IF nDecimals>0
@@ -1259,8 +1285,11 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
          cNameExpr:="'N"+hb_ntos(n)+"'+"+cKeyExpr
          cBlock+=", LETO_VARINCR('"+cGroup+"',"+cNameExpr+",3,IIF("+cField+"==NIL,0,1))"
       ELSE
-         dbSelectArea(nArea)
-         cField:=AllTrim(FieldName(aItem[3][3]))
+         dbSelectArea(tables[aItem[3][2]][3])
+         cField:=LQRemoteSelectExpr(aItem[3],tables,joins)
+         IF Empty(cField)
+            RETURN .F.
+         ENDIF
          cNameExpr:=IIF(aItem[2]=="MIN","'M","'X")+hb_ntos(n)+"'+"+cKeyExpr
          cCurrent:="LETO_VARGET('"+cGroup+"',"+cNameExpr+",NIL)"
          cCompare:=IIF(FieldType(aItem[3][3])=="C","RTrim("+cField+")","("+cField+")")+ ;
@@ -1285,7 +1314,7 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
             IIF(aItem[2]=="MIN","M",IIF(aItem[2]=="MAX","X","S"))))+hb_ntos(n)+"S"
          nZero:=0
          IF aItem[2]=="SUM" .OR. aItem[2]=="AVG"
-            dbSelectArea(nArea)
+            dbSelectArea(tables[aItem[3][2]][3])
             nDecimals:=FieldDec(aItem[3][3])
             IF nDecimals>0
                nZero:=Val("0."+Replicate("0",nDecimals))
@@ -1315,7 +1344,7 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
       /* DBEVAL may return NIL when a valid FOR expression matches no rows.
        * The seeded scalar values and group row counter distinguish that case
        * from an incomplete grouped variable set below. */
-      LETO_DBEVAL(cBlock,cFor,NIL,NIL,NIL,.F.,.F.,.F.,.F.,.F.)
+      LETO_DBEVAL(cBlock,cFor,NIL,NIL,NIL,.F.,.F.,.F.,.F.,.F.,cJoin)
    ENDIF
    aVars:=LETO_VARGETLIST(cGroup,0)
    IF !HB_ISARRAY(aVars)

@@ -122,6 +122,30 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Remote joined detail query scanned records in the client"+Chr(10))
       failures++
    ENDIF
+   rows:=leto_SQLQuery("SELECT a.cat, COUNT(*), SUM(b.qty), AVG(b.qty), " + ;
+      "MIN(b.qty), MAX(b.qty) " + ;
+      "FROM DATASET a JOIN OTHERSET b ON a.id = b.id " + ;
+      "GROUP BY a.cat ORDER BY a.cat",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=2 .OR. RTrim(rows[1][1])!="A" .OR. ;
+      rows[1][2]!=1 .OR. rows[1][3]!=10.25 .OR. rows[1][4]!=10.25 .OR. ;
+      rows[1][5]!=10.25 .OR. rows[1][6]!=10.25 .OR. RTrim(rows[2][1])!="B" .OR. ;
+      rows[2][2]!=2 .OR. rows[2][3]!=70.5 .OR. rows[2][4]!=35.25 .OR. ;
+      rows[2][5]!=30.25 .OR. rows[2][6]!=40.25
+      OutStd("Joined aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote joined aggregate scanned records in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT COUNT(*), SUM(b.qty) FROM DATASET a " + ;
+      "JOIN OTHERSET b ON a.id = b.id",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=3 .OR. rows[1][2]!=80.75
+      OutStd("Scalar joined aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote scalar joined aggregate scanned records in the client"+Chr(10))
+      failures++
+   ENDIF
    rows:=leto_SQLQuery("SELECT a.id, b.qty FROM DATASET a LEFT JOIN OTHERSET b " + ;
       "ON a.id = b.id ORDER BY a.id DESC",src,@err,@aStats)
    IF ValType(rows)!="A" .OR. Len(rows)!=4 .OR. rows[1][1]!=4 .OR. ;

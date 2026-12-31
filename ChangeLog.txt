@@ -3,6 +3,18 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 21:52 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    % Push supported scalar and grouped aggregate scans over same-connection
+      LETO INNER JOINs to the server. Resolve grouping and aggregate fields
+      against source aliases and retain the fallback for outer joins.
+  * tests/test_sql_aggregates.prg
+    + Check scalar and grouped joined COUNT, SUM, AVG, MIN and MAX results and
+      require zero client-side source scans for the remote queries.
+  * README.md
+    ; Document remote INNER JOIN aggregate support and remaining client-side
+      aggregate result finalization.
+
 2026-12-30 21:39 UTC-0300  Itamar Lins
   * source/client/leto1.c, source/client/leto_sql.prg
     % Run supported SQL detail and aggregate reads inside the owning LETO

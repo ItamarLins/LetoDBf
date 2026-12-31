@@ -123,8 +123,9 @@ type in local evaluation and in remote LETO evaluation. A supported detail
 SELECT on LETO evaluates its WHERE predicate, joins, projection and supported
 `ORDER BY` on the server and returns only final projected rows. `INNER`,
 `LEFT` and `RIGHT` joins with one field equality are supported when every
-source uses the same LETO connection. Supported one-table aggregates also run
-on the server. Remote joins work with both `No_Save_WA=1` and
+source uses the same LETO connection. Supported one-table aggregates and
+aggregates over same-connection `INNER JOIN`s also run on the server. Remote
+joins work with both `No_Save_WA=1` and
 `Share_Tables=1`/`No_Save_WA=0`; the server reattaches joined work areas before
 resolving aliases. The caller
 receives result rows, not copies of the source DBFs. Remote `ORDER BY`
@@ -136,14 +137,20 @@ the client. A supported detail SELECT or aggregate inside the owning LETO
 transaction runs on the server while the client has no buffered transaction
 writes. After a write is buffered, the query keeps the overlay-aware Harbour
 executor so it can see pending values; this path can transfer source records
-over LETO and remains a gap for fully remote SQL. Other query shapes not
-handled by the remote plans also use the Harbour executor. Use a
+over LETO and remains a gap for fully remote SQL. Aggregates over outer joins
+and other query shapes not handled by the remote plans also use the Harbour
+executor. Use a
 simple CDX tag on the joined field for indexed lookups. Conditional, unique
 and custom tags are not used for join lookups. When no suitable tag is
 available, the client builds a bounded lookup for scalar join keys. It falls
 back to scans when the lookup exceeds 32,768 entries or its estimated 4 MiB
 budget per source. These limits describe the Harbour executor fallback. Remote
 LETO joins use the server's indexes and join execution.
+
+Remote aggregate scans update group accumulators on the server and return
+grouped accumulator values, not source records. Final aggregate row formatting,
+`HAVING` and aggregate `ORDER BY` are still evaluated by the client over those
+reduced group values.
 
 Supported syntax includes SELECT field lists or *, FROM with aliases,
 INNER JOIN / JOIN, LEFT [OUTER] JOIN, RIGHT JOIN and FULL JOIN with a single
