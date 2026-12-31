@@ -3,6 +3,15 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31 10:42 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Execute supported later RIGHT and FULL JOIN chains remotely even
+      when there are no pending transaction changes.
+  * tests/test_sql_transaction_remote_read.prg
+    + Verify detail and aggregate results outside a transaction.
+  * README.md
+    ; Clarify availability of later outer joins.
+
 2026-12-31 10:37 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     + Run a later RIGHT or FULL JOIN remotely with pending changes when
