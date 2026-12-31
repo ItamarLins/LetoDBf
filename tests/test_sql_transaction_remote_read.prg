@@ -56,7 +56,8 @@ PROCEDURE Main(cPort,cFlag)
       FieldPut(1,nCount)
    NEXT
    dbCommit()
-   dbCloseArea()
+   /* Keep the caller's area open while SQL opens its own aliases. */
+   dbGoTop()
    aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM RIGHT JOIN LINKS x ON s.ID = x.ITEM ORDER BY x.CODE",NIL,@cError,@aStats)
    IF ValType(aRows)!="A" .OR. Len(aRows)!=3 .OR. aRows[1][1]!=NIL .OR. ;
       aRows[1][3]!=77 .OR. aRows[2][1]!=NIL .OR. aRows[2][3]!=88 .OR. ;
@@ -69,6 +70,10 @@ PROCEDURE Main(cPort,cFlag)
    IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=3 .OR. ;
       aRows[1][2]!=1 .OR. aRows[1][3]!=0 .OR. aRows[1][4]!=264 .OR. aStats[4]!=1
       OutStd("Late FULL multiple prefixes without transaction failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   IF Alias()!="ANCHOR" .OR. FieldGet(1)!=77
+      OutStd("SQL changed the caller work area"+Chr(10))
       nFailures++
    ENDIF
    leto_BeginTransaction()

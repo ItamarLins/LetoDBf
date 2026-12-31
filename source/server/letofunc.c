@@ -1162,7 +1162,15 @@ static AREAP leto_RequestArea( HB_ULONG ulAreaID, HB_BOOL bMemIO, const char * s
          pArea = ( AREAP ) hb_rddGetWorkAreaPointer( ( int ) ulAreaID );
    }
    else
-      pArea = hb_rddRequestArea( szRealAlias, NULL, HB_TRUE, s_ulTimeOut );
+   {
+      int iArea = 0;
+      /* A JOIN can leave a shared physical area attached on this thread
+       * through another handle. Reuse it before requesting a detached area. */
+      if( hb_rddGetAliasNumber( szRealAlias, &iArea ) == HB_SUCCESS && iArea > 0 )
+         pArea = ( AREAP ) hb_rddGetWorkAreaPointer( iArea );
+      if( ! pArea )
+         pArea = hb_rddRequestArea( szRealAlias, NULL, HB_TRUE, s_ulTimeOut );
+   }
 
    if( pArea )
    {
@@ -1211,7 +1219,19 @@ static HB_BOOL leto_DetachArea( PAREASTRU pAStru )
       {
          bRetVal = ( hb_rddDetachArea( pArea, NULL ) == HB_SUCCESS );
          if( bRetVal )
+         {
+            PUSERSTRU pUStru = letoGetUStru();
+            PLETO_LIST_ITEM pItem = pUStru ? pUStru->AreasList.pItem : NULL;
             pAStru->bNotDetached = HB_FALSE;
+            /* Several client handles may refer to the same physical area. */
+            while( pItem )
+            {
+               PAREASTRU pOther = ( PAREASTRU ) ( pItem + 1 );
+               if( pOther->pTStru == pAStru->pTStru )
+                  pOther->bNotDetached = HB_FALSE;
+               pItem = pItem->pNext;
+            }
+         }
       }
       else
       {
@@ -4313,6 +4333,12 @@ static HB_BOOL leto_CloseArea( PUSERSTRU pUStru, PAREASTRU pAStru )
 
    HB_GC_LOCKT();
 
+   if( ! s_bNoSaveWA && pAStru->ulAreaID != pTStru->ulAreaID )
+   {
+      char szHandle[ 32 ];
+      leto_MakeAlias( pAStru->ulAreaID, szHandle );
+      leto_DelAreaID( szHandle );
+   }
    pTStru->ulAreas--;
    if( ! pTStru->ulAreas )  /* close table if this was last area for it */
    {
@@ -18601,6 +18627,9 @@ static HB_ULONG leto_OpenTableAnswer( PUSERSTRU pUStru, char * szRawData, char *
                if( leto_InitGlobeValidCP( iTableStru, szCdp ) )
                {
                   ( s_tables + iTableStru )->ulAreas++;
+                  /* The physical RDD area is shared, but each client opening
+                   * needs its own handle within the user's area list. */
+                  ulAreaID = leto_CreateAreaID();
                   HB_GC_UNLOCKT();
                   bUnlocked = HB_TRUE;
                   leto_InitArea( pUStru, iTableStru, ulAreaID, szAlias, NULL, ulSelectID );

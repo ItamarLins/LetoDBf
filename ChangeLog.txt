@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31  Itamar Lins
+  ! source/server/letofunc.c
+    ; Give reopened shared tables distinct client handles and synchronize
+      physical area detachment across handles.
+  * tests/test_sql_transaction_remote_read.prg
+    + Keep the caller's work area open during remote SQL and verify it
+      remains selected.
+  * README.md
+    ; Update the separate-work-area documentation.
+
 2026-12-31 11:12 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     + Enable supported later RIGHT and FULL joins without pending changes.

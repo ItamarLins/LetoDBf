@@ -153,9 +153,8 @@ Queries with pending appends, changes beyond field 64, or writes through a
 separate handle use the Harbour executor where supported. SQL reads of tables
 with pending inserts are rejected until commit. Other chains with a later
 RIGHT or FULL JOIN use the Harbour executor.
-With separate server work areas, queries against a DBF already open in the
-caller can interfere with subsequent transactional reads. This case remains
-under investigation.
+With separate server work areas, SQL uses its own client handles even when
+the caller already has the same DBF open.
 Unsupported query shapes use the Harbour
 executor. Use a simple CDX tag on the joined field for
 indexed lookups. Conditional, unique
