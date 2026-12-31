@@ -124,7 +124,8 @@ SELECT on LETO evaluates its WHERE predicate, joins, projection and supported
 `ORDER BY` on the server and returns only final projected rows. `INNER`,
 `LEFT` and `RIGHT` joins with one field equality are supported when every
 source uses the same LETO connection. Supported one-table aggregates and
-aggregates over same-connection `INNER` and `LEFT JOIN`s also run on the server. Remote
+aggregates over same-connection `INNER`, `LEFT` and `RIGHT JOIN`s also run on
+the server. Remote
 joins work with both `No_Save_WA=1` and
 `Share_Tables=1`/`No_Save_WA=0`; the server reattaches joined work areas before
 resolving aliases. The caller
@@ -137,8 +138,8 @@ the client. A supported detail SELECT or aggregate inside the owning LETO
 transaction runs on the server while the client has no buffered transaction
 writes. After a write is buffered, the query keeps the overlay-aware Harbour
 executor so it can see pending values; this path can transfer source records
-over LETO and remains a gap for fully remote SQL. Aggregates over `RIGHT` and
-`FULL` joins and other query shapes not handled by the remote plans also use the Harbour
+over LETO and remains a gap for fully remote SQL. Aggregates over `FULL` joins
+and other query shapes not handled by the remote plans also use the Harbour
 executor. Use a
 simple CDX tag on the joined field for indexed lookups. Conditional, unique
 and custom tags are not used for join lookups. When no suitable tag is
@@ -177,11 +178,12 @@ fields. COUNT(field) ignores NIL, including unmatched LEFT JOIN fields.
 An ungrouped empty input returns one row with zero counts and NIL for the
 other aggregates. Empty grouped input returns no rows.
 
-Supported single-table LETO aggregation runs on the server. Other aggregate
-queries run in the Harbour executor; groups are limited to 100,000 and an
-estimated 64 MiB of group state. Numeric arithmetic uses Harbour numeric
-semantics. DISTINCT, HAVING, aggregate expressions and aggregate cursors
-are unsupported.
+Supported single-table and same-connection `INNER`, `LEFT` and `RIGHT JOIN`
+LETO aggregates run on the server. Aggregates over `FULL JOIN` and other
+unsupported aggregate query shapes run in the Harbour executor; groups are
+limited to 100,000 and an estimated 64 MiB of group state. Numeric arithmetic
+uses Harbour numeric semantics. `HAVING`, aggregate expressions and aggregate
+cursors are unsupported.
 
 ### Editable SQL cursors
 

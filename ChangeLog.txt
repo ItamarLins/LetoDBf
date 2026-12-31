@@ -3,6 +3,18 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 22:01 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    % Push supported scalar and grouped aggregate scans over same-connection
+      LETO RIGHT JOINs to the server, preserving NULL-extended groups.
+      Keep FULL JOIN and unsupported aggregate shapes on the Harbour fallback.
+  * tests/test_sql_aggregates.prg
+    + Check RIGHT JOIN COUNT(*), COUNT(field), SUM and grouped NULL results;
+      require zero client-side source scans for the remote queries.
+  * README.md
+    ; Document server-side aggregate support for same-connection RIGHT JOINs
+      and retain the remaining aggregate limitations.
+
 2026-12-30 21:57 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     % Push supported LEFT JOIN aggregate scans to the server and preserve

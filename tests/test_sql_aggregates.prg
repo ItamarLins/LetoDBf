@@ -3,7 +3,7 @@ REQUEST DBFCDX
 
 PROCEDURE Main(cPort,cFlag)
    LOCAL file:="aggregate_test.dbf", otherFile:="aggregate_other.dbf", driver:="DBFCDX", endpoint, i, rows, err, src
-   LOCAL failures:=0, cur, aStats
+   LOCAL failures:=0, cur, aStats, aRow, nGroupA, nGroupB, nGroupNil
    ErrorBlock({|e| AggregateError(e)})
    IF !Empty(cPort)
       IF Val(cPort)<20000 .OR. Val(cPort)>65534 .OR. cFlag!="--disposable"
@@ -157,6 +157,48 @@ PROCEDURE Main(cPort,cFlag)
       failures++
    ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
       OutStd("Remote LEFT JOIN aggregate scanned records in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT COUNT(*), COUNT(a.id), SUM(b.qty) " + ;
+      "FROM DATASET a RIGHT JOIN OTHERSET b ON a.id = b.id",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. rows[1][1]!=4 .OR. ;
+      rows[1][2]!=3 .OR. rows[1][3]!=131
+      OutStd("RIGHT JOIN scalar aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote RIGHT JOIN scalar aggregate scanned records in the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT a.cat, COUNT(*), SUM(b.qty) " + ;
+      "FROM DATASET a RIGHT JOIN OTHERSET b ON a.id = b.id " + ;
+      "GROUP BY a.cat",src,@err,@aStats)
+   nGroupA:=nGroupB:=nGroupNil:=0
+   IF ValType(rows)!="A" .OR. Len(rows)!=3
+      OutStd("RIGHT JOIN grouped aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSE
+      FOR EACH aRow IN rows
+         IF aRow[1]==NIL
+            IF aRow[2]==1 .AND. aRow[3]==50.25
+               nGroupNil++
+            ENDIF
+         ELSEIF RTrim(aRow[1])=="A"
+            IF aRow[2]==1 .AND. aRow[3]==10.25
+               nGroupA++
+            ENDIF
+         ELSEIF RTrim(aRow[1])=="B"
+            IF aRow[2]==2 .AND. aRow[3]==70.5
+               nGroupB++
+            ENDIF
+         ENDIF
+      NEXT
+      IF nGroupA!=1 .OR. nGroupB!=1 .OR. nGroupNil!=1
+         OutStd("RIGHT JOIN grouped aggregate values were incorrect: "+hb_ValToExp(rows)+Chr(10))
+         failures++
+      ENDIF
+   ENDIF
+   IF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
+      OutStd("Remote RIGHT JOIN grouped aggregate scanned records in the client"+Chr(10))
       failures++
    ENDIF
    rows:=leto_SQLQuery("SELECT a.id, b.qty FROM DATASET a LEFT JOIN OTHERSET b " + ;
