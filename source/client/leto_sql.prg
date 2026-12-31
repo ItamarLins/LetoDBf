@@ -141,7 +141,7 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    ENDIF
    nPivotArea:=IIF(Len(tables)>1,tables[2][3],nArea)
    cFor:=LQRemoteAliveExpr(tables,cTxGroup)
-   IF LQRemoteHasLateOuter(joins)
+   IF Len(aTxOverlay)>0 .AND. LQRemoteHasLateOuter(joins)
       aLatePlan:=LQRemoteLateOuterPlan(tables,joins,cTxGroup)
       IF !HB_ISARRAY(aLatePlan)
          RETURN NIL
@@ -1460,7 +1460,7 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,hav
       ENDIF
    ENDIF
    nPivotArea:=IIF(Len(tables)>1,tables[2][3],nArea)
-   IF LQRemoteHasLateOuter(joins)
+   IF Len(aTxOverlay)>0 .AND. LQRemoteHasLateOuter(joins)
       aLatePlan:=LQRemoteLateOuterPlan(tables,joins,cTxExprGroup)
       IF !HB_ISARRAY(aLatePlan)
          RETURN .F.

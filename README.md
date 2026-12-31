@@ -145,8 +145,7 @@ detail results are ordered in the client when ORDER BY is present.
 Chains of LEFT and INNER JOINs also run remotely with pending changes when
 each join compares a field from the new table with one from an earlier table.
 RIGHT or FULL JOIN may be the first join in such a chain. A later RIGHT or
-FULL JOIN is supported both inside and outside transactions when all
-preceding joins are LEFT joins and
+FULL JOIN is also supported when all preceding joins are LEFT joins and
 the outer join compares a field of the original table with the new table.
 Subsequent joins may be LEFT or INNER joins.
 Queries with pending appends, changes beyond field 64, or writes through a
