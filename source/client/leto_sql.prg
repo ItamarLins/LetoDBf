@@ -1144,10 +1144,10 @@ STATIC FUNCTION LQAggregatePlan(projection,groups,orders,labels,tables)
    ENDIF
    RETURN plan
 
-/* Push supported LETO one-table, INNER, LEFT and RIGHT JOIN aggregates
+/* Push supported LETO one-table, INNER, LEFT, RIGHT and FULL JOIN aggregates
  * through LETO_DBEVAL. WHERE is compiled from the resolved SQL tree, and
  * GROUP BY states stay in the server variable store. Pending-write
- * transactions, FULL JOIN aggregates and unsupported expressions retain the
+ * transactions and unsupported expressions retain the
  * Harbour fallback. */
 STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,joined)
    LOCAL cGroup, cBlock, cFor, cKeyExpr, cGroupExpr, cNameExpr, cValue, cField, cJoin:=""
@@ -1168,7 +1168,7 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
    NEXT
    FOR n:=1 TO Len(joins)
       aItem:=joins[n]
-      IF !(aItem[4] $ "INNER|LEFT|RIGHT") .OR. aItem[1][1]!="F" .OR. aItem[3][1]!="F"
+      IF !(aItem[4] $ "INNER|LEFT|RIGHT|FULL") .OR. aItem[1][1]!="F" .OR. aItem[3][1]!="F"
          RETURN .F.
       ENDIF
       cJoin+=aItem[4]+","+Alias(tables[n+1][3])+","+ ;

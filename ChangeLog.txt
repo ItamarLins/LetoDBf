@@ -3,6 +3,16 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 22:04 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    % Push supported scalar and grouped aggregate scans over same-connection
+      LETO FULL JOINs to the server, preserving unmatched rows from both sides.
+  * tests/test_sql_aggregates.prg
+    + Check FULL JOIN COUNT(*), COUNT(field), SUM and groups from both
+      unmatched sides; require zero client-side source scans.
+  * README.md
+    ; Document server-side aggregate support for same-connection FULL JOINs.
+
 2026-12-30 22:01 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     % Push supported scalar and grouped aggregate scans over same-connection
