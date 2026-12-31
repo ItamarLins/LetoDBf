@@ -5,7 +5,7 @@
  */
 REQUEST DBFCDX
 REQUEST DBFNTX
-REQUEST LETO_DBEVAL, LETO_VARGETLIST, LETO_VARDEL, LETO_VARINCR, LETO_VARSET
+REQUEST LETO_DBEVAL, LETO_VARGET, LETO_VARGETLIST, LETO_VARDEL, LETO_VARINCR, LETO_VARSET
 THREAD STATIC t_aLocalBatch
 THREAD STATIC t_aLocalSession
 THREAD STATIC t_lLocalRollback
@@ -13,9 +13,9 @@ THREAD STATIC t_lLocalRollback
 FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats, aParams )
    LOCAL s := { {}, 1 }, aTables := {}, aSelect := {}, aJoins := {}, aWhere := {}, aOrder := {}
    LOCAL aRows := {}, aRemoteRows, aOpen := {}, nOld := Select(), bOld := ErrorBlock( {|e| Break(e)} )
-   LOCAL aGroups:={}, labels:={}, aggregate:=NIL, having:={}, visible
+   LOCAL aGroups:={}, labels:={}, aggregate:=NIL, having:={}, visible, aRemoteAggregateRows
    LOCAL xError, lOk := .F., lRemoteSorted:=.F., n, lJoined, aUsed:={}
-   LOCAL aExecution := {0,0,0} /* seeks, full scans, visited records */
+   LOCAL aExecution := {0,0,0,0} /* seeks, full scans, visited records, remote aggregate finalizer */
    cError := ""
    aStats := aExecution
    BEGIN SEQUENCE
@@ -52,8 +52,12 @@ FUNCTION leto_SQLQuery( cSql, aSources, cError, aStats, aParams )
       ENDIF
       IF Len(aGroups)>0 .OR. LQHasAggregate(aSelect)
          aggregate:=LQAggregatePlan(aSelect,aGroups,aOrder,labels,aTables)
-         IF LQRemoteAggregate(aTables,aSelect,aJoins,aWhere,aggregate,aExecution,lJoined)
-            aRows:=LQAggregateFinish(aggregate,aOrder,having,visible)
+         IF LQRemoteAggregate(aTables,aSelect,aJoins,aWhere,aggregate,aOrder,having,visible,aExecution,lJoined,@aRemoteAggregateRows)
+            IF aRemoteAggregateRows==NIL
+               aRows:=LQAggregateFinish(aggregate,aOrder,having,visible)
+            ELSE
+               aRows:=aRemoteAggregateRows
+            ENDIF
          ELSE
             LQExecute(aTables,aSelect,aJoins,aWhere,aOrder,aRows,aExecution,aggregate)
             aRows:=LQAggregateFinish(aggregate,aOrder,having,visible)
@@ -1149,10 +1153,11 @@ STATIC FUNCTION LQAggregatePlan(projection,groups,orders,labels,tables)
  * GROUP BY states stay in the server variable store. Pending-write
  * transactions and unsupported expressions retain the
  * Harbour fallback. */
-STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,joined)
+STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,orders,having,visible,stats,joined,aResult)
    LOCAL cGroup, cBlock, cFor, cKeyExpr, cGroupExpr, cNameExpr, cValue, cField, cJoin:=""
    LOCAL cCurrent, cCompare, cName, aItem, aVars, aVar, aEntry, aAcc
-   LOCAL aGroupValues, hValues:={=>}, nArea, n, nDecimals, nZero, nRemoteRows, nGroupRows
+   LOCAL aGroupValues, hValues:={=>}, nArea, n, nDecimals, nZero, nRemoteRows, nGroupRows, aFinishPlan
+   LOCAL cFinishBlock, bOldError
    LOCAL lGrouped:=Len(plan[2])>0
 
    IF (joined .AND. ! leto_SQLTransactionRemoteRead()) .OR. ;
@@ -1338,6 +1343,11 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
       LETO_VARDEL(cGroup)
       RETURN .F.
    ENDIF
+   aFinishPlan:={projection,plan[2],plan[5],orders,having,visible}
+   IF !LETO_VARSET(cGroup,"_P",aFinishPlan,3)
+      LETO_VARDEL(cGroup)
+      RETURN .F.
+   ENDIF
 
    dbSelectArea(nArea)
    dbGoTop()
@@ -1346,6 +1356,28 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
        * The seeded scalar values and group row counter distinguish that case
        * from an incomplete grouped variable set below. */
       LETO_DBEVAL(cBlock,cFor,NIL,NIL,NIL,.F.,.F.,.F.,.F.,.F.,cJoin)
+   ENDIF
+   /* Finalize HAVING, projection and ORDER BY where the group states live.
+    * Older servers may lack this helper; preserve their aggregate fallback. */
+   dbSelectArea(nArea)
+   dbGoTop()
+   IF !Eof()
+      cFinishBlock:="{|| LETO_SQLAGGFINISH("+hb_ValToExp(cGroup)+") }"
+      bOldError:=ErrorBlock({|oError| Break(oError)})
+      BEGIN SEQUENCE
+         LETO_DBEVAL(cFinishBlock,NIL,NIL,1,1,.F.,.F.,.F.,.F.,.F.)
+         aResult:=LETO_VARGET(cGroup,"_RESULT")
+      RECOVER
+         aResult:=NIL
+      END SEQUENCE
+      ErrorBlock(bOldError)
+      IF HB_ISARRAY(aResult)
+         stats[2]:=0
+         stats[3]:=0
+         stats[4]:=1
+         LETO_VARDEL(cGroup)
+         RETURN .T.
+      ENDIF
    ENDIF
    aVars:=LETO_VARGETLIST(cGroup,0)
    IF !HB_ISARRAY(aVars)

@@ -3,6 +3,19 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 22:18 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+  * source/server/server.prg
+    % Finalize remote aggregate projections, HAVING and ORDER BY on the
+      LetoDBf server after grouping. Return only final projected rows and keep
+      the aggregate-state fallback for servers without the finalizer.
+    + Report remote aggregate finalization in SQL execution statistics item 4.
+  * tests/test_sql_aggregates.prg
+    + Check server-side HAVING, aggregate ORDER BY and hidden HAVING values;
+      confirm remote finalization in both TLS work-area modes.
+  * README.md
+    ; Document server-side aggregate finalization and compatibility fallback.
+
 2026-12-30 22:04 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     % Push supported scalar and grouped aggregate scans over same-connection

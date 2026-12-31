@@ -295,13 +295,44 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Wrong aggregate"+Chr(10))
       failures++
    ENDIF
-   rows:=leto_SQLQuery("SELECT cat, SUM(qty) AS total, COUNT(*) AS n FROM DATASET GROUP BY cat ORDER BY total DESC",src,@err)
+   rows:=leto_SQLQuery("SELECT cat, SUM(qty) AS total, COUNT(*) AS n FROM DATASET GROUP BY cat ORDER BY total DESC",src,@err,@aStats)
    IF ValType(rows)!="A"
       OutStd("Group failed: "+err+Chr(10))
       failures++
    ELSEIF Len(rows)!=2 .OR. RTrim(rows[1][1])!="B" .OR. rows[1][2]!=70.5 .OR. rows[1][3]!=2 .OR. ;
       RTrim(rows[2][1])!="A" .OR. rows[2][2]!=30.5
       OutStd("Wrong groups"+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. aStats[4]!=1
+      OutStd("Remote aggregate result was finalized on the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT cat, SUM(qty) AS total FROM DATASET " + ;
+      "GROUP BY cat HAVING SUM(qty) >= 31 ORDER BY total DESC",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. RTrim(rows[1][1])!="B" .OR. rows[1][2]!=70.5
+      OutStd("Remote aggregate HAVING failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. aStats[4]!=1
+      OutStd("Remote aggregate HAVING ran on the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT cat FROM DATASET GROUP BY cat " + ;
+      "HAVING SUM(qty) >= 31 ORDER BY cat DESC",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=1 .OR. RTrim(rows[1][1])!="B"
+      OutStd("Remote HAVING on an unprojected aggregate failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. aStats[4]!=1
+      OutStd("Remote unprojected HAVING aggregate ran on the client"+Chr(10))
+      failures++
+   ENDIF
+   rows:=leto_SQLQuery("SELECT cat, SUM(qty) AS total FROM DATASET " + ;
+      "GROUP BY cat ORDER BY total ASC",src,@err,@aStats)
+   IF ValType(rows)!="A" .OR. Len(rows)!=2 .OR. RTrim(rows[1][1])!="A" .OR. ;
+      rows[1][2]!=30.5 .OR. RTrim(rows[2][1])!="B" .OR. rows[2][2]!=70.5
+      OutStd("Remote aggregate ORDER BY failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      failures++
+   ELSEIF driver=="LETO" .AND. aStats[4]!=1
+      OutStd("Remote aggregate ORDER BY ran on the client"+Chr(10))
       failures++
    ENDIF
    rows:=leto_SQLQuery("SELECT cat, COUNT(*), COUNT(qty), SUM(qty), AVG(qty), " + ;

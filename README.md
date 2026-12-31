@@ -124,9 +124,8 @@ SELECT on LETO evaluates its WHERE predicate, joins, projection and supported
 `ORDER BY` on the server and returns only final projected rows. `INNER`,
 `LEFT` and `RIGHT` joins with one field equality are supported when every
 source uses the same LETO connection. Supported one-table aggregates and
-aggregates over same-connection `INNER`, `LEFT`, `RIGHT` and `FULL JOIN`s also run on
-the server. Remote
-joins work with both `No_Save_WA=1` and
+aggregates over same-connection `INNER`, `LEFT`, `RIGHT` and `FULL JOIN`s also
+run on the server. Remote joins work with both `No_Save_WA=1` and
 `Share_Tables=1`/`No_Save_WA=0`; the server reattaches joined work areas before
 resolving aliases. The caller
 receives result rows, not copies of the source DBFs. Remote `ORDER BY`
@@ -138,25 +137,26 @@ the client. A supported detail SELECT or aggregate inside the owning LETO
 transaction runs on the server while the client has no buffered transaction
 writes. After a write is buffered, the query keeps the overlay-aware Harbour
 executor so it can see pending values; this path can transfer source records
-over LETO and remains a gap for fully remote SQL. Aggregates over `FULL` joins
-and other query shapes not handled by the remote plans also use the Harbour
-executor. Use a
-simple CDX tag on the joined field for indexed lookups. Conditional, unique
+over LETO and remains a gap for fully remote SQL. Unsupported query shapes
+also use the Harbour executor. Use a simple CDX tag on the joined field for
+indexed lookups. Conditional, unique
 and custom tags are not used for join lookups. When no suitable tag is
 available, the client builds a bounded lookup for scalar join keys. It falls
 back to scans when the lookup exceeds 32,768 entries or its estimated 4 MiB
 budget per source. These limits describe the Harbour executor fallback. Remote
 LETO joins use the server's indexes and join execution.
 
-Remote aggregate scans update group accumulators on the server and return
-grouped accumulator values, not source records. Final aggregate row formatting,
-`HAVING` and aggregate `ORDER BY` are still evaluated by the client over those
-reduced group values.
+Remote aggregate scans update group accumulators on the server, then finalize
+the aggregate projection, `HAVING` and aggregate `ORDER BY` there as well.
+The client receives only the final projected rows. When an older server does
+not provide the finalizer, the client falls back to the returned group states.
 
 Supported syntax includes SELECT field lists or *, FROM with aliases,
 INNER JOIN / JOIN, LEFT [OUTER] JOIN, RIGHT JOIN and FULL JOIN with a single
 field equality, WHERE comparisons or IS [NOT] NULL joined by AND or OR, and
 ORDER BY with ASC or DESC. Remote outer joins return NIL for unmatched fields.
+The optional SQL execution statistics array reports server-side aggregate
+finalization in item 4 (`1` means the finalizer ran on the server).
 String literals use single
 quotes. Each query is limited to 100,000 result rows. Deleted records are
 excluded. Queries do not provide a transactional snapshot.
