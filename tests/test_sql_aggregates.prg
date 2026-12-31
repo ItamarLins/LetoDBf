@@ -150,7 +150,8 @@ PROCEDURE Main(cPort,cFlag)
       rows[1][2]!=1 .OR. rows[2][1]!=3 .OR. rows[2][2]!=3 .OR. ;
       rows[3][1]!=4 .OR. rows[3][2]!=4 .OR. rows[4][1]!=NIL .OR. ;
       rows[4][2]!=5 .OR. rows[5][1]!=2 .OR. rows[5][2]!=NIL
-      OutStd("Remote FULL JOIN detail query failed: "+err+" "+hb_ValToExp(rows)+Chr(10))
+      OutStd("Remote FULL JOIN detail query failed: "+err+" "+hb_ValToExp(rows)+;
+         "; stats="+hb_ValToExp(aStats)+Chr(10))
       failures++
    ELSEIF driver=="LETO" .AND. (aStats[2]!=0 .OR. aStats[3]!=0)
       OutStd("Remote FULL JOIN scanned rows in the client"+Chr(10))

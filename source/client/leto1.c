@@ -8782,6 +8782,23 @@ HB_FUNC( LETO_SQLCANJOIN )
    leto_mtxUnlock();
 }
 
+/* A server-side SELECT can see transaction state only while the client has
+   not staged any writes locally. Keep queries with pending writes on the
+   existing overlay-aware executor. */
+HB_FUNC( LETO_SQLTRANSACTIONREMOTEREAD )
+{
+   LETOCONNECTION * pConnection;
+   leto_mtxLockCurrent();
+   pConnection = letoGetCurrConn();
+   hb_retl( pConnection && pConnection->fTransActive &&
+            pConnection->pTransOwner == leto_SqlStack() &&
+            ! pConnection->fSqlRollbackOnly &&
+            ! pConnection->ulTransDataLen && ! pConnection->ulRecsInTrans &&
+            ! pConnection->ulRecsInList && ! pConnection->uiTransAppend &&
+            ! pConnection->pTransAppend && ! pConnection->pLockedAppends );
+   leto_mtxUnlock();
+}
+
 /* Identify the owning transaction without issuing a server request. */
 HB_FUNC( LETO_SQLTRANSACTIONTOKEN )
 {

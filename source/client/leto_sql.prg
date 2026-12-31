@@ -105,7 +105,8 @@ STATIC FUNCTION LQRemoteSelect(tables,projection,joins,wheres,orders,stats,joine
    LOCAL nArea, cBlock, cFor:="!Deleted()", cPredicate, cFields:="", cSortBlock, cJoin:=""
    LOCAL aItem, aRows, aWrapped:={}, aValues, aSort, n, cField, nProjection:=Len(projection)
 
-   IF joined .OR. Len(joins)!=Len(tables)-1 .OR. Len(tables)<1
+   IF (joined .AND. ! leto_SQLTransactionRemoteRead()) .OR. ;
+      Len(joins)!=Len(tables)-1 .OR. Len(tables)<1
       RETURN NIL
    ENDIF
    nArea:=tables[1][3]
@@ -1153,7 +1154,8 @@ STATIC FUNCTION LQRemoteAggregate(tables,projection,joins,wheres,plan,stats,join
    LOCAL aGroupValues, hValues:={=>}, nArea, n, nDecimals, nZero, nRemoteRows, nGroupRows
    LOCAL lGrouped:=Len(plan[2])>0
 
-   IF joined .OR. Len(tables)!=1 .OR. Len(joins)!=0 .OR. Len(wheres)>1
+   IF (joined .AND. ! leto_SQLTransactionRemoteRead()) .OR. ;
+      Len(tables)!=1 .OR. Len(joins)!=0 .OR. Len(wheres)>1
       RETURN .F.
    ENDIF
    nArea:=tables[1][3]

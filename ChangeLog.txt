@@ -3,6 +3,20 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-30 21:39 UTC-0300  Itamar Lins
+  * source/client/leto1.c, source/client/leto_sql.prg
+    % Run supported SQL detail and aggregate reads inside the owning LETO
+      transaction on the server when the client has no buffered writes.
+      Keep the overlay-aware Harbour executor for queries after pending writes.
+  * tests/test_sql_transaction_remote_read.prg
+    + Check remote JOIN and aggregate reads before writes, then overlay-aware
+      detail and aggregate reads after pending writes, over TLS in both server
+      work-area modes.
+  * tests/test_sql_aggregates.prg
+    ; Report remote execution counters alongside a failing FULL JOIN result.
+  * README.md
+    ; Document the remaining read-your-writes client fallback.
+
 2026-12-30 21:30 UTC-0300  Itamar Lins
   * source/server/letofunc.c
     ! Reattach the JOIN work area before resolving its server alias when

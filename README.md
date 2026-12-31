@@ -132,10 +132,12 @@ currently accepts character, numeric, date and logical fields.
 
 The default RDD for mapped sources is DBFCDX. With LETO, the server's
 configured RDD and access rules apply. Local DBFCDX sources are evaluated in
-the client. Queries inside an active LETO transaction and other query shapes
-not handled by the remote detail or aggregate plans still use
-the Harbour executor and can transfer source records over LETO. This keeps
-their current semantics while server support is completed. Use a
+the client. A supported detail SELECT or aggregate inside the owning LETO
+transaction runs on the server while the client has no buffered transaction
+writes. After a write is buffered, the query keeps the overlay-aware Harbour
+executor so it can see pending values; this path can transfer source records
+over LETO and remains a gap for fully remote SQL. Other query shapes not
+handled by the remote plans also use the Harbour executor. Use a
 simple CDX tag on the joined field for indexed lookups. Conditional, unique
 and custom tags are not used for join lookups. When no suitable tag is
 available, the client builds a bounded lookup for scalar join keys. It falls
