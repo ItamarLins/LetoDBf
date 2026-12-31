@@ -51,6 +51,11 @@ PROCEDURE Main(cPort,cFlag)
    dbCloseArea()
    dbCreate(aFiles[3],{{"ID","N",6,0}},"LETO")
    dbUseArea(.T.,"LETO",aFiles[3],"ANCHOR",.T.,.F.)
+   FOR EACH nCount IN {77,88,99}
+      dbAppend()
+      FieldPut(1,nCount)
+   NEXT
+   dbCommit()
    leto_BeginTransaction()
    aRows:=leto_SQLQuery("SELECT s.QTY, v.PRICE FROM STOCK s JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
    IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=100 .OR. ;
@@ -135,6 +140,43 @@ PROCEDURE Main(cPort,cFlag)
    nCount:=leto_SQLExec("UPDATE SALES SET ITEM = 3 WHERE ITEM = 2",NIL,@cError)
    IF nCount!=1
       OutStd("Second pending key change failed: "+cError+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM RIGHT JOIN LINKS x ON s.ID = x.ITEM ORDER BY x.CODE",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=3 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][3]!=77 .OR. aRows[2][1]!=NIL .OR. aRows[2][3]!=88 .OR. ;
+      aRows[3][1]!=2 .OR. aRows[3][2]!=NIL .OR. aRows[3][3]!=99 .OR. ;
+      aStats[2]!=0 .OR. aStats[3]!=0
+      OutStd("Pending late RIGHT JOIN failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), COUNT(s.ID), COUNT(v.PRICE), SUM(x.CODE) FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM FULL JOIN LINKS x ON s.ID = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=3 .OR. ;
+      aRows[1][2]!=1 .OR. aRows[1][3]!=0 .OR. aRows[1][4]!=264 .OR. aStats[4]!=1
+      OutStd("Pending late FULL JOIN aggregate failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM FULL JOIN LINKS x ON s.ID = x.CODE WHERE s.ID IS NULL ORDER BY x.CODE",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=3 .OR. aRows[1][1]!=NIL .OR. ;
+      aRows[1][2]!=NIL .OR. aRows[1][3]!=77 .OR. aRows[3][3]!=99 .OR. aStats[3]!=0
+      OutStd("Pending late FULL JOIN filter failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), COUNT(a.ID), SUM(a.ID) FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM FULL JOIN LINKS x ON s.ID = x.CODE LEFT JOIN ANCHOR a ON x.CODE = a.ID",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=4 .OR. ;
+      aRows[1][2]!=3 .OR. aRows[1][3]!=264 .OR. aStats[4]!=1
+      OutStd("Pending late FULL chain with suffix failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*) FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM RIGHT JOIN LINKS x ON s.ID = x.CODE INNER JOIN ANCHOR a ON x.CODE = a.ID",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=3 .OR. aStats[4]!=1
+      OutStd("Pending late RIGHT chain with suffix failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), COUNT(s.ID), SUM(x.CODE) FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN ANCHOR a ON s.ID = a.ID FULL JOIN LINKS x ON s.ID = x.ITEM",NIL,@cError,@aStats)
+   IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=3 .OR. ;
+      aRows[1][2]!=1 .OR. aRows[1][3]!=264 .OR. aStats[4]!=1
+      OutStd("Pending late FULL chain with multiple prefixes failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
    aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE, x.CODE FROM STOCK s RIGHT JOIN SALES v ON s.ID = v.ITEM LEFT JOIN LINKS x ON s.ID = x.ITEM",NIL,@cError,@aStats)
@@ -254,6 +296,12 @@ PROCEDURE Main(cPort,cFlag)
       OutStd("Pending delete failed: "+cError+"; rows="+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
+   aRows:=leto_SQLQuery("SELECT COUNT(*), COUNT(s.ID) FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM RIGHT JOIN LINKS x ON s.ID = x.ITEM",NIL,@cError,@aStats)
+   IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
+      aRows[1][1]!=3 .OR. aRows[1][2]!=0 .OR. aStats[4]!=1
+      OutStd("Pending deleted late RIGHT prefix failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
    aRows:=leto_SQLQuery("SELECT s.ID, v.PRICE FROM STOCK s FULL JOIN SALES v ON s.ID = v.ITEM",NIL,@cError,@aStats)
    IF ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. aRows[1][1]!=NIL .OR. ;
       aRows[1][2]!=10 .OR. aStats[3]!=0
@@ -265,6 +313,13 @@ PROCEDURE Main(cPort,cFlag)
    IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
       aRows[1][1]!=0 .OR. aStats[4]!=1
       OutStd("Pending deleted both sides failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
+      nFailures++
+   ENDIF
+   nCount:=leto_SQLExec("DELETE FROM LINKS WHERE ITEM = 0",NIL,@cError)
+   aRows:=leto_SQLQuery("SELECT COUNT(*), SUM(x.CODE) FROM STOCK s LEFT JOIN SALES v ON s.ID = v.ITEM FULL JOIN LINKS x ON s.ID = x.CODE",NIL,@cError,@aStats)
+   IF nCount!=1 .OR. ValType(aRows)!="A" .OR. Len(aRows)!=1 .OR. ;
+      aRows[1][1]!=2 .OR. aRows[1][2]!=176 .OR. aStats[4]!=1
+      OutStd("Pending deleted late FULL side failed: "+cError+" "+hb_ValToExp(aRows)+Chr(10))
       nFailures++
    ENDIF
    leto_Rollback(.F.)

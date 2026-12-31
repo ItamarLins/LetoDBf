@@ -3,6 +3,17 @@
      * Change, ! Fix, % Optimization, + Addition, - Removal, ; Comment
 */
 
+2026-12-31 10:37 UTC-0300  Itamar Lins
+  * source/client/leto_sql.prg
+    + Run a later RIGHT or FULL JOIN remotely with pending changes when
+      preceding LEFT joins preserve the original table and the outer
+      join uses its key. Support subsequent LEFT and INNER joins.
+  * tests/test_sql_transaction_remote_read.prg
+    + Cover multiple prefixes, suffixes, filters, aggregates and pending
+      deletions with later outer joins.
+  * README.md
+    ; Document the supported chains and fallback conditions.
+
 2026-12-31 10:21 UTC-0300  Itamar Lins
   * source/client/leto_sql.prg
     + Allow RIGHT or FULL as the first join in a remote transaction chain
