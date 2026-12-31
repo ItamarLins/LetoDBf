@@ -4,6 +4,14 @@
 */
 
 2026-12-31  Itamar Lins
+  + source/client/letomgmn.c
+    ; Add optional byte count and per-chunk progress callback to
+      Leto_FCopyFromSrv(), retaining the existing logical return value.
+      Check the source size before and after copying.
+  + tests/test_fcopy_progress.prg
+    ; Verify progress, copied bytes and the legacy call.
+
+2026-12-31  Itamar Lins
   + tests/test_sql_readonly_smoke.prg
     ; Compare remote COUNT, self JOIN and GROUP BY against direct reads
       on a small table without writing records.

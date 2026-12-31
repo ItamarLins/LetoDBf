@@ -46,6 +46,7 @@
  */
 
 #include "rddleto.h"
+#include <limits.h>
 
 /* Split objects intentionally contain functions used only by other objects. */
 #if defined( __GNUC__ ) || defined( __clang__ )
@@ -884,9 +885,18 @@ LETOSPLIT_LETO_FCOPYTOSRV  /* ( cFileLocal, cFileServer, nStepSize ) */
    hb_retl( fSuccess );
 }
 
-LETOSPLIT_LETO_FCOPYFROMSRV  /* ( cFileLocal, cFileServer, nStepSize ) */
+/* ( cFileLocal, cFileServer, nStepSize, @nBytesCopied, bProgress ) -> lSuccess
+ * Optional bProgress receives ( nBytesCopied, nTotalBytes ) after each chunk.
+ * The three-argument form retains its logical return value.
+ */
+LETOSPLIT_LETO_FCOPYFROMSRV
 {
    HB_BOOL fSuccess = HB_FALSE;
+   HB_MAXINT nCopied = 0;
+   PHB_ITEM pProgress = hb_param( 5, HB_IT_BLOCK );
+
+   if( HB_ISBYREF( 4 ) )
+      hb_stornint( 0, 4 );
 
    if( hb_parclen( 1 ) && hb_parclen( 2 ) )
    {
@@ -899,34 +909,63 @@ LETOSPLIT_LETO_FCOPYFROMSRV  /* ( cFileLocal, cFileServer, nStepSize ) */
          HB_SIZE  nStepSize = HB_ISNUM( 3 ) && hb_parni( 3 ) > 0 ? hb_parni( 3 ) : 0x100000;
          HB_FATTR nMode = FO_READWRITE | FO_DENYNONE | FXO_TRUNCATE | FXO_SHARELOCK;
 
-         if( ! LetoFileExist( pConnection, szFile, NULL ) )
+         long lTotal = LetoFileSize( pConnection, szFile );
+
+         if( lTotal < 0 )
             hb_fsSetFError( 2 );
          else if( ( pFile = hb_fileExtOpen( hb_parc( 1 ), NULL, nMode, NULL, NULL ) ) != NULL )
          {
-            unsigned long ulLen;
-            HB_USHORT    uStep = 0;
-            HB_SIZE      nWrite = 0;
-            const char * ptr;
-
             fSuccess = HB_TRUE;
-            while( fSuccess )
+            while( nCopied < ( HB_MAXINT ) lTotal )
             {
-               fSuccess = HB_FALSE;
-               ulLen = nStepSize;
-               ptr = LetoFileRead( pConnection, szFile, ( unsigned long ) ( uStep * nStepSize ), &ulLen );
-               if( ptr )
+               unsigned long ulLen = ( unsigned long ) HB_MIN( ( HB_MAXINT ) nStepSize,
+                                                             ( HB_MAXINT ) lTotal - nCopied );
+               unsigned long ulRequested = ulLen;
+               const char * ptr;
+               HB_SIZE nWrite;
+
+               if( ( HB_MAXUINT ) nCopied > ULONG_MAX )
                {
-                  nWrite = hb_fileWrite( pFile, ptr, ulLen, -1 );
-                  if( nWrite == ( HB_SIZE ) FS_ERROR || nWrite != ulLen )
-                     break;
-                  fSuccess = HB_TRUE;
-               }
-               else
-                  hb_fsSetFError( 14 );
-               if( nWrite < nStepSize )
+                  fSuccess = HB_FALSE;
                   break;
-               uStep++;
+               }
+               ptr = LetoFileRead( pConnection, szFile, ( unsigned long ) nCopied, &ulLen );
+               if( ! ptr || ulLen != ulRequested )
+               {
+                  fSuccess = HB_FALSE;
+                  hb_fsSetFError( 14 );
+                  break;
+               }
+               nWrite = hb_fileWrite( pFile, ptr, ulLen, -1 );
+               if( nWrite == ( HB_SIZE ) FS_ERROR )
+               {
+                  fSuccess = HB_FALSE;
+                  break;
+               }
+               nCopied += ( HB_MAXINT ) nWrite;
+               if( HB_ISBYREF( 4 ) )
+                  hb_stornint( nCopied, 4 );
+               if( nWrite != ulLen )
+               {
+                  fSuccess = HB_FALSE;
+                  break;
+               }
+               if( pProgress )
+               {
+                  hb_vmPushEvalSym();
+                  hb_vmPush( pProgress );
+                  hb_vmPushNumInt( nCopied );
+                  hb_vmPushNumInt( ( HB_MAXINT ) lTotal );
+                  hb_vmSend( 2 );
+                  if( hb_vmRequestQuery() != 0 )
+                  {
+                     fSuccess = HB_FALSE;
+                     break;
+                  }
+               }
             }
+            if( fSuccess && LetoFileSize( pConnection, szFile ) != lTotal )
+               fSuccess = HB_FALSE;
             hb_fileClose( pFile );
             leto_BufferResize( pConnection );
          }
